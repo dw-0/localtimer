@@ -1,0 +1,104 @@
+import { Injectable, inject } from "@angular/core";
+import { TimeEntry } from "./domain";
+import { EXECUTOR, SqlParam } from "./executor";
+
+interface EntryRow {
+  id: number;
+  description: string;
+  started_at: string;
+  duration: number;
+  tag_ids: string;
+}
+
+@Injectable({ providedIn: "root" })
+export class EntriesService {
+  private readonly exec = inject(EXECUTOR);
+
+  async list(): Promise<TimeEntry[]> {
+    const rows = await this.exec.select<EntryRow>(
+      `SELECT e.id, e.description, e.started_at, e.duration,
+              COALESCE((SELECT group_concat(t.tag_id) FROM entry_tags t WHERE t.entry_id = e.id), '') AS tag_ids
+       FROM time_entries e
+       ORDER BY e.started_at DESC, e.id DESC`,
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      description: r.description,
+      startedAt: r.started_at,
+      duration: r.duration,
+      tagIds: r.tag_ids ? r.tag_ids.split(",").map(Number) : [],
+    }));
+  }
+
+  async create(input: {
+    description: string;
+    startedAt: string;
+    duration: number;
+    tagIds?: number[];
+  }): Promise<TimeEntry> {
+    const rows = await this.exec.select<Omit<EntryRow, "tag_ids">>(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES (?, ?, ?) RETURNING id, description, started_at, duration",
+      [input.description, input.startedAt, input.duration],
+    );
+    const row = rows[0];
+    const tagIds = [...new Set(input.tagIds ?? [])];
+    await this.setTags(row.id, tagIds);
+    return {
+      id: row.id,
+      description: row.description,
+      startedAt: row.started_at,
+      duration: row.duration,
+      tagIds,
+    };
+  }
+
+  async update(
+    id: number,
+    patch: {
+      description?: string;
+      startedAt?: string;
+      duration?: number;
+      tagIds?: number[];
+    },
+  ): Promise<void> {
+    const sets: string[] = [];
+    const params: SqlParam[] = [];
+    if (patch.description !== undefined) {
+      sets.push("description = ?");
+      params.push(patch.description);
+    }
+    if (patch.startedAt !== undefined) {
+      sets.push("started_at = ?");
+      params.push(patch.startedAt);
+    }
+    if (patch.duration !== undefined) {
+      sets.push("duration = ?");
+      params.push(patch.duration);
+    }
+    if (sets.length > 0) {
+      await this.exec.execute(
+        `UPDATE time_entries SET ${sets.join(", ")} WHERE id = ?`,
+        [...params, id],
+      );
+    }
+    if (patch.tagIds !== undefined) {
+      await this.setTags(id, [...new Set(patch.tagIds)]);
+    }
+  }
+
+  /** Junction rows are removed explicitly — the plugin-sql connection does not guarantee the FK pragma. */
+  async remove(id: number): Promise<void> {
+    await this.exec.execute("DELETE FROM entry_tags WHERE entry_id = ?", [id]);
+    await this.exec.execute("DELETE FROM time_entries WHERE id = ?", [id]);
+  }
+
+  private async setTags(entryId: number, tagIds: number[]): Promise<void> {
+    await this.exec.execute("DELETE FROM entry_tags WHERE entry_id = ?", [entryId]);
+    for (const tagId of tagIds) {
+      await this.exec.execute(
+        "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id) VALUES (?, ?)",
+        [entryId, tagId],
+      );
+    }
+  }
+}

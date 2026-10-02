@@ -1,0 +1,156 @@
+import { TimeEntry, dayOf, entryGroupKey, groupedByDay } from "./domain";
+
+function entry(overrides: Partial<TimeEntry> & { id: number }): TimeEntry {
+  return {
+    description: "Work",
+    startedAt: "2026-10-02T09:00:00+02:00",
+    duration: 3600,
+    tagIds: [],
+    ...overrides,
+  };
+}
+
+describe("dayOf", () => {
+  it("takes the local date part of the stored ISO 8601 offset time", () => {
+    expect(dayOf("2026-10-02T23:59:00+02:00")).toBe("2026-10-02");
+    expect(dayOf("2026-12-31T00:00:01+01:00")).toBe("2026-12-31");
+  });
+});
+
+describe("entryGroupKey", () => {
+  it("is equal for the same description and tag set in any tag order", () => {
+    expect(entryGroupKey("standup", [1, 3, 2])).toBe(
+      entryGroupKey("standup", [2, 3, 1]),
+    );
+  });
+  it("differs for different descriptions, even with the same tags", () => {
+    expect(entryGroupKey("standup", [1])).not.toBe(
+      entryGroupKey("review", [1]),
+    );
+  });
+  it("differs for different tag sets, even with the same description", () => {
+    expect(entryGroupKey("standup", [1, 2])).not.toBe(
+      entryGroupKey("standup", [1]),
+    );
+  });
+});
+
+describe("groupedByDay", () => {
+  it("groups entries with the same description and tag set (incl. empty description, untagged)", () => {
+    const days = groupedByDay([
+      entry({
+        id: 1,
+        description: "",
+        startedAt: "2026-10-02T09:00:00+02:00",
+        duration: 600,
+      }),
+      entry({
+        id: 2,
+        description: "",
+        startedAt: "2026-10-02T11:00:00+02:00",
+        duration: 900,
+      }),
+    ]);
+    expect(days).toHaveLength(1);
+    expect(days[0].groups).toHaveLength(1);
+    expect(days[0].groups[0].description).toBe("");
+    expect(days[0].groups[0].entries).toHaveLength(2);
+    expect(days[0].groups[0].totalSeconds).toBe(1500);
+    expect(days[0].totalSeconds).toBe(1500);
+  });
+
+  it("splits groups when the tag set differs, ignoring tag order", () => {
+    const days = groupedByDay([
+      entry({ id: 1, tagIds: [1, 2] }),
+      entry({ id: 2, tagIds: [2, 1] }),
+      entry({ id: 3, tagIds: [1] }),
+    ]);
+    expect(days[0].groups).toHaveLength(2);
+    const sets = days[0].groups.map((g) => [...g.tagIds].sort((a, b) => a - b));
+    expect(sets).toContainEqual([1, 2]);
+    expect(sets).toContainEqual([1]);
+    const two = days[0].groups.find((g) => g.tagIds.length === 2)!;
+    expect(two.entries).toHaveLength(2);
+    expect(two.totalSeconds).toBe(7200);
+  });
+
+  it("splits groups across day boundaries even for identical description and tags", () => {
+    const days = groupedByDay([
+      entry({
+        id: 1,
+        description: "standup",
+        startedAt: "2026-10-01T23:30:00+02:00",
+        duration: 1800,
+      }),
+      entry({
+        id: 2,
+        description: "standup",
+        startedAt: "2026-10-02T00:30:00+02:00",
+        duration: 1200,
+      }),
+    ]);
+    expect(days.map((d) => d.day)).toEqual(["2026-10-02", "2026-10-01"]);
+    expect(days[0].groups).toHaveLength(1);
+    expect(days[1].groups).toHaveLength(1);
+    expect(days[0].groups[0].totalSeconds).toBe(1200);
+    expect(days[1].groups[0].totalSeconds).toBe(1800);
+  });
+
+  it("sorts days newest first, groups by most recent activity, entries newest first", () => {
+    const days = groupedByDay([
+      entry({
+        id: 1,
+        description: "a",
+        startedAt: "2026-10-02T09:00:00+02:00",
+      }),
+      entry({
+        id: 2,
+        description: "b",
+        startedAt: "2026-10-02T15:00:00+02:00",
+      }),
+      entry({
+        id: 3,
+        description: "a",
+        startedAt: "2026-10-01T09:00:00+02:00",
+      }),
+      entry({
+        id: 4,
+        description: "b",
+        startedAt: "2026-10-02T16:00:00+02:00",
+      }),
+    ]);
+    expect(days).toHaveLength(2);
+    expect(days[0].day).toBe("2026-10-02");
+    expect(days[0].groups.map((g) => g.description)).toEqual(["b", "a"]);
+    expect(days[0].groups[0].entries.map((e) => e.id)).toEqual([4, 2]);
+    expect(days[1].groups).toHaveLength(1);
+  });
+
+  it("sums exact seconds into day totals", () => {
+    const days = groupedByDay([
+      entry({ id: 1, duration: 3600 }),
+      entry({ id: 2, duration: 90, tagIds: [9] }),
+    ]);
+    expect(days[0].totalSeconds).toBe(3690);
+  });
+
+  it("assigns each group a key unique across the whole list (day + description + tag set)", () => {
+    const days = groupedByDay([
+      entry({ id: 1, description: "standup", tagIds: [1] }),
+      entry({ id: 2, description: "standup", tagIds: [1] }),
+      entry({
+        id: 3,
+        description: "standup",
+        tagIds: [1],
+        startedAt: "2026-10-01T09:00:00+02:00",
+      }),
+    ]);
+    const keys = days.flatMap((d) => d.groups.map((g) => g.key));
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("returns an empty list for no entries", () => {
+    expect(groupedByDay([])).toEqual([]);
+  });
+});

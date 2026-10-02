@@ -1,0 +1,356 @@
+import { TestBed } from "@angular/core/testing";
+import { dialogButton, dialogRoot } from "../../test-utils/dialog";
+import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
+import { EXECUTOR } from "../data/executor";
+import { EntriesChanged } from "./entries-changed";
+import { TimerHeader } from "./timer-header.component";
+
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const p2 = (n: number) => String(n).padStart(2, "0");
+
+let exec: NodeSqliteExecutor;
+let changed: EntriesChanged;
+
+async function seedTaggedEntry(tagLabel: string): Promise<void> {
+  await exec.execute(
+    "INSERT OR IGNORE INTO tags (label, color) VALUES (?, '#3b82f6')",
+    [tagLabel],
+  );
+  const t = await exec.select<{ id: number }>(
+    "SELECT id FROM tags WHERE label = ?",
+    [tagLabel],
+  );
+  const r = await exec.select<{ id: number }>(
+    "INSERT INTO time_entries (description, started_at, duration) VALUES ('x', '2026-10-02T09:00:00+02:00', 60) RETURNING id",
+  );
+  await exec.execute(
+    "INSERT INTO entry_tags (entry_id, tag_id) VALUES (?, ?)",
+    [r[0].id, t[0].id],
+  );
+}
+
+async function createHeader() {
+  const fixture = TestBed.createComponent(TimerHeader);
+  fixture.detectChanges();
+  await flush(); // tag list load
+  fixture.detectChanges();
+  return fixture;
+}
+
+function clickButton(el: HTMLElement, label: string): void {
+  const btn = [...el.querySelectorAll("button")].find(
+    (b) => b.textContent?.trim() === label,
+  );
+  if (!btn) throw new Error(`button "${label}" not found`);
+  btn.click();
+}
+
+async function type(
+  el: HTMLElement,
+  selector: string,
+  value: string,
+): Promise<void> {
+  const input = el.querySelector(selector) as HTMLInputElement;
+  if (!input) throw new Error(`input "${selector}" not found`);
+  input.value = value;
+  input.dispatchEvent(new Event("input"));
+  await flush();
+}
+
+async function entryRows(): Promise<
+  {
+    description: string;
+    started_at: string;
+    duration: number;
+  }[]
+> {
+  return exec.select(
+    "SELECT description, started_at, duration FROM time_entries",
+  );
+}
+
+describe("TimerHeader", () => {
+  beforeEach(async () => {
+    exec = new NodeSqliteExecutor();
+    await TestBed.configureTestingModule({
+      imports: [TimerHeader],
+      providers: [{ provide: EXECUTOR, useValue: exec }],
+    }).compileComponents();
+    changed = TestBed.inject(EntriesChanged);
+  });
+
+  async function openTagManager(
+    el: HTMLElement,
+    fixture: { detectChanges(): void },
+  ) {
+    clickButton(el, "Tags");
+    await flush();
+    fixture.detectChanges();
+    return dialogRoot();
+  }
+
+  async function clickMenuRow(
+    dialog: HTMLElement,
+    label: string,
+  ): Promise<void> {
+    const trigger = dialog.querySelector(
+      'button[aria-label^="Actions for"]',
+    ) as HTMLElement;
+    if (!trigger) throw new Error("row action trigger not found");
+    trigger.click();
+    await flush();
+    const item = [
+      ...document.querySelectorAll('[data-slot="dropdown-menu-item"]'),
+    ].find((i) => i.textContent?.trim() === label);
+    if (!item) throw new Error(`menu item "${label}" not found`);
+    (item as HTMLElement).click();
+    await flush();
+  }
+
+  it("opens idle with a description input and a Start button", async () => {
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(
+      el.querySelector('input[placeholder^="What are you working on"]'),
+    ).toBeTruthy();
+    expect(el.textContent).toContain("Start");
+    expect(el.textContent).not.toContain("Stop");
+  });
+
+  it("start switches the header to the running entry: elapsed time, editable description, Stop", async () => {
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    await type(el, 'input[placeholder^="What are you working on"]', "focus");
+    fixture.detectChanges();
+    clickButton(el, "Start");
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain("Stop");
+    expect(el.querySelector(".tabular-nums")?.textContent).toContain("0:00");
+    const descInput = el.querySelector(
+      'input[placeholder="(no description)"]',
+    ) as HTMLInputElement;
+    expect(descInput.value).toBe("focus");
+  });
+
+  it("a live description edit is persisted on stop", async () => {
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    await type(el, 'input[placeholder^="What are you working on"]', "old");
+    fixture.detectChanges();
+    clickButton(el, "Start");
+    fixture.detectChanges();
+
+    await type(el, 'input[placeholder="(no description)"]', "new");
+    fixture.detectChanges();
+    clickButton(el, "Stop");
+    fixture.detectChanges();
+    await flush();
+
+    expect(await entryRows()).toEqual([
+      {
+        description: "new",
+        started_at: expect.any(String),
+        duration: expect.any(Number),
+      },
+    ]);
+  });
+
+  it("starts with an empty description and persists it as ''", async () => {
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    clickButton(el, "Start");
+    fixture.detectChanges();
+
+    const descInput = el.querySelector(
+      'input[placeholder="(no description)"]',
+    ) as HTMLInputElement;
+    expect(descInput.value).toBe("");
+
+    clickButton(el, "Stop");
+    fixture.detectChanges();
+    await flush();
+
+    const rows = await entryRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].description).toBe("");
+  });
+
+  it("adds a new tag to the running entry while it runs", async () => {
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    clickButton(el, "Start");
+    fixture.detectChanges();
+
+    await type(el, 'input[placeholder="New tag"]', "work");
+    fixture.detectChanges();
+    const plus = [...el.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "",
+    );
+    expect(plus?.disabled).toBe(false);
+    plus!.click();
+    await flush();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain("work"); // chip
+    expect(await exec.select("SELECT label FROM tags")).toEqual([
+      { label: "work" },
+    ]);
+
+    clickButton(el, "Stop");
+    fixture.detectChanges();
+    await flush();
+    expect(await exec.select("SELECT tag_id FROM entry_tags")).toEqual([
+      { tag_id: 1 },
+    ]);
+  });
+
+  it("attaches an existing tag picked from the combobox", async () => {
+    await exec.execute(
+      "INSERT INTO tags (label, color) VALUES ('plan', '#3b82f6')",
+    );
+    const fixture = await createHeader(); // tag list now includes 'plan'
+    const el = fixture.nativeElement as HTMLElement;
+    clickButton(el, "Start");
+    fixture.detectChanges();
+
+    (el.querySelector('[data-slot="combobox-chips"]') as HTMLElement).click();
+    await flush();
+    fixture.detectChanges();
+    const item = [
+      ...document.querySelectorAll('[data-slot="combobox-item"]'),
+    ].find((i) => i.textContent?.trim() === "plan");
+    expect(item).toBeTruthy();
+    (item as HTMLElement).click();
+    await flush();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain("plan"); // chip
+
+    clickButton(el, "Stop");
+    fixture.detectChanges();
+    await flush();
+    expect(await exec.select("SELECT tag_id FROM entry_tags")).toEqual([
+      { tag_id: 1 },
+    ]);
+  });
+
+  it("persists the exact seconds between start and stop with a local-offset start", async () => {
+    const startMs = Date.parse("2026-01-15T10:30:00+00:00");
+    const spy = jest.spyOn(Date, "now").mockReturnValue(startMs);
+    try {
+      const fixture = await createHeader();
+      const el = fixture.nativeElement as HTMLElement;
+      clickButton(el, "Start");
+      fixture.detectChanges();
+
+      spy.mockReturnValue(startMs + 3_691_800); // 61m31.8s elapsed
+      clickButton(el, "Stop");
+      fixture.detectChanges();
+      await flush();
+    } finally {
+      spy.mockRestore();
+    }
+
+    const rows = await entryRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].duration).toBe(3692); // 3691.8s rounds to the nearest second
+    const d = new Date(startMs);
+    const localDate = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+    expect(rows[0].started_at.startsWith(`${localDate}T`)).toBe(true);
+    expect(rows[0].started_at).toMatch(/[+-]\d{2}:\d{2}$/);
+  });
+
+  it("the Tags button opens the tag manager with usage counts", async () => {
+    await seedTaggedEntry("work");
+    await seedTaggedEntry("work");
+
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    const dlg = await openTagManager(el, fixture);
+
+    expect(dlg.textContent).toContain("Tags");
+    expect(dlg.textContent).toContain("work");
+    expect(dlg.textContent).toContain("2 entries");
+  });
+
+  it("creates a tag from the manager", async () => {
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    const dlg = await openTagManager(el, fixture);
+
+    const input = dlg.querySelector(
+      'input[placeholder="New tag"]',
+    ) as HTMLInputElement;
+    input.value = "work";
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    dialogButton("Create").click();
+    await flush();
+    fixture.detectChanges();
+
+    expect(await exec.select("SELECT label FROM tags")).toEqual([
+      { label: "work" },
+    ]);
+    expect(dialogRoot().textContent).toContain("work");
+  });
+
+  it("renaming a tag in place propagates to every referencing entry", async () => {
+    await seedTaggedEntry("work");
+    await seedTaggedEntry("work");
+    const versionBefore = changed.version();
+
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    const dlg = await openTagManager(el, fixture);
+    await clickMenuRow(dlg, "Rename");
+
+    const input = dlg.querySelector(
+      "hlm-item-content input",
+    ) as HTMLInputElement;
+    expect(input.value).toBe("work");
+    input.value = "Office";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    await flush();
+    fixture.detectChanges();
+
+    expect(
+      (await exec.select("SELECT label FROM tags")).map((r) => r.label),
+    ).toEqual(["Office"]);
+    const joins = await exec.select("SELECT COUNT(*) AS c FROM entry_tags");
+    expect(joins[0].c).toBe(2); // references never move
+    expect(dialogRoot().textContent).toContain("Office");
+    expect(changed.version()).toBeGreaterThan(versionBefore); // entry list must reload
+  });
+
+  it("deleting a tag confirms with its usage count, and entries survive untagged", async () => {
+    await seedTaggedEntry("work");
+    await seedTaggedEntry("work");
+    const versionBefore = changed.version();
+
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    const dlg = await openTagManager(el, fixture);
+    await clickMenuRow(dlg, "Delete");
+
+    expect(dialogRoot().textContent).toContain('Delete "work"?');
+    expect(dialogRoot().textContent).toContain("2 entries will lose this tag");
+    expect(await exec.select("SELECT COUNT(*) AS c FROM tags")).toEqual([
+      { c: 1 },
+    ]);
+
+    dialogButton("Delete").click();
+    await flush();
+    fixture.detectChanges();
+
+    expect(await exec.select("SELECT id FROM tags")).toHaveLength(0);
+    expect(await exec.select("SELECT id FROM time_entries")).toHaveLength(2); // entries survive
+    expect(await exec.select("SELECT COUNT(*) AS c FROM entry_tags")).toEqual([
+      { c: 0 },
+    ]);
+    expect(changed.version()).toBeGreaterThan(versionBefore);
+  });
+});

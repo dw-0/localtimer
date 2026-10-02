@@ -1,0 +1,156 @@
+import { EntriesService } from "./entries.service";
+import { TagsService } from "./tags.service";
+import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
+import { TestBed } from "@angular/core/testing";
+import { EXECUTOR } from "./executor";
+
+describe("EntriesService", () => {
+  let exec: NodeSqliteExecutor;
+  let entries: EntriesService;
+  let tags: TagsService;
+
+  beforeEach(async () => {
+    exec = new NodeSqliteExecutor();
+    await TestBed.configureTestingModule({
+      providers: [{ provide: EXECUTOR, useValue: exec }],
+    }).compileComponents();
+    entries = TestBed.inject(EntriesService);
+    tags = TestBed.inject(TagsService);
+  });
+
+  it("creates an entry with tags and returns it (duplicate tag ids deduped)", async () => {
+    const work = await tags.create("Work");
+    const e = await entries.create({
+      description: "Standup",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 1800,
+      tagIds: [work.id, work.id],
+    });
+    expect(e.id).toEqual(expect.any(Number));
+    expect(e.description).toBe("Standup");
+    expect(e.startedAt).toBe("2026-10-02T09:00:00+02:00");
+    expect(e.duration).toBe(1800);
+    expect(e.tagIds).toEqual([work.id]);
+  });
+
+  it("allows an empty description", async () => {
+    const e = await entries.create({
+      description: "",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 60,
+    });
+    expect((await entries.list())[0].description).toBe("");
+    expect(e.tagIds).toEqual([]);
+  });
+
+  it("lists entries with their tag ids, newest first", async () => {
+    const work = await tags.create("Work");
+    await entries.create({
+      description: "a",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 60,
+    });
+    await entries.create({
+      description: "b",
+      startedAt: "2026-10-02T11:00:00+02:00",
+      duration: 120,
+      tagIds: [work.id],
+    });
+    await entries.create({
+      description: "c",
+      startedAt: "2026-10-01T09:00:00+02:00",
+      duration: 30,
+    });
+    const list = await entries.list();
+    expect(list.map((e) => e.description)).toEqual(["b", "a", "c"]);
+    expect(list[0].tagIds).toEqual([work.id]);
+    expect(list[1].tagIds).toEqual([]);
+  });
+
+  it("updates partial fields without touching the rest, and replaces the tag set", async () => {
+    const work = await tags.create("Work");
+    const home = await tags.create("Home");
+    const e = await entries.create({
+      description: "old",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 60,
+      tagIds: [work.id],
+    });
+
+    await entries.update(e.id, { duration: 90 });
+    let after = await entries.list();
+    expect(after[0]).toMatchObject({
+      description: "old",
+      duration: 90,
+      startedAt: "2026-10-02T09:00:00+02:00",
+      tagIds: [work.id],
+    });
+
+    await entries.update(e.id, { description: "new", startedAt: "2026-10-02T10:00:00+02:00" });
+    after = await entries.list();
+    expect(after[0]).toMatchObject({
+      description: "new",
+      startedAt: "2026-10-02T10:00:00+02:00",
+      duration: 90,
+    });
+
+    await entries.update(e.id, { tagIds: [home.id] });
+    after = await entries.list();
+    expect(after[0].tagIds).toEqual([home.id]);
+    expect(await tags.usageCounts()).toEqual({ [home.id]: 1 });
+  });
+
+  it("removes an entry and its tag references", async () => {
+    const work = await tags.create("Work");
+    const e = await entries.create({
+      description: "x",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 60,
+      tagIds: [work.id],
+    });
+    await entries.remove(e.id);
+    expect(await entries.list()).toEqual([]);
+    expect(await tags.usageCounts()).toEqual({});
+    expect((await tags.list()).map((t) => t.label)).toEqual(["Work"]);
+  });
+
+  it("tag deletion leaves entries in place, untagged", async () => {
+    const work = await tags.create("Work");
+    await entries.create({
+      description: "x",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 60,
+      tagIds: [work.id],
+    });
+    await tags.remove(work.id);
+    const list = await entries.list();
+    expect(list).toHaveLength(1);
+    expect(list[0].tagIds).toEqual([]);
+    expect(await tags.usageCounts()).toEqual({});
+  });
+
+  it("renaming a tag propagates to every referencing entry", async () => {
+    const work = await tags.create("Work");
+    await entries.create({
+      description: "a",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 60,
+      tagIds: [work.id],
+    });
+    await entries.create({
+      description: "b",
+      startedAt: "2026-10-02T11:00:00+02:00",
+      duration: 60,
+      tagIds: [work.id],
+    });
+    await tags.rename(work.id, "Office");
+
+    const labels = new Map((await tags.list()).map((t) => [t.id, t.label]));
+    const list = await entries.list();
+    expect(list).toHaveLength(2);
+    for (const e of list) {
+      expect(e.tagIds).toEqual([work.id]); // references never move
+      expect(labels.get(e.tagIds[0])).toBe("Office"); // every entry sees the new label
+    }
+  });
+});

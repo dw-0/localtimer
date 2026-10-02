@@ -1,0 +1,100 @@
+import { Component, inject } from "@angular/core";
+import { HlmButton } from "@spartan-ng/helm/button";
+import {
+  HlmDialogFooter,
+  HlmDialogHeader,
+  HlmDialogTitle,
+} from "@spartan-ng/helm/dialog";
+import { HlmLabel } from "@spartan-ng/helm/label";
+import { HlmSelectImports } from "@spartan-ng/helm/select";
+import { BrnDialogRef } from "@spartan-ng/brain/dialog";
+import { AppSettings, Theme } from "./app-settings";
+
+export const ROUNDING_OPTIONS = [
+  { value: 0, label: "Off" },
+  { value: 900, label: "15 min" },
+  { value: 3600, label: "1 h" },
+] as const;
+
+export const THEME_OPTIONS: { value: Theme; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
+
+@Component({
+  selector: "app-settings-dialog",
+  imports: [HlmButton, HlmDialogFooter, HlmDialogHeader, HlmDialogTitle, HlmLabel, HlmSelectImports],
+  template: `
+    <div class="flex w-72 flex-col gap-4">
+      <hlm-dialog-header>
+        <div hlmDialogTitle>Settings</div>
+      </hlm-dialog-header>
+
+      <div class="flex flex-col gap-1.5 text-sm">
+        <span hlmLabel>Display rounding</span>
+        <div
+          hlmSelect
+          [value]="s.rounding()"
+          [itemToString]="roundingLabel"
+          (valueChange)="onRounding($event)">
+          <hlm-select-trigger class="w-full">
+            <hlm-select-value />
+          </hlm-select-trigger>
+          <hlm-select-content *hlmSelectPortal>
+            @for (o of ROUNDING_OPTIONS; track o.value) {
+              <hlm-select-item [value]="o.value">{{ o.label }}</hlm-select-item>
+            }
+          </hlm-select-content>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-1.5 text-sm">
+        <span hlmLabel>Theme</span>
+        <div
+          hlmSelect
+          [value]="s.theme()"
+          [itemToString]="themeLabel"
+          (valueChange)="onTheme($event)">
+          <hlm-select-trigger class="w-full">
+            <hlm-select-value />
+          </hlm-select-trigger>
+          <hlm-select-content *hlmSelectPortal>
+            @for (o of THEME_OPTIONS; track o.value) {
+              <hlm-select-item [value]="o.value">{{ o.label }}</hlm-select-item>
+            }
+          </hlm-select-content>
+        </div>
+      </div>
+
+      <hlm-dialog-footer>
+        <div class="flex-1"></div>
+        <button hlmBtn size="sm" (click)="close()">Done</button>
+      </hlm-dialog-footer>
+    </div>
+  `,
+})
+export class SettingsDialog {
+  readonly s = inject(AppSettings);
+  private readonly ref = inject(BrnDialogRef<void>);
+  readonly ROUNDING_OPTIONS = ROUNDING_OPTIONS;
+  readonly THEME_OPTIONS = THEME_OPTIONS;
+
+  readonly roundingLabel = (v: unknown): string =>
+    ROUNDING_OPTIONS.find((o) => o.value === Number(v))?.label ?? String(v);
+
+  readonly themeLabel = (v: unknown): string =>
+    THEME_OPTIONS.find((o) => o.value === v)?.label ?? String(v);
+
+  onRounding(v: number | null | undefined): void {
+    if (typeof v === "number") this.s.setRounding(v);
+  }
+
+  onTheme(v: Theme | null | undefined): void {
+    if (v === "system" || v === "light" || v === "dark") this.s.setTheme(v);
+  }
+
+  close(): void {
+    this.ref.close();
+  }
+}

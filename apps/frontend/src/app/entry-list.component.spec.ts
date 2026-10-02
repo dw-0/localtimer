@@ -1,0 +1,343 @@
+import { TestBed } from "@angular/core/testing";
+import { dialogButton, dialogInput, dialogRoot } from "../../test-utils/dialog";
+import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
+import { toLocalIso } from "../data/domain";
+import { EXECUTOR } from "../data/executor";
+import { EntriesChanged } from "./entries-changed";
+import { EntryList } from "./entry-list.component";
+
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** Local-offset ISO for `offsetDays` days ago at local time "HH:MM". */
+function isoAt(offsetDays: number, hm: string): string {
+  const d = new Date();
+  d.setDate(d.getDate() - offsetDays);
+  const [h, m] = hm.split(":").map(Number);
+  d.setHours(h, m, 0, 0);
+  return toLocalIso(d);
+}
+
+async function seedEntry(
+  exec: NodeSqliteExecutor,
+  description: string,
+  startedAt: string,
+  duration: number,
+  tagLabel?: string,
+): Promise<number> {
+  let tagId: number | null = null;
+  if (tagLabel) {
+    await exec.execute(
+      "INSERT OR IGNORE INTO tags (label, color) VALUES (?, ?)",
+      [tagLabel, "#3b82f6"],
+    );
+    const t = await exec.select<{ id: number }>(
+      "SELECT id FROM tags WHERE label = ?",
+      [tagLabel],
+    );
+    tagId = t[0].id;
+  }
+  const r = await exec.select<{ id: number }>(
+    "INSERT INTO time_entries (description, started_at, duration) VALUES (?, ?, ?) RETURNING id",
+    [description, startedAt, duration],
+  );
+  if (tagId !== null) {
+    await exec.execute(
+      "INSERT INTO entry_tags (entry_id, tag_id) VALUES (?, ?)",
+      [r[0].id, tagId],
+    );
+  }
+  return r[0].id;
+}
+
+let exec: NodeSqliteExecutor;
+let changed: EntriesChanged;
+
+async function createList() {
+  const fixture = TestBed.createComponent(EntryList);
+  fixture.detectChanges();
+  await flush(); // initial load
+  fixture.detectChanges();
+  return fixture;
+}
+
+describe("EntryList", () => {
+  beforeEach(async () => {
+    exec = new NodeSqliteExecutor();
+    await TestBed.configureTestingModule({
+      imports: [EntryList],
+      providers: [{ provide: EXECUTOR, useValue: exec }],
+    }).compileComponents();
+    changed = TestBed.inject(EntriesChanged);
+  });
+
+  it("shows the empty state when there are no entries", async () => {
+    const el = (await createList()).nativeElement as HTMLElement;
+    expect(el.textContent).toContain("No entries yet");
+  });
+
+  it("groups entries into collapsible day sections, newest first, with a per-day total", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    await seedEntry(exec, "focus", isoAt(0, "10:10"), 1800);
+    await seedEntry(exec, "plan", isoAt(1, "08:30"), 1200);
+
+    const el = (await createList()).nativeElement as HTMLElement;
+    const days = [...el.querySelectorAll("section")];
+    expect(days).toHaveLength(2);
+    expect(days[0].textContent).toContain("Today");
+    expect(days[0].textContent).toContain("1h 30m 00s"); // 3600 + 1800
+    expect(days[1].textContent).toContain("Yesterday");
+    expect(days[1].textContent).toContain("20m 00s");
+  });
+
+  it("collapses entries with the same description + tag set into one group; a different tag set splits", async () => {
+    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work");
+    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work");
+    await seedEntry(exec, "standup", isoAt(0, "10:00"), 900, "deep");
+
+    const el = (await createList()).nativeElement as HTMLElement;
+    const day = el.querySelector("section") as HTMLElement;
+    const groups = [...day.querySelectorAll('div[data-slot="collapsible"]')];
+    expect(groups).toHaveLength(2);
+
+    const multi = groups.find((g) => g.textContent?.includes("2 ×"));
+    expect(multi?.textContent).toContain("standup");
+    expect(multi?.textContent).toContain("1h 00m 00s"); // summed 1800 + 1800
+    expect(multi?.textContent).toContain("work"); // group tag
+
+    const single = groups.find((g) => g.textContent?.includes("1 ×"));
+    expect(single?.textContent).toContain("15m 00s");
+    expect(single?.textContent).toContain("deep");
+  });
+
+  it("renders an empty description group as '(no description)'", async () => {
+    await seedEntry(exec, "", isoAt(0, "16:00"), 1800);
+
+    const el = (await createList()).nativeElement as HTMLElement;
+    expect(el.textContent).toContain("(no description)");
+  });
+
+  it("shows each entry row with its time range and duration", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+    const el = (await createList()).nativeElement as HTMLElement;
+    expect(el.textContent).toContain("09:05 – 10:05");
+    expect(el.textContent).toContain("1h 00m 00s");
+  });
+
+  it("collapses and re-expands a day group", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const day = el.querySelector("section") as HTMLElement;
+    expect(day.getAttribute("data-state")).toBe("open");
+    const trigger = el.querySelector(
+      "section [data-slot='collapsible-trigger']",
+    ) as HTMLElement;
+    trigger.click();
+    fixture.detectChanges();
+    expect(day.getAttribute("data-state")).toBe("closed");
+
+    trigger.click();
+    fixture.detectChanges();
+    expect(day.getAttribute("data-state")).toBe("open");
+  });
+
+  it("refreshes when a new entry is persisted by the timer", async () => {
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain("No entries yet");
+
+    await seedEntry(exec, "late", isoAt(0, "15:00"), 600);
+    changed.bump();
+    await flush();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain("late");
+    expect(el.textContent).toContain("10m 00s");
+  });
+
+  async function openEditDialog() {
+    const el = document.querySelector('button[aria-label="Edit entry"]');
+    if (!el) throw new Error("entry row button not found");
+    (el as HTMLElement).click();
+    await flush();
+    return dialogRoot();
+  }
+
+  function setNum(
+    sel: string,
+    v: number,
+    scope: HTMLElement = dialogRoot(),
+  ): void {
+    const input = scope.querySelector(sel) as HTMLInputElement;
+    if (!input) throw new Error(`input ${sel} not found`);
+    input.value = String(v);
+    input.dispatchEvent(new Event("input"));
+  }
+
+  it("clicking an entry row opens the edit dialog with the entry's current values", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+    const fixture = await createList();
+    const dlg = await openEditDialog();
+    fixture.detectChanges();
+
+    expect(dlg.textContent).toContain("Edit entry");
+    expect(
+      (
+        dlg.querySelector(
+          'input[placeholder="(no description)"]',
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("focus");
+    expect(dlg.textContent).toContain("ends ");
+  });
+
+  it("saving persists description, duration, and start time; the end display recomputes; the list refreshes", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600); // 1h, ends 10:05
+
+    const fixture = await createList();
+    const dlg = await openEditDialog();
+
+    const d = dialogInput("(no description)");
+    d.value = "deep work";
+    d.dispatchEvent(new Event("input"));
+    setNum('input[aria-label="hours"]', 2);
+    setNum('input[aria-label="minutes"]', 30);
+    setNum('input[aria-label="seconds"]', 15);
+    const time = dlg.querySelector('input[type="time"]') as HTMLInputElement;
+    time.value = "10:00";
+    time.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+    expect(dlg.textContent).toContain("ends ");
+
+    dialogButton("Save").click();
+    await flush();
+    fixture.detectChanges();
+
+    const rows = await exec.select(
+      "SELECT description, started_at, duration FROM time_entries",
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].description).toBe("deep work");
+    expect(rows[0].duration).toBe(9015); // 2h 30m 15s
+    expect(rows[0].started_at).toMatch(/T10:00:00[+-]/);
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+
+    // the list picked up the change via EntriesChanged
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      "deep work",
+    );
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      "2h 30m 15s",
+    );
+  });
+
+  it("saving without touching the start preserves the stored start exactly", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    const before = await exec.select("SELECT started_at FROM time_entries");
+
+    const fixture = await createList();
+    const dlg = await openEditDialog();
+    const d = dialogInput("(no description)");
+    d.value = "renamed";
+    d.dispatchEvent(new Event("input"));
+    await flush();
+    dialogButton("Save").click();
+    await flush();
+
+    const after = await exec.select("SELECT started_at FROM time_entries");
+    expect(after[0].started_at).toBe(before[0].started_at);
+    expect(after[0].started_at).toMatch(/T09:05:00[+-]/);
+  });
+
+  it("cancelling closes the dialog without persisting", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+    const fixture = await createList();
+    const dlg = await openEditDialog();
+    const d = dialogInput("(no description)");
+    d.value = "should not stick";
+    d.dispatchEvent(new Event("input"));
+    await flush();
+
+    dialogButton("Cancel").click();
+    await flush();
+    fixture.detectChanges();
+
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+    const rows = await exec.select("SELECT description FROM time_entries");
+    expect(rows).toEqual([{ description: "focus" }]);
+  });
+
+  it("delete asks for confirmation, then removes the entry and refreshes the list", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+    const fixture = await createList();
+    const dlg = await openEditDialog();
+
+    dialogButton("Delete").click();
+    await flush();
+    fixture.detectChanges();
+    expect(dialogRoot().textContent).toContain("Delete this entry?");
+    expect(await exec.select("SELECT id FROM time_entries")).toHaveLength(1);
+
+    dialogButton("Delete").click();
+    await flush();
+    fixture.detectChanges();
+
+    expect(await exec.select("SELECT id FROM time_entries")).toHaveLength(0);
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      "No entries yet",
+    );
+  });
+
+  it("tags can be added to an entry in the dialog", async () => {
+    await exec.execute(
+      "INSERT INTO tags (label, color) VALUES ('work', '#3b82f6')",
+    );
+    await exec.execute(
+      "INSERT INTO tags (label, color) VALUES ('home', '#8b5cf6')",
+    );
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, "work");
+
+    const fixture = await createList();
+    const dlg = await openEditDialog();
+
+    (dlg.querySelector('[data-slot="combobox-chips"]') as HTMLElement).click();
+    await flush();
+    fixture.detectChanges();
+    const item = [
+      ...document.querySelectorAll('[data-slot="combobox-item"]'),
+    ].find((i) => i.textContent?.trim() === "home");
+    expect(item).toBeTruthy();
+    (item as HTMLElement).click();
+    await flush();
+    fixture.detectChanges();
+    expect(dlg.textContent).toContain("home"); // chip
+
+    dialogButton("Save").click();
+    await flush();
+
+    const joins = await exec.select(
+      "SELECT tag_id FROM entry_tags ORDER BY tag_id",
+    );
+    expect(joins.map((r) => r.tag_id)).toEqual([1, 2]);
+  });
+
+  it("displays durations rounded to the settings step; storage stays exact", async () => {
+    await exec.execute(
+      "INSERT INTO settings (key, value) VALUES ('rounding', '3600')",
+    );
+    await seedEntry(exec, "focus", isoAt(0, "09:00"), 1800);
+
+    const el = (await createList()).nativeElement as HTMLElement;
+    expect(el.textContent).toContain("1h 00m 00s"); // 30m rounds to 1h for display
+    expect(el.textContent).not.toContain("30m 00s");
+    const rows = await exec.select("SELECT duration FROM time_entries");
+    expect(rows).toEqual([{ duration: 1800 }]); // storage stays exact
+  });
+});
