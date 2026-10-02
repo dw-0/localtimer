@@ -1,0 +1,14 @@
+{
+  "name": "ui-helm",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/frontend/spartan-ui/src",
+  "prefix": "hlm",
+  "projectType": "library",
+  "tags": [
+    "type:ui",
+    "scope:frontend"
+  ],
+  "targets": {
+    "lint": { "executor": "nx:noop" }
+  }
+}
