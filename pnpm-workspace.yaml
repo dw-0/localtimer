@@ -1,0 +1,13 @@
+minimumReleaseAge: 1440
+minimumReleaseAgeExclude:
+  - '@spartan-ng/brain'
+  - '@spartan-ng/cli'
+blockExoticSubdeps: true
+allowBuilds:
+  '@parcel/watcher': true
+  esbuild: true
+  less: true
+  lmdb: true
+  msgpackr-extract: true
+  nx: true
+  unrs-resolver: true
