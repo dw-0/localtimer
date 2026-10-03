@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucidePencil } from "@ng-icons/lucide";
+import { lucideChevronDown } from "@ng-icons/lucide";
 import { HlmBadge } from "@spartan-ng/helm/badge";
 import {
   HlmCollapsible,
@@ -32,7 +32,7 @@ import { dayLabel, fmtDaySummary, fmtHms } from "./time";
  */
 @Component({
   selector: "app-entry-list",
-  providers: [provideIcons({ lucidePencil })],
+  providers: [provideIcons({ lucideChevronDown })],
   imports: [
     NgIcon,
     HlmBadge,
@@ -63,34 +63,48 @@ import { dayLabel, fmtDaySummary, fmtHms } from "./time";
         @for (day of days(); track day.day) {
           <section class="px-4 py-2">
             <div
-              class="flex items-center gap-2 border-y bg-muted/30 px-2 py-1.5">
-              <span class="text-xs font-semibold">{{ dayLabel(day.day) }}</span>
-              <span class="ml-auto text-xs text-muted-foreground tabular-nums">
-                {{ dayTotalFmt(day.totalSeconds) }}
-              </span>
-            </div>
+              hlmCollapsible
+              [expanded]="isDayOpen(day.day)"
+              (expandedChange)="setDayOpen(day.day, $event)">
+              <button
+                hlmCollapsibleTrigger
+                class="flex w-full items-center gap-2 border-t bg-muted/30 px-2 py-1.5 text-left">
+                <span class="text-sm font-semibold">
+                  {{ dayLabel(day.day) }}
+                </span>
+                <span class="ml-auto text-sm font-semibold tabular-nums">
+                  {{ dayTotalFmt(day.totalSeconds) }}
+                </span>
+                <ng-icon
+                  name="lucideChevronDown"
+                  class="size-4 shrink-0 text-muted-foreground transition-transform"
+                  [class.rotate-180]="!isDayOpen(day.day)" />
+              </button>
+              <div hlmCollapsibleContent>
             @for (g of day.groups; track g.key) {
               @if (g.entries.length > 1) {
                 <div
                   hlmCollapsible
-                  class="mt-1"
                   [expanded]="isOpen(g.key)"
                   (expandedChange)="setOpen(g.key, $event)">
                   <div
-                    class="flex w-full items-center gap-2 rounded-md px-2 py-2">
+                    class="flex w-full items-center gap-2 border-t border-border bg-muted/30 px-2 py-2 transition-colors hover:bg-muted/50">
                     <button
                       hlmCollapsibleTrigger
-                      class="shrink-0 rounded border border-border bg-muted/40 px-1.5 py-0.5 text-xs text-muted-foreground tabular-nums transition-colors hover:bg-muted"
+                      class="shrink-0 w-7 rounded border px-1.5 py-0.5 text-xs tabular-nums transition-colors"
+                      [class]="isOpen(g.key)
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-border bg-muted/40 text-muted-foreground hover:bg-muted'"
                       [attr.aria-label]="'Show or hide entries'">
                       {{ g.entries.length }}
                     </button>
-                    <div class="flex min-w-0 flex-col gap-1">
+                    <div class="flex min-h-12 min-w-0 flex-col justify-center gap-1">
                       <span class="truncate text-sm">
                         @if (g.description) {
                           {{ g.description }}
                         } @else {
-                          <span class="text-muted-foreground italic"
-                            >(no description)</span
+                          <span class="text-muted-foreground"
+                            >+ Add details</span
                           >
                         }
                       </span>
@@ -109,22 +123,23 @@ import { dayLabel, fmtDaySummary, fmtHms } from "./time";
                       </span>
                     </div>
                     <span
-                      class="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
+                      class="ml-auto shrink-0 text-xs text-foreground tabular-nums">
                       {{ timeFmt(g.totalSeconds) }}
                     </span>
                   </div>
-                  <div hlmCollapsibleContent class="mt-0.5 ml-9 flex flex-col">
+                  <div hlmCollapsibleContent class="flex flex-col">
                     @for (e of g.entries; track e.id) {
                       <button
-                        class="group flex w-full items-center gap-2 rounded-md py-2 pr-2 pl-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-1"
+                        class="flex w-full items-center gap-2 border-t border-border bg-muted/15 py-2 pr-2 pl-11 text-left transition-colors hover:bg-muted/30 focus-visible:outline-1"
                         [attr.aria-label]="'Edit entry'"
                         (click)="openEdit(e)">
-                        <div class="flex min-w-0 flex-col gap-1">
-                          <span class="truncate text-xs">
+                        <div class="flex min-h-12 min-w-0 flex-col justify-center gap-1">
+                          <span class="truncate text-sm">
                             @if (g.description) {
                               {{ g.description }}
                             } @else {
-                              <span class="text-muted-foreground italic"\n                                >(no description)</span
+                              <span class="text-muted-foreground"
+                                >+ Add details</span
                               >
                             }
                           </span>
@@ -146,26 +161,21 @@ import { dayLabel, fmtDaySummary, fmtHms } from "./time";
                           class="ml-auto shrink-0 text-xs text-foreground tabular-nums">
                           {{ timeFmt(e.duration) }}
                         </span>
-                        <ng-icon
-                          name="lucidePencil"
-                          class="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
                       </button>
                     }
                   </div>
                 </div>
               } @else {
                 <button
-                  class="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-muted/50"
+                  class="flex w-full items-center gap-2 border-t border-border bg-muted/30 px-2 py-2 text-left transition-colors hover:bg-muted/50"
                   [attr.aria-label]="'Edit entry'"
                   (click)="openEdit(g.entries[0])">
-                  <div class="flex min-w-0 flex-col gap-1">
+                  <div class="flex min-h-12 min-w-0 flex-col justify-center gap-1">
                     <span class="truncate text-sm">
                       @if (g.description) {
                         {{ g.description }}
                       } @else {
-                        <span class="text-muted-foreground italic"
-                          >(no description)</span
-                        >
+                        <span class="text-muted-foreground">+ Add details</span>
                       }
                     </span>
                     <span class="flex min-w-0 flex-wrap items-center gap-1">
@@ -189,6 +199,8 @@ import { dayLabel, fmtDaySummary, fmtHms } from "./time";
                 </button>
               }
             }
+              </div>
+            </div>
           </section>
         }
       }
@@ -221,6 +233,7 @@ export class EntryList {
   }
   /** UI-only group collapse state (not persisted). Multi-entry rows start collapsed. */
   private readonly openState = signal<Record<string, boolean>>({});
+  private readonly dayOpenState = signal<Record<string, boolean>>({});
   private loadId = 0;
 
   constructor() {
@@ -249,6 +262,14 @@ export class EntryList {
 
   isOpen(key: string): boolean {
     return this.openState()[key] ?? false;
+  }
+
+  isDayOpen(day: string): boolean {
+    return this.dayOpenState()[day] ?? true;
+  }
+
+  setDayOpen(day: string, open: boolean): void {
+    this.dayOpenState.update((m) => ({ ...m, [day]: open }));
   }
 
   setOpen(key: string, open: boolean): void {

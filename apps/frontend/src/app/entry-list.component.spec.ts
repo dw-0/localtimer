@@ -96,7 +96,11 @@ describe("EntryList", () => {
 
     const el = (await createList()).nativeElement as HTMLElement;
     const day = el.querySelector("section") as HTMLElement;
-    const groups = [...day.querySelectorAll('div[data-slot="collapsible"]')];
+    const groups = [
+      ...day.querySelectorAll(
+        'div[data-slot="collapsible"] div[data-slot="collapsible"]',
+      ),
+    ];
     expect(groups).toHaveLength(1); // the 1-entry group renders as a flat row
 
     const multi = groups[0];
@@ -115,11 +119,33 @@ describe("EntryList", () => {
     expect(single.textContent).toContain("deep");
   });
 
-  it("renders an empty description group as '(no description)'", async () => {
+  it("renders an empty description group as '+ Add details'", async () => {
     await seedEntry(exec, "", isoAt(0, "16:00"), 1800);
 
     const el = (await createList()).nativeElement as HTMLElement;
-    expect(el.textContent).toContain("(no description)");
+    expect(el.textContent).toContain("+ Add details");
+  });
+
+  it("clicking the day header collapses the day's entries and back", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const day = el.querySelector(
+      'section > div[data-slot="collapsible"]',
+    ) as HTMLElement;
+    expect(day.getAttribute("data-state")).toBe("open");
+
+    const header = day.querySelector(
+      'button[data-slot="collapsible-trigger"]',
+    ) as HTMLElement;
+    header.click();
+    fixture.detectChanges();
+    expect(day.getAttribute("data-state")).toBe("closed");
+
+    header.click();
+    fixture.detectChanges();
+    expect(day.getAttribute("data-state")).toBe("open");
   });
 
   it("shows a single entry as a flat row with its duration in timer format", async () => {
@@ -127,7 +153,11 @@ describe("EntryList", () => {
 
     const el = (await createList()).nativeElement as HTMLElement;
     expect(el.textContent).toContain("01:00:00");
-    expect(el.querySelector('div[data-slot="collapsible"]')).toBeNull(); // no collapse affordance for single entries
+    expect(
+      el.querySelector(
+        'div[data-slot="collapsible"] div[data-slot="collapsible"]',
+      ),
+    ).toBeNull(); // no group collapse affordance for single entries
   });
 
   it("group rows start collapsed; clicking the count box expands and re-collapses them", async () => {
@@ -137,7 +167,7 @@ describe("EntryList", () => {
     const el = fixture.nativeElement as HTMLElement;
 
     const group = el.querySelector(
-      'div[data-slot="collapsible"]',
+      'div[data-slot="collapsible"] div[data-slot="collapsible"]',
     ) as HTMLElement;
     expect(group.getAttribute("data-state")).toBe("closed");
     // content stays mounted; the `data-[state=closed]:hidden` class hides it
@@ -147,8 +177,9 @@ describe("EntryList", () => {
     expect(content.getAttribute("data-state")).toBe("closed");
 
     const trigger = group.querySelector(
-      '[data-slot="collapsible-trigger"]',
+      'button[data-slot="collapsible-trigger"]',
     ) as HTMLElement;
+    expect(trigger.textContent?.trim()).toBe("2"); // count box, not the day header
     trigger.click();
     fixture.detectChanges();
     expect(group.getAttribute("data-state")).toBe("open");
