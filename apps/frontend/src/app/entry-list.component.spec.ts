@@ -328,6 +328,21 @@ describe("EntryList", () => {
     expect(joins.map((r) => r.tag_id)).toEqual([1, 2]);
   });
 
+  it("renders tag chips with the persisted tag color", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:00"), 1800, "work");
+
+    const el = (await createList()).nativeElement as HTMLElement;
+    const badge = [...el.querySelectorAll('[data-slot="badge"]')].find(
+      (b) => b.textContent?.trim() === "work",
+    ) as HTMLElement;
+    expect(badge).toBeTruthy();
+    expect(badge.getAttribute("style")).toContain(
+      "rgba(59, 130, 246, 0.15)", // #3b82f6 @ 0x26 alpha, jsdom-serialized
+    );
+    expect(badge.getAttribute("style")).toContain("rgb(59, 130, 246)");
+    expect(badge.getAttribute("style")).toContain("border-color");
+  });
+
   it("displays durations rounded to the settings step; storage stays exact", async () => {
     await exec.execute(
       "INSERT INTO settings (key, value) VALUES ('rounding', '3600')",

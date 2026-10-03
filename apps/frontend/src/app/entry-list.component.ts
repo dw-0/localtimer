@@ -93,9 +93,16 @@ import { dayLabel, fmtClock } from "./time";
                     </span>
                     <span class="flex min-w-0 flex-wrap items-center gap-1">
                       @for (id of g.tagIds; track id) {
-                        <span hlmBadge variant="secondary">{{
-                          tagById(id).label
-                        }}</span>
+                        @let t = tagById(id);
+                        <span
+                          hlmBadge
+                          variant="secondary"
+                          [style.background]="t.color ? t.color + '26' : null"
+                          [style.color]="t.color"
+                                                    [style.borderWidth]="t.color ? '2px' : null"
+                          [style.borderColor]="t.color ? t.color + '59' : null">
+                          {{ t.label }}
+                        </span>
                       }
                     </span>
                     <span
