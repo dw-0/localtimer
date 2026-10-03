@@ -109,10 +109,10 @@ const CREATE_PREFIX = "new:";
         <button
           hlmBtn
           size="lg"
+          class="w-10 rounded-full"
           [variant]="running() ? 'destructive' : 'default'"
           (click)="running() ? stop() : start()">
           <ng-icon [name]="running() ? 'lucideSquare' : 'lucidePlay'" />
-          {{ running() ? "Stop" : "Start" }}
         </button>
       </div>
     </div>
