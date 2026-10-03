@@ -39,7 +39,7 @@ import { TagsService } from "../../../data/tags.service";
             [style.borderColor]="t.color ? t.color + '40' : null">
             {{ t.label }}
             <button
-              class="-mr-0.5 rounded-full p-0.5 transition-colors hover:bg-foreground/10"
+              class="-mr-0.5 inline-flex size-4 items-center justify-center rounded-full transition-colors hover:bg-foreground/10"
               [attr.aria-label]="'Remove tag ' + t.label"
               (click)="remove(id)">
               <ng-icon name="lucideX" class="size-3" />
