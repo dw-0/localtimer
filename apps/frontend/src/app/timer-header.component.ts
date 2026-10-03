@@ -40,76 +40,73 @@ const CREATE_PREFIX = "new:";
   ],
   imports: [NgIcon, HlmButton, HlmInput, HlmComboboxImports],
   template: `
-    <div class="flex items-center gap-4 px-4 py-3">
-      @if (running()) {
-        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
-          <div class="text-3xl font-semibold tracking-tight tabular-nums">
-            {{ fmtHms(elapsed()) }}
-          </div>
-          <div class="hidden h-8 w-px shrink-0 bg-border sm:block"></div>
-          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <input
-              hlmInput
-              class="h-8 min-w-0 flex-1 text-sm"
-              placeholder="(no description)"
-              [value]="running()!.description"
-              (input)="setDescription($any($event.target).value)" />
-            <hlm-combobox-multiple
-              class="w-64"
-              autoHighlight
-              [filter]="tagFilter"
-              [value]="running()!.tagIds"
-              (valueChange)="setTags($event)"
-              (searchChange)="query.set($event)">
-              <hlm-combobox-chips>
-                <ng-template hlmComboboxValues let-values>
-                  @for (v of values; track v) {
-                    <hlm-combobox-chip [value]="v">{{
-                      tagLabel(v)
-                    }}</hlm-combobox-chip>
-                  }
-                </ng-template>
-                <input hlmComboboxChipInput placeholder="Add tag…" />
-              </hlm-combobox-chips>
-              <hlm-combobox-content *hlmComboboxPortal>
-                <hlm-combobox-empty>No tags yet.</hlm-combobox-empty>
-                <div hlmComboboxList>
-                  @if (showCreate()) {
-                    <hlm-combobox-item [value]="createValue()">
-                      Create "{{ query().trim() }}"
-                    </hlm-combobox-item>
-                  }
-                  @for (t of tags(); track t.id) {
-                    <hlm-combobox-item [value]="t.id">{{
-                      t.label
-                    }}</hlm-combobox-item>
-                  }
-                </div>
-              </hlm-combobox-content>
-            </hlm-combobox-multiple>
-          </div>
-        </div>
-      } @else {
-        <input
-          hlmInput
-          class="h-11 min-w-0 flex-1 text-base"
-          placeholder="What are you working on?  (Enter to start)"
-          [value]="desc()"
-          (input)="desc.set($any($event.target).value)"
-          (keydown.enter)="start()" />
-      }
-      <div class="flex shrink-0 items-center gap-2">
-        <button hlmBtn variant="outline" size="icon" (click)="openSettings()">
-          <ng-icon name="lucideSettings" />
-        </button>
+    <div class="flex flex-col gap-2 px-4 py-3">
+      <div class="flex items-center justify-end gap-2">
         <button hlmBtn variant="outline" (click)="openTags()">
           <ng-icon name="lucideTags" />
           Tags
         </button>
+        <button hlmBtn variant="outline" size="icon" (click)="openSettings()">
+          <ng-icon name="lucideSettings" />
+        </button>
+      </div>
+      <div class="flex items-center gap-2">
+        @if (running()) {
+          <input
+            hlmInput
+            class="h-8 min-w-0 flex-1 text-sm"
+            placeholder="(no description)"
+            [value]="running()!.description"
+            (input)="setDescription($any($event.target).value)" />
+          <hlm-combobox-multiple
+              class="w-64"
+            autoHighlight
+            [filter]="tagFilter"
+            [value]="running()!.tagIds"
+            (valueChange)="setTags($event)"
+            (searchChange)="query.set($event)">
+            <hlm-combobox-chips>
+              <ng-template hlmComboboxValues let-values>
+                @for (v of values; track v) {
+                  <hlm-combobox-chip [value]="v">{{
+                    tagLabel(v)
+                  }}</hlm-combobox-chip>
+                }
+              </ng-template>
+              <input hlmComboboxChipInput placeholder="Add tag…" />
+            </hlm-combobox-chips>
+            <hlm-combobox-content *hlmComboboxPortal>
+              <hlm-combobox-empty>No tags yet.</hlm-combobox-empty>
+              <div hlmComboboxList>
+                @if (showCreate()) {
+                  <hlm-combobox-item [value]="createValue()">
+                    Create "{{ query().trim() }}"
+                  </hlm-combobox-item>
+                }
+                @for (t of tags(); track t.id) {
+                  <hlm-combobox-item [value]="t.id">{{
+                    t.label
+                  }}</hlm-combobox-item>
+                }
+              </div>
+            </hlm-combobox-content>
+          </hlm-combobox-multiple>
+        } @else {
+          <input
+            hlmInput
+            class="h-8 min-w-0 flex-1 text-sm"
+            placeholder="What are you working on?  (Enter to start)"
+            [value]="desc()"
+            (input)="desc.set($any($event.target).value)"
+            (keydown.enter)="start()" />
+        }
+        <div class="shrink-0 text-sm tabular-nums text-muted-foreground">
+          {{ fmtHms(elapsed()) }}
+        </div>
         <button
           hlmBtn
           size="lg"
-          class="w-10 rounded-full"
+          class="w-10 shrink-0 rounded-full"
           [variant]="running() ? 'destructive' : 'default'"
           (click)="running() ? stop() : start()">
           <ng-icon [name]="running() ? 'lucideSquare' : 'lucidePlay'" />
