@@ -8,7 +8,7 @@ import {
   signal,
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucidePlus, lucideX } from "@ng-icons/lucide";
+import { lucidePlus, lucideTag, lucideX } from "@ng-icons/lucide";
 import { BrnPopover } from "@spartan-ng/brain/popover";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmInput } from "@spartan-ng/helm/input";
@@ -24,7 +24,7 @@ import { TagsService } from "../data/tags.service";
  */
 @Component({
   selector: "app-tag-picker",
-  providers: [provideIcons({ lucidePlus, lucideX })],
+  providers: [provideIcons({ lucidePlus, lucideTag, lucideX })],
   imports: [NgIcon, HlmButton, HlmInput, HlmPopoverImports],
   template: `
     <div class="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -54,7 +54,7 @@ import { TagsService } from "../data/tags.service";
           variant="outline"
           size="icon-sm"
           [attr.aria-label]="'Add tag'">
-          <ng-icon name="lucidePlus" />
+          <ng-icon name="lucideTag" />
         </button>
         <hlm-popover-content
           *hlmPopoverPortal

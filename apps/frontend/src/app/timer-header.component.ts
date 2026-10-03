@@ -60,59 +60,56 @@ interface RunningEntry {
         </div>
       </div>
 
-      <!-- row 2: the timer -->
-      <div class="w-full">
+      <!-- row 2: the timer; the tag picker stays put across start/stop -->
+      <div class="flex w-full items-center gap-3">
         @if (running()) {
-          <div class="flex items-center gap-3">
-            <input
-              hlmInput
-              class="h-10 min-w-0 flex-1 border-l-2 border-l-primary"
-              placeholder="(no description)"
-              [value]="running()!.description"
-              (input)="setDescription($any($event.target).value)" />
-            <span class="flex shrink-0 items-center gap-2">
+          <input
+            hlmInput
+            class="h-10 min-w-0 flex-1 border-l-2 border-l-primary"
+            placeholder="(no description)"
+            [value]="running()!.description"
+            (input)="setDescription($any($event.target).value)" />
+        } @else {
+          <input
+            hlmInput
+            class="h-10 min-w-0 flex-1"
+            placeholder="What are you working on?  (Enter to start)"
+            [value]="desc()"
+            (input)="desc.set($any($event.target).value)"
+            (keydown.enter)="start()" />
+        }
+        <app-tag-picker
+          class="shrink-0"
+          [tagIds]="pickerTagIds()"
+          (tagIdsChange)="setPickerTags($event)" />
+        @if (running()) {
+          <span class="flex shrink-0 items-center gap-2">
               <span
                 class="size-2 rounded-full bg-primary motion-safe:animate-pulse"></span>
               <span class="text-[1.75rem] font-semibold tabular-nums text-primary">
                 {{ fmtHms(elapsed()) }}
               </span>
             </span>
-            <button
-              hlmBtn
-              size="icon"
-              class="size-10 shrink-0 rounded-full bg-destructive text-white hover:bg-destructive/90"
-              [attr.aria-label]="'Stop'"
-              (click)="stop()">
-              <ng-icon name="lucideSquare" />
-            </button>
-          </div>
-          <!-- row 3: the running entry's tags — pills with ×, + opens search/create -->
-          <div class="mt-2">
-            <app-tag-picker
-              [tagIds]="running()!.tagIds"
-              (tagIdsChange)="setRunningTags($event)" />
-          </div>
+          <button
+            hlmBtn
+            size="icon"
+            class="size-10 shrink-0 rounded-full bg-destructive text-white hover:bg-destructive/90"
+            [attr.aria-label]="'Stop'"
+            (click)="stop()">
+            <ng-icon name="lucideSquare" />
+          </button>
         } @else {
-          <div class="flex items-center gap-3">
-            <input
-              hlmInput
-              class="h-10 min-w-0 flex-1"
-              placeholder="What are you working on?  (Enter to start)"
-              [value]="desc()"
-              (input)="desc.set($any($event.target).value)"
-              (keydown.enter)="start()" />
-            <span class="shrink-0 text-[1.75rem] font-semibold tabular-nums text-muted-foreground">
-              {{ fmtHms(elapsed()) }}
-            </span>
-            <button
-              hlmBtn
-              size="icon"
-              class="size-10 shrink-0 rounded-full"
-              [attr.aria-label]="'Start'"
-              (click)="start()">
-              <ng-icon name="lucidePlay" />
-            </button>
-          </div>
+          <span class="shrink-0 text-[1.75rem] font-semibold tabular-nums text-muted-foreground">
+            {{ fmtHms(elapsed()) }}
+          </span>
+          <button
+            hlmBtn
+            size="icon"
+            class="size-10 shrink-0 rounded-full"
+            [attr.aria-label]="'Start'"
+            (click)="start()">
+            <ng-icon name="lucidePlay" />
+          </button>
         }
       </div>
     </div>
@@ -127,6 +124,12 @@ export class TimerHeader {
 
   readonly running = signal<RunningEntry | null>(null);
   readonly desc = signal("");
+  /** Tags picked before the timer starts; carried into the entry on start. */
+  readonly pendingTags = signal<number[]>([]);
+  readonly pickerTagIds = computed(() => {
+    const r = this.running();
+    return r ? r.tagIds : this.pendingTags();
+  });
   readonly fmtHms = fmtHms;
   private readonly tick = signal(0);
   readonly elapsed = computed(() => {
@@ -153,9 +156,10 @@ export class TimerHeader {
     this.running.set({
       description: this.desc().trim(),
       startedAt,
-      tagIds: [],
+      tagIds: this.pendingTags(),
     });
     this.desc.set("");
+    this.pendingTags.set([]);
     this.stopClock();
     this.tick.set(startedAt);
     this.clock = setInterval(() => this.tick.set(Date.now()), 500);
@@ -185,6 +189,11 @@ export class TimerHeader {
 
   setRunningTags(ids: number[]): void {
     this.running.update((r) => (r ? { ...r, tagIds: ids } : r));
+  }
+
+  setPickerTags(ids: number[]): void {
+    if (this.running()) this.setRunningTags(ids);
+    else this.pendingTags.set(ids);
   }
 
   private stopClock(): void {

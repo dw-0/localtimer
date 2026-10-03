@@ -264,6 +264,45 @@ describe("TimerHeader", () => {
     ]);
   });
 
+  it("carries a tag picked while idle into the entry on start", async () => {
+    await exec.execute(
+      "INSERT INTO tags (label, color) VALUES ('plan', '#3b82f6')",
+    );
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+
+    clickButton(el, "Add tag"); // picker is visible before starting
+    await flush();
+    fixture.detectChanges();
+
+    const search = document.querySelector(
+      'input[placeholder="Search or create…"]',
+    ) as HTMLInputElement;
+    search.value = "plan";
+    search.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+    const item = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "plan",
+    ) as HTMLElement;
+    expect(item).toBeTruthy();
+    item.click();
+    await flush();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-slot="tag-pill"]')).toBeTruthy();
+
+    clickButton(el, "Start");
+    fixture.detectChanges();
+    expect(el.querySelector('[data-slot="tag-pill"]')).toBeTruthy(); // pill survives start
+    clickButton(el, "Stop");
+    fixture.detectChanges();
+    await flush();
+
+    expect(await exec.select("SELECT tag_id FROM entry_tags")).toEqual([
+      { tag_id: 1 },
+    ]);
+  });
+
   it("persists the exact seconds between start and stop with a local-offset start", async () => {
     const startMs = Date.parse("2026-01-15T10:30:00+00:00");
     const spy = jest.spyOn(Date, "now").mockReturnValue(startMs);
