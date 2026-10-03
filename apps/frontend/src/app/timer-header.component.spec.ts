@@ -182,13 +182,13 @@ describe("TimerHeader", () => {
     clickButton(el, "Start");
     fixture.detectChanges();
 
-    await type(el, 'input[placeholder="New tag"]', "work");
+    await type(el, 'input[data-slot="combobox-chip-input"]', "work");
     fixture.detectChanges();
-    const plus = [...el.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "",
+    const createRow = [...document.querySelectorAll('[data-slot="combobox-item"]')].find(
+      (i) => i.textContent?.includes("Create"),
     );
-    expect(plus?.disabled).toBe(false);
-    plus!.click();
+    expect(createRow?.textContent?.trim()).toBe('Create "work"');
+    (createRow as HTMLElement).click();
     await flush();
     fixture.detectChanges();
 
@@ -214,9 +214,13 @@ describe("TimerHeader", () => {
     clickButton(el, "Start");
     fixture.detectChanges();
 
-    (el.querySelector('[data-slot="combobox-chips"]') as HTMLElement).click();
-    await flush();
+    await type(el, 'input[data-slot="combobox-chip-input"]', "plan");
     fixture.detectChanges();
+    expect(
+      [...document.querySelectorAll('[data-slot="combobox-item"]')].some(
+        (i) => i.textContent?.includes("Create"),
+      ),
+    ).toBe(false); // exact match: no create row
     const item = [
       ...document.querySelectorAll('[data-slot="combobox-item"]'),
     ].find((i) => i.textContent?.trim() === "plan");
