@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, signal } from "@angular/core";
+import { Component, DestroyRef, computed, effect, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucidePlay,
@@ -6,11 +6,13 @@ import {
   lucideSquare,
   lucideTags,
 } from "@ng-icons/lucide";
+import { HlmBadge } from "@spartan-ng/helm/badge";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
-import { toLocalIso } from "../../../data/domain";
+import { Tag, TimeEntry, toLocalIso } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
+import { TagsService } from "../../../data/tags.service";
 import { EntriesChanged } from "../../core/entries-changed";
 import { fmtHms } from "../../core/time";
 import { SettingsDialog } from "../settings/settings-dialog.component";
@@ -25,6 +27,11 @@ interface RunningEntry {
   tagIds: number[];
 }
 
+interface Suggestion {
+  description: string;
+  tagIds: number[];
+}
+
 @Component({
   selector: "app-timer-header",
   providers: [
@@ -35,15 +42,17 @@ interface RunningEntry {
       lucideSettings,
     }),
   ],
-  imports: [NgIcon, HlmButton, HlmInput, TagPicker],
+  imports: [NgIcon, HlmBadge, HlmButton, HlmInput, TagPicker],
   templateUrl: "./timer-header.component.html",
 })
 export class TimerHeader {
   private readonly entries = inject(EntriesService);
+  private readonly tagsService = inject(TagsService);
   private readonly changed = inject(EntriesChanged);
   private readonly dialog = inject(HlmDialogService);
   private readonly destroyRef = inject(DestroyRef);
   private clock: ReturnType<typeof setInterval> | null = null;
+  private loadId = 0;
 
   readonly running = signal<RunningEntry | null>(null);
   readonly desc = signal("");
@@ -60,8 +69,51 @@ export class TimerHeader {
     return r ? Math.max(0, this.tick() - r.startedAt) : 0;
   });
 
+  // Description autocomplete, both idle and running: unique past
+  // descriptions matching the query, most recent first (entries.list() is
+  // ordered by started_at DESC).
+  readonly history = signal<TimeEntry[]>([]);
+  readonly tags = signal<Tag[]>([]);
+  readonly inputFocused = signal(false);
+  readonly activeSuggestion = signal(0);
+  /** The description the visible input currently shows. */
+  readonly activeDesc = computed(() => {
+    const r = this.running();
+    return r ? r.description : this.desc();
+  });
+  readonly suggestions = computed((): Suggestion[] => {
+    const q = this.activeDesc().trim().toLowerCase();
+    if (!q) return [];
+    const seen = new Set<string>();
+    const out: Suggestion[] = [];
+    for (const e of this.history()) {
+      const d = e.description.trim();
+      const key = d.toLowerCase();
+      if (!key || seen.has(key) || !key.includes(q)) continue;
+      seen.add(key);
+      out.push({ description: d, tagIds: e.tagIds });
+      if (out.length >= 10) break;
+    }
+    return out;
+  });
+  readonly showSuggestions = computed(
+    () => this.inputFocused() && this.suggestions().length > 0,
+  );
+
   constructor() {
     this.destroyRef.onDestroy(() => this.stopClock());
+    effect(() => {
+      this.changed.version();
+      const id = ++this.loadId;
+      void Promise.all([this.entries.list(), this.tagsService.list()]).then(
+        ([entryRows, tagRows]) => {
+          if (id === this.loadId) {
+            this.history.set(entryRows);
+            this.tags.set(tagRows);
+          }
+        },
+      );
+    });
   }
 
   openTags(): void {
@@ -72,8 +124,39 @@ export class TimerHeader {
     this.dialog.open(SettingsDialog);
   }
 
+  tagById(id: number): Tag {
+    return (
+      this.tags().find((t) => t.id === id) ?? { id, label: "?", color: null }
+    );
+  }
+
+  onDescInput(v: string): void {
+    if (this.running()) this.setDescription(v);
+    else this.desc.set(v);
+    this.inputFocused.set(true);
+    this.activeSuggestion.set(0);
+  }
+
+  onDescKeydown(e: KeyboardEvent): void {
+    if (!this.showSuggestions()) return;
+    const n = this.suggestions().length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const d = e.key === "ArrowDown" ? 1 : -1;
+      this.activeSuggestion.update((i) => (i + d + n) % n);
+    } else if (e.key === "Escape") {
+      this.inputFocused.set(false);
+    }
+  }
+
+  /** Enter with the list open starts the highlighted suggestion. */
   start(): void {
     if (this.running()) return;
+    if (this.showSuggestions()) {
+      const s = this.suggestions()[this.activeSuggestion()];
+      if (s) this.desc.set(s.description);
+    }
+    this.inputFocused.set(false);
     const startedAt = Date.now();
     this.running.set({
       description: this.desc().trim(),
@@ -85,6 +168,19 @@ export class TimerHeader {
     this.stopClock();
     this.tick.set(startedAt);
     this.clock = setInterval(() => this.tick.set(Date.now()), 500);
+  }
+
+  /** Clicked row: highlight it first, so start() keeps the clicked one. */
+  pickSuggestion(index: number, s: Suggestion): void {
+    this.activeSuggestion.set(index);
+    if (this.running()) {
+      this.setDescription(s.description);
+      this.setRunningTags(s.tagIds);
+    } else {
+      this.desc.set(s.description);
+      this.pendingTags.set(s.tagIds); // the row's own tags ride along
+      this.start();
+    }
   }
 
   stop(): void {

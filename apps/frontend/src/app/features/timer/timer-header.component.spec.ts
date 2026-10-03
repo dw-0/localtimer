@@ -108,6 +108,157 @@ describe("TimerHeader", () => {
     await flush();
   }
 
+  it("suggests previously used descriptions matching the query; picking one starts the timer", async () => {
+    const tag = await exec.select<{ id: number }>(
+      "INSERT INTO tags (label, color) VALUES ('tag1', '#3b82f6') RETURNING id",
+    );
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('test A', '2026-10-01T09:00:00+02:00', 60)",
+    );
+    const b = await exec.select<{ id: number }>(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('Testing B', '2026-10-02T09:00:00+02:00', 60) RETURNING id",
+    );
+    await exec.execute(
+      "INSERT INTO entry_tags (entry_id, tag_id) VALUES (?, ?)",
+      [b[0].id, tag[0].id],
+    );
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    const input = el.querySelector(
+      'input[placeholder^="What are you working on"]',
+    ) as HTMLInputElement;
+    input.value = "te";
+    input.dispatchEvent(new Event("focus"));
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+
+    const items = [
+      ...el.querySelectorAll('[role="listbox"] [role="option"] button'),
+    ] as HTMLElement[];
+    const rowText = (btn: HTMLElement) =>
+      btn.textContent?.replace(/\s+/g, " ").trim();
+    expect(items.map(rowText)).toEqual([
+      "Testing B tag1",
+      "test A",
+    ]);
+
+    items[0].click(); // pick the most recent match, even if not highlighted
+    fixture.detectChanges();
+    await flush();
+
+    expect(el.querySelector('button[aria-label="Stop"]')).toBeTruthy();
+    expect(
+      (el.querySelector('input[placeholder="(no description)"]') as HTMLInputElement)
+        .value,
+    ).toBe("Testing B");
+
+    clickButton(el, "Stop");
+    fixture.detectChanges();
+    await flush();
+
+    const rows = await exec.select("SELECT description FROM time_entries");
+    expect(rows).toEqual([
+      { description: "test A" },
+      { description: "Testing B" },
+      { description: "Testing B" },
+    ]);
+    expect(await exec.select("SELECT COUNT(*) AS c FROM entry_tags")).toEqual([
+      { c: 2 },
+    ]); // the picked row's tag rides along
+  });
+
+  it("suggests in the running input too; picking updates the running entry", async () => {
+    const tagA = await exec.select<{ id: number }>(
+      "INSERT INTO tags (label, color) VALUES ('abc', '#3b82f6') RETURNING id",
+    );
+    const tagB = await exec.select<{ id: number }>(
+      "INSERT INTO tags (label, color) VALUES ('def', '#22c55e') RETURNING id",
+    );
+    const a = await exec.select<{ id: number }>(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('test A', '2026-10-01T09:00:00+02:00', 60) RETURNING id",
+    );
+    const b = await exec.select<{ id: number }>(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('Testing B', '2026-10-02T09:00:00+02:00', 60) RETURNING id",
+    );
+    // Testing B: abc+def, test A: abc
+    await exec.execute(
+      "INSERT INTO entry_tags (entry_id, tag_id) VALUES (?, ?), (?, ?), (?, ?)",
+      [b[0].id, tagA[0].id, b[0].id, tagB[0].id, a[0].id, tagA[0].id],
+    );
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+
+    clickButton(el, "Start");
+    fixture.detectChanges();
+
+    const input = el.querySelector(
+      'input[placeholder="(no description)"]',
+    ) as HTMLInputElement;
+    input.value = "te";
+    input.dispatchEvent(new Event("focus"));
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+
+    const items = [
+      ...el.querySelectorAll('[role="listbox"] [role="option"] button'),
+    ] as HTMLElement[];
+    expect(items.map((b) => b.textContent?.replace(/\s+/g, " ").trim())).toEqual([
+      "Testing B abc def",
+      "test A abc",
+    ]);
+
+    // picking while running must NOT restart: updates live description + tags
+    items[1].click(); // "test A" carries tag abc
+    fixture.detectChanges();
+
+    expect((input as HTMLInputElement).value).toBe("test A");
+    expect(el.querySelector('button[aria-label="Stop"]')).toBeTruthy();
+    const pills = [...el.querySelectorAll('[data-slot="tag-pill"]')];
+    expect(pills.map((p) => p.textContent?.trim())).toEqual(["abc"]);
+
+    // clear tags, retype, pick the two-tag row again: tags must come back
+    pills[0].querySelector('button[aria-label^="Remove tag"]')?.click();
+    await flush();
+    fixture.detectChanges();
+    expect(el.querySelectorAll('[data-slot="tag-pill"]').length).toBe(0);
+
+    input.value = "te";
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+    [...el.querySelectorAll('[role="listbox"] [role="option"] button')][0].click(); // "Testing B": abc+def
+    fixture.detectChanges();
+    expect((input as HTMLInputElement).value).toBe("Testing B");
+    expect(
+      [...el.querySelectorAll('[data-slot="tag-pill"]')].map((p) =>
+        p.textContent?.trim(),
+      ),
+    ).toEqual(["abc", "def"]);
+
+    clickButton(el, "Stop");
+    fixture.detectChanges();
+    await flush();
+
+    const rows = await exec.select<{ description: string; duration: number }>(
+      "SELECT description, duration FROM time_entries",
+    );
+    // the running entry (3rd row) persisted with the last picked description
+    expect(rows.map((r) => r.description)).toEqual([
+      "test A",
+      "Testing B",
+      "Testing B",
+    ]);
+    const newTags = await exec.select(
+      "SELECT t.label FROM entry_tags et JOIN tags t ON t.id = et.tag_id JOIN time_entries e ON e.id = et.entry_id WHERE e.id = (SELECT MAX(id) FROM time_entries)",
+    );
+    expect(newTags.map((r: { label: string }) => r.label).sort()).toEqual([
+      "abc",
+      "def",
+    ]);
+  });
+
   it("opens idle with a description input and a Start button", async () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;

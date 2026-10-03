@@ -23,22 +23,60 @@
 
   <!-- row 2: the timer; the tag picker stays put across start/stop -->
   <div class="flex w-full items-center gap-3">
-    @if (running()) {
+    <div class="relative min-w-0 flex-1">
       <input
         hlmInput
-        class="h-10 min-w-0 flex-1 border-l-2 border-l-primary"
-        placeholder="(no description)"
-        [value]="running()!.description"
-        (input)="setDescription($any($event.target).value)" />
-    } @else {
-      <input
-        hlmInput
-        class="h-10 min-w-0 flex-1"
-        placeholder="What are you working on?  (Enter to start)"
-        [value]="desc()"
-        (input)="desc.set($any($event.target).value)"
-        (keydown.enter)="start()" />
-    }
+        class="h-10"
+        [class.border-l-2]="running()"
+        [class.border-l-primary]="running()"
+        [placeholder]="
+          running()
+            ? '(no description)'
+            : 'What are you working on?  (Enter to start)'
+        "
+        [value]="activeDesc()"
+        (input)="onDescInput($any($event.target).value)"
+        (keydown)="onDescKeydown($event)"
+        (keydown.enter)="start()"
+        (focus)="inputFocused.set(true)"
+        (blur)="inputFocused.set(false)" />
+      @if (showSuggestions()) {
+        <ul
+          role="listbox"
+          class="absolute top-full left-0 z-50 mt-1 max-h-72 w-full overflow-auto rounded-md border bg-popover text-popover-foreground shadow-md">
+          @for (s of suggestions(); track s.description; let i = $index) {
+            <li
+              [attr.role]="'option'"
+              [attr.aria-selected]="i === activeSuggestion()">
+              <button
+                type="button"
+                class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
+                [class.bg-muted]="i === activeSuggestion()"
+                (mousedown)="$event.preventDefault()"
+                (click)="pickSuggestion(i, s)">
+                <span class="min-w-0 flex-1 truncate">{{ s.description }}</span>
+                <span class="flex shrink-0 flex-wrap items-center gap-1">
+                  @for (id of s.tagIds; track id) {
+                    @let t = tagById(id);
+                    <span
+                      hlmBadge
+                      variant="secondary"
+                      class="text-xs"
+                      [style.background]="t.color ? t.color + '26' : null"
+                      [style.color]="t.color"
+                      [style.borderColor]="
+                        t.color ? t.color + '40' : null
+                      ">
+                      {{ t.label }}
+                    </span>
+                  }
+                </span>
+              </button>
+            </li>
+          }
+        </ul>
+      }
+    </div>
     <app-tag-picker
       class="shrink-0"
       [tagIds]="pickerTagIds()"
@@ -47,7 +85,8 @@
       <span class="flex shrink-0 items-center gap-2">
         <span
           class="size-2 rounded-full bg-primary motion-safe:animate-timer-pulse"></span>
-        <span class="text-[1.75rem] font-semibold text-primary tabular-nums">
+        <span
+          class="text-[1.75rem] font-semibold text-primary tabular-nums">
           {{ fmtHms(elapsed()) }}
         </span>
       </span>
