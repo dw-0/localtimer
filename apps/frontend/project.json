@@ -22,7 +22,7 @@
             "output": "assets"
           }
         ],
-        "styles": ["apps/frontend/src/styles.scss"]
+        "styles": ["apps/frontend/src/styles.css"]
       },
       "configurations": {
         "production": {

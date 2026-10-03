@@ -22,5 +22,6 @@
     "prettier-plugin-tailwindcss",
     "prettier-plugin-organize-imports"
   ],
-  "tailwindStylesheet": "./apps/frontend/src/styles.scss"
+  "tailwindFunctions": ["hlm", "cva", "classes"],
+  "tailwindStylesheet": "./apps/frontend/src/styles.css"
 }
