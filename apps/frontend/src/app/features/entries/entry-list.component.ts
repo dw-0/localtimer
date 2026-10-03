@@ -15,6 +15,7 @@ import {
   HlmEmptyTitle,
 } from "@spartan-ng/helm/empty";
 import {
+  EntryGroup,
   Tag,
   TimeEntry,
   groupedByDay,
@@ -26,6 +27,7 @@ import { EntriesChanged } from "../../core/entries-changed";
 import { dayLabel, fmtDaySummary, fmtHms } from "../../core/time";
 import { AppSettings } from "../settings/app-settings";
 import { EntryEditDialog } from "./entry-edit-dialog.component";
+import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
 
 /**
  * Ledger: description-first, one row per group. Groups of multiple
@@ -102,6 +104,18 @@ export class EntryList {
     this.dialog.open(EntryEditDialog, {
       context: { entry: e },
     });
+  }
+
+  openEditGroup(g: EntryGroup): void {
+    this.dialog.open(EntryGroupEditDialog, {
+      context: { group: g },
+    });
+  }
+
+  /** Only the row itself, not the nested buttons (keydown would bubble). */
+  onGroupRowKeydown(e: KeyboardEvent, g: EntryGroup): void {
+    if (e.key === "Enter" && e.target === e.currentTarget)
+      this.openEditGroup(g);
   }
 
   isOpen(key: string): boolean {

@@ -39,10 +39,16 @@
                   [expanded]="isOpen(g.key)"
                   (expandedChange)="setOpen(g.key, $event)">
                   <div
-                    class="flex w-full items-center gap-2 border-t border-border bg-muted/30 px-2 py-2 transition-colors hover:bg-muted/50">
+                    class="flex w-full cursor-pointer items-center gap-2 border-t border-border bg-muted/30 px-2 py-2 transition-colors hover:bg-muted/50"
+                    role="button"
+                    tabindex="0"
+                    [attr.aria-label]="'Edit group'"
+                    (click)="openEditGroup(g)"
+                    (keydown)="onGroupRowKeydown($event, g)">
                     <button
                       hlmCollapsibleTrigger
                       class="w-7 shrink-0 rounded border px-1.5 py-0.5 text-xs tabular-nums transition-colors"
+                      (click)="$event.stopPropagation()"
                       [class]="
                         isOpen(g.key)
                           ? 'border-primary bg-primary text-primary-foreground'
@@ -88,7 +94,10 @@
                       <button
                         class="flex w-full items-center gap-2 border-t border-border bg-muted/15 py-2 pr-2 pl-11 text-left transition-colors hover:bg-muted/30 focus-visible:outline-1"
                         [attr.aria-label]="'Edit entry'"
-                        (click)="openEdit(e)">
+                        (click)="
+                          openEdit(e);
+                          $event.stopPropagation()
+                        ">
                         <div
                           class="flex min-h-12 min-w-0 flex-col justify-center gap-1">
                           <span class="truncate text-sm">

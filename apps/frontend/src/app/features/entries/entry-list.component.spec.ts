@@ -229,6 +229,208 @@ describe("EntryList", () => {
     input.dispatchEvent(new Event("input"));
   }
 
+  it("clicking a group row opens the group edit dialog with the group's current values", async () => {
+    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work");
+    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work");
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const group = el.querySelector(
+      'div[data-slot="collapsible"] div[data-slot="collapsible"] > div[aria-label="Edit group"]',
+    ) as HTMLElement;
+    expect(group).toBeTruthy();
+    group.click();
+    await flush();
+    fixture.detectChanges();
+
+    const dlg = dialogRoot();
+    expect(dlg.textContent).toContain("Editing 2 time entries");
+    expect(
+      (dialogInput("(no description)") as HTMLInputElement).value,
+    ).toBe("standup");
+    expect(dlg.textContent).toContain("work"); // group's tag in the picker
+
+    dialogButton("Cancel").click();
+    await flush();
+  });
+
+  it("clicking the count box expands the group without opening the group dialog", async () => {
+    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work");
+    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work");
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const group = el.querySelector(
+      'div[data-slot="collapsible"] div[data-slot="collapsible"]',
+    ) as HTMLElement;
+    const trigger = group.querySelector(
+      'button[data-slot="collapsible-trigger"]',
+    ) as HTMLElement;
+    trigger.click();
+    await flush();
+    fixture.detectChanges();
+
+    expect(group.getAttribute("data-state")).toBe("open");
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+  });
+
+  it("saving the group dialog persists description and tags to every child; the list refreshes", async () => {
+    await exec.execute(
+      "INSERT INTO tags (label, color) VALUES ('work', '#3b82f6')",
+    );
+    await exec.execute(
+      "INSERT INTO tags (label, color) VALUES ('home', '#8b5cf6')",
+    );
+    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work");
+    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work");
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const group = el.querySelector(
+      'div[data-slot="collapsible"] div[data-slot="collapsible"] > div[aria-label="Edit group"]',
+    ) as HTMLElement;
+    group.click();
+    await flush();
+    const dlg = dialogRoot();
+
+    const d = dialogInput("(no description)");
+    d.value = "team standup";
+    d.dispatchEvent(new Event("input"));
+
+    const addBtn = dlg.querySelector(
+      'button[aria-label="Add tag"]',
+    ) as HTMLElement;
+    addBtn.click();
+    await flush();
+    fixture.detectChanges();
+    const item = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "home",
+    ) as HTMLElement;
+    item.click();
+    await flush();
+    fixture.detectChanges();
+
+    dialogButton("Save").click();
+    await flush();
+    fixture.detectChanges();
+
+    const rows = await exec.select(
+      "SELECT description, duration, started_at FROM time_entries ORDER BY id",
+    );
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(r.description).toBe("team standup");
+    expect(rows[0].started_at).toMatch(/T09:00:00[+-]/); // untouched
+    const joins = await exec.select(
+      "SELECT entry_id, tag_id FROM entry_tags ORDER BY entry_id, tag_id",
+    );
+    expect(joins).toEqual([
+      { entry_id: 1, tag_id: 1 },
+      { entry_id: 1, tag_id: 2 },
+      { entry_id: 2, tag_id: 1 },
+      { entry_id: 2, tag_id: 2 },
+    ]);
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      "team standup",
+    );
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      "home",
+    );
+  });
+
+  it("saving without changing tags leaves the group's tags intact", async () => {
+    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work");
+    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work");
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const group = el.querySelector(
+      'div[data-slot="collapsible"] div[data-slot="collapsible"] > div[aria-label="Edit group"]',
+    ) as HTMLElement;
+    group.click();
+    await flush();
+
+    const d = dialogInput("(no description)");
+    d.value = "renamed";
+    d.dispatchEvent(new Event("input"));
+    await flush();
+    dialogButton("Save").click();
+    await flush();
+
+    const joins = await exec.select("SELECT tag_id FROM entry_tags");
+    expect(joins.map((r) => r.tag_id)).toEqual([1, 1]);
+  });
+
+  it("delete in the group dialog asks for confirmation, then removes parent and children and refreshes", async () => {
+    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work");
+    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work");
+    await seedEntry(exec, "other", isoAt(0, "10:00"), 600);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const group = el.querySelector(
+      'div[data-slot="collapsible"] div[data-slot="collapsible"] > div[aria-label="Edit group"]',
+    ) as HTMLElement;
+    group.click();
+    await flush();
+    const dlg = dialogRoot();
+
+    dialogButton("Delete").click();
+    await flush();
+    fixture.detectChanges();
+    expect(dialogRoot().textContent).toContain(
+      "Delete all 2 entries in this group?",
+    );
+    expect(await exec.select("SELECT id FROM time_entries")).toHaveLength(3);
+
+    dialogButton("Delete").click();
+    await flush();
+    fixture.detectChanges();
+
+    // only the other entry survives
+    const rows = await exec.select(
+      "SELECT description FROM time_entries",
+    );
+    expect(rows).toEqual([{ description: "other" }]);
+    const joins = await exec.select("SELECT entry_id FROM entry_tags");
+    expect(joins).toEqual([]);
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      "other",
+    );
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain(
+      "standup",
+    );
+  });
+
+  it("cancelling the group dialog closes without persisting", async () => {
+    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work");
+    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work");
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const group = el.querySelector(
+      'div[data-slot="collapsible"] div[data-slot="collapsible"] > div[aria-label="Edit group"]',
+    ) as HTMLElement;
+    group.click();
+    await flush();
+
+    const d = dialogInput("(no description)");
+    d.value = "should not stick";
+    d.dispatchEvent(new Event("input"));
+    await flush();
+
+    dialogButton("Cancel").click();
+    await flush();
+    fixture.detectChanges();
+
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+    const rows = await exec.select("SELECT description FROM time_entries");
+    expect(rows.map((r) => r.description)).toEqual(["standup", "standup"]);
+  });
+
   it("clicking an entry row opens the edit dialog with the entry's current values", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
 
