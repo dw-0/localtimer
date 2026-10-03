@@ -13,11 +13,11 @@ import {
 } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmLabel } from "@spartan-ng/helm/label";
-import { TimeEntry, formatDuration, toLocalIso } from "../data/domain";
-import { EntriesService } from "../data/entries.service";
-import { EntriesChanged } from "./entries-changed";
-import { TagPicker } from "./tag-picker.component";
-import { dayKeyOf, fmtDateTime } from "./time";
+import { TimeEntry, formatDuration, toLocalIso } from "../../../data/domain";
+import { EntriesService } from "../../../data/entries.service";
+import { EntriesChanged } from "../../core/entries-changed";
+import { dayKeyOf, fmtDateTime } from "../../core/time";
+import { TagPicker } from "../tags/tag-picker.component";
 
 /** What the opener (entry list row) passes to the dialog. */
 export interface EntryEditContext {
@@ -50,127 +50,7 @@ const p2 = (n: number) => String(n).padStart(2, "0");
     HlmLabel,
     TagPicker,
   ],
-  template: `
-    <div class="flex flex-col gap-4">
-      <hlm-dialog-header>
-        <div hlmDialogTitle>Edit entry</div>
-      </hlm-dialog-header>
-
-      <label class="flex flex-col gap-1.5 text-sm">
-        <span hlmLabel>Description</span>
-        <input
-          hlmInput
-          class="h-9"
-          placeholder="(no description)"
-          [value]="desc()"
-          (input)="desc.set($any($event.target).value)" />
-      </label>
-
-      <div class="grid grid-cols-2 gap-3">
-        <div class="flex flex-col gap-1.5 text-sm">
-          <span hlmLabel>Start date</span>
-          <hlm-date-picker
-            class="w-full"
-            [date]="datePart()"
-            (dateChange)="onDatePick($event)">
-            <hlm-date-picker-input class="w-full" placeholder="YYYY-MM-DD" />
-          </hlm-date-picker>
-        </div>
-        <label class="flex flex-col gap-1.5 text-sm">
-          <span hlmLabel>Start time</span>
-          <input
-            hlmInput
-            type="time"
-            class="h-9"
-            [value]="timeValue()"
-            (input)="onTimeChange($any($event.target).value)" />
-        </label>
-      </div>
-
-      <div class="flex flex-col gap-1.5 text-sm">
-        <div class="flex items-baseline justify-between">
-          <span hlmLabel>Duration</span>
-          <span class="text-muted-foreground tabular-nums">
-            ends {{ fmtDateTime(end()) }}
-          </span>
-        </div>
-        <div class="flex items-center gap-1">
-          <input
-            hlmInput
-            type="number"
-            min="0"
-            max="99"
-            class="h-8 w-16 text-right tabular-nums"
-            aria-label="hours"
-            [value]="durH()"
-            (input)="durH.set(num($event))" />
-          <span class="text-muted-foreground">h</span>
-          <input
-            hlmInput
-            type="number"
-            min="0"
-            max="59"
-            class="h-8 w-16 text-right tabular-nums"
-            aria-label="minutes"
-            [value]="durM()"
-            (input)="durM.set(min59($event))" />
-          <span class="text-muted-foreground">m</span>
-          <input
-            hlmInput
-            type="number"
-            min="0"
-            max="59"
-            class="h-8 w-16 text-right tabular-nums"
-            aria-label="seconds"
-            [value]="durS()"
-            (input)="durS.set(min59($event))" />
-          <span class="text-muted-foreground">s</span>
-        </div>
-      </div>
-
-      <div class="flex flex-col gap-1.5 text-sm">
-        <span hlmLabel>Tags</span>
-        <app-tag-picker
-          [tagIds]="tagIds()"
-          (tagIdsChange)="tagIds.set($event)" />
-      </div>
-
-      <hlm-dialog-footer>
-        @if (confirming()) {
-          <span class="text-sm text-destructive">Delete this entry?</span>
-          <div class="flex-1"></div>
-          <button
-            hlmBtn
-            variant="outline"
-            size="sm"
-            (click)="confirming.set(false)">
-            Cancel
-          </button>
-          <button
-            hlmBtn
-            variant="destructive"
-            size="sm"
-            (click)="confirmDelete()">
-            Delete
-          </button>
-        } @else {
-          <button
-            hlmBtn
-            variant="ghost"
-            size="sm"
-            class="text-destructive"
-            (click)="confirming.set(true)">
-            Delete
-          </button>
-          <div class="flex-1"></div>
-          <button hlmBtn variant="outline" size="sm" (click)="close()">
-            Cancel
-          </button>
-          <button hlmBtn size="sm" (click)="save()">Save</button>
-        }
-      </hlm-dialog-footer>
-    </div>
-  `,
+  templateUrl: "./entry-edit-dialog.component.html",
 })
 export class EntryEditDialog {
   private readonly ref = inject(BrnDialogRef<void>);

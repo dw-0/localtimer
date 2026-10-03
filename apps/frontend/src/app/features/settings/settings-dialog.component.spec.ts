@@ -1,9 +1,9 @@
 import { TestBed } from "@angular/core/testing";
-import { dialogRoot } from "../../test-utils/dialog";
-import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
-import { EXECUTOR } from "../data/executor";
+import { dialogRoot } from "../../../../test-utils/dialog";
+import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
+import { EXECUTOR } from "../../../data/executor";
+import { TimerHeader } from "../timer/timer-header.component";
 import { AppSettings } from "./app-settings";
-import { TimerHeader } from "./timer-header.component";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -207,7 +207,9 @@ describe("SettingsDialog (from the header)", () => {
     await flush();
     fixture.detectChanges();
 
-    const swatch = [...dialog.querySelectorAll('button[aria-label^="Accent:"]')].find(
+    const swatch = [
+      ...dialog.querySelectorAll('button[aria-label^="Accent:"]'),
+    ].find(
       (b) => b.getAttribute("aria-label") === "Accent: Sky",
     ) as HTMLElement;
     expect(swatch).toBeTruthy();

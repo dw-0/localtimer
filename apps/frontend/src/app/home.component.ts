@@ -1,6 +1,6 @@
 import { Component } from "@angular/core";
-import { EntryList } from "./entry-list.component";
-import { TimerHeader } from "./timer-header.component";
+import { EntryList } from "./features/entries/entry-list.component";
+import { TimerHeader } from "./features/timer/timer-header.component";
 
 @Component({
   selector: "app-home",

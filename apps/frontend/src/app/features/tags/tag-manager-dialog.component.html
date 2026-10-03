@@ -1,0 +1,103 @@
+<div class="flex max-h-105 min-h-80 flex-col gap-3">
+  <hlm-dialog-header>
+    <div hlmDialogTitle>Tags</div>
+  </hlm-dialog-header>
+
+  <div class="flex items-center gap-2">
+    <input
+      hlmInput
+      class="h-8 flex-1"
+      placeholder="New tag"
+      [value]="newLabel()"
+      (input)="newLabel.set($any($event.target).value)"
+      (keydown.enter)="create()" />
+    <button hlmBtn size="sm" [disabled]="!newLabel().trim()" (click)="create()">
+      <ng-icon name="lucidePlus" />
+      Create
+    </button>
+  </div>
+  @if (error(); as err) {
+    <p class="text-xs text-destructive">{{ err }}</p>
+  }
+
+  <div class="flex-1 overflow-y-auto rounded-lg border">
+    @for (t of tags(); track t.id) {
+      <div hlmItem class="gap-2 px-2 py-1.5">
+        <hlm-item-content class="min-w-0 flex-1">
+          @if (renamingId() === t.id) {
+            <input
+              hlmInput
+              class="h-7 w-full"
+              [value]="renameValue()"
+              (input)="renameValue.set($any($event.target).value)"
+              (keydown.enter)="commitRename(t.id)"
+              (blur)="commitRename(t.id)" />
+          } @else if (confirmId() === t.id) {
+            <span class="text-sm text-destructive">
+              Delete "{{ t.label }}"? {{ usage(t.id) }}
+              {{ usage(t.id) === 1 ? "entry" : "entries" }} will lose this tag.
+            </span>
+          } @else {
+            <span class="truncate text-sm">{{ t.label }}</span>
+          }
+        </hlm-item-content>
+        <span
+          hlmBadge
+          variant="secondary"
+          class="shrink-0 text-xs tabular-nums">
+          {{ usage(t.id) }} {{ usage(t.id) === 1 ? "entry" : "entries" }}
+        </span>
+        <hlm-item-actions class="shrink-0">
+          @if (confirmId() === t.id) {
+            <button
+              hlmBtn
+              variant="outline"
+              size="sm"
+              (click)="confirmId.set(null)">
+              Cancel
+            </button>
+            <button
+              hlmBtn
+              variant="destructive"
+              size="sm"
+              (click)="confirmDelete(t.id)">
+              <ng-icon name="lucideTrash2" />
+              Delete
+            </button>
+          } @else {
+            <hlm-dropdown-menu>
+              <button
+                hlmBtn
+                variant="ghost"
+                size="icon-sm"
+                hlmDropdownMenuTrigger
+                [hlmDropdownMenuTrigger]="menu"
+                [attr.aria-label]="'Actions for ' + t.label">
+                <ng-icon name="lucideMoreHorizontal" />
+              </button>
+              <ng-template #menu>
+                <div hlmDropdownMenu>
+                  <button hlmDropdownMenuItem (click)="startRename(t)">
+                    <ng-icon name="lucidePencil" />
+                    Rename
+                  </button>
+                  <button
+                    hlmDropdownMenuItem
+                    class="text-destructive focus:text-destructive"
+                    (click)="askDelete(t.id)">
+                    <ng-icon name="lucideTrash2" />
+                    Delete
+                  </button>
+                </div>
+              </ng-template>
+            </hlm-dropdown-menu>
+          }
+        </hlm-item-actions>
+      </div>
+    } @empty {
+      <div class="p-3 text-sm text-muted-foreground">
+        No tags yet — create one above.
+      </div>
+    }
+  </div>
+</div>

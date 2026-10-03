@@ -1,16 +1,19 @@
 import { Injectable, inject, signal } from "@angular/core";
-import { SettingsService } from "../data/settings.service";
+import { SettingsService } from "../../../data/settings.service";
 
 export type Theme = "system" | "light" | "dark";
 export type Accent = "ember" | "moss" | "sky" | "slate";
 
-export const ACCENT_OPTIONS: { value: Accent; label: string; swatch: string }[] =
-  [
-    { value: "ember", label: "Ember", swatch: "#f59e0b" },
-    { value: "moss", label: "Moss", swatch: "#22c55e" },
-    { value: "sky", label: "Sky", swatch: "#3b82f6" },
-    { value: "slate", label: "Slate", swatch: "#a1a1aa" },
-  ];
+export const ACCENT_OPTIONS: {
+  value: Accent;
+  label: string;
+  swatch: string;
+}[] = [
+  { value: "ember", label: "Ember", swatch: "#f59e0b" },
+  { value: "moss", label: "Moss", swatch: "#22c55e" },
+  { value: "sky", label: "Sky", swatch: "#3b82f6" },
+  { value: "slate", label: "Slate", swatch: "#a1a1aa" },
+];
 
 /** OS dark-mode query; `system` follows it, light/dark override it. */
 const DARK_QUERY = "(prefers-color-scheme: dark)";

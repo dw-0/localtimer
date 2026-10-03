@@ -9,8 +9,8 @@ import {
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmSelectImports } from "@spartan-ng/helm/select";
 import {
-  AppSettings,
   ACCENT_OPTIONS,
+  AppSettings,
   type Accent,
   type Theme,
 } from "./app-settings";
@@ -86,9 +86,11 @@ export const THEME_OPTIONS: { value: Theme; label: string }[] = [
             <button
               class="size-8 rounded-full transition-transform hover:scale-110"
               [style.background]="a.swatch"
-              [class]="s.accent() === a.value
-                ? 'ring-2 ring-foreground ring-offset-2 ring-offset-popover'
-                : ''"
+              [class]="
+                s.accent() === a.value
+                  ? 'ring-2 ring-foreground ring-offset-2 ring-offset-popover'
+                  : ''
+              "
               [title]="a.label"
               [attr.aria-label]="'Accent: ' + a.label"
               (click)="onAccent(a.value)"></button>

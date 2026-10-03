@@ -1,8 +1,8 @@
 import { TestBed } from "@angular/core/testing";
-import { dialogButton, dialogRoot } from "../../test-utils/dialog";
-import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
-import { EXECUTOR } from "../data/executor";
-import { EntriesChanged } from "./entries-changed";
+import { dialogButton, dialogRoot } from "../../../../test-utils/dialog";
+import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
+import { EXECUTOR } from "../../../data/executor";
+import { EntriesChanged } from "../../core/entries-changed";
 import { TimerHeader } from "./timer-header.component";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -196,8 +196,8 @@ describe("TimerHeader", () => {
     await flush();
     fixture.detectChanges();
 
-    const createBtn = [...document.querySelectorAll("button")].find(
-      (b) => b.textContent?.includes('Create "work"'),
+    const createBtn = [...document.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes('Create "work"'),
     ) as HTMLElement;
     expect(createBtn).toBeTruthy();
     createBtn.click();

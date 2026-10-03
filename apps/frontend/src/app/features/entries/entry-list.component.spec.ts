@@ -1,9 +1,13 @@
 import { TestBed } from "@angular/core/testing";
-import { dialogButton, dialogInput, dialogRoot } from "../../test-utils/dialog";
-import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
-import { toLocalIso } from "../data/domain";
-import { EXECUTOR } from "../data/executor";
-import { EntriesChanged } from "./entries-changed";
+import {
+  dialogButton,
+  dialogInput,
+  dialogRoot,
+} from "../../../../test-utils/dialog";
+import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
+import { toLocalIso } from "../../../data/domain";
+import { EXECUTOR } from "../../../data/executor";
+import { EntriesChanged } from "../../core/entries-changed";
 import { EntryList } from "./entry-list.component";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));

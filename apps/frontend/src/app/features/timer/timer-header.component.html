@@ -1,0 +1,77 @@
+<div class="flex flex-col gap-2 px-4 py-3">
+  <!-- row 1: wordmark + actions -->
+  <div class="flex w-full items-center justify-between">
+    <div class="flex items-center gap-2">
+      <span class="size-2 rounded-full bg-primary"></span>
+      <span class="text-sm font-semibold">Localtime</span>
+    </div>
+    <div class="flex items-center gap-1">
+      <button hlmBtn variant="ghost" size="sm" (click)="openTags()">
+        <ng-icon name="lucideTags" />
+        Tags
+      </button>
+      <button
+        hlmBtn
+        variant="ghost"
+        size="icon-sm"
+        [attr.aria-label]="'Settings'"
+        (click)="openSettings()">
+        <ng-icon name="lucideSettings" />
+      </button>
+    </div>
+  </div>
+
+  <!-- row 2: the timer; the tag picker stays put across start/stop -->
+  <div class="flex w-full items-center gap-3">
+    @if (running()) {
+      <input
+        hlmInput
+        class="h-10 min-w-0 flex-1 border-l-2 border-l-primary"
+        placeholder="(no description)"
+        [value]="running()!.description"
+        (input)="setDescription($any($event.target).value)" />
+    } @else {
+      <input
+        hlmInput
+        class="h-10 min-w-0 flex-1"
+        placeholder="What are you working on?  (Enter to start)"
+        [value]="desc()"
+        (input)="desc.set($any($event.target).value)"
+        (keydown.enter)="start()" />
+    }
+    <app-tag-picker
+      class="shrink-0"
+      [tagIds]="pickerTagIds()"
+      (tagIdsChange)="setPickerTags($event)" />
+    @if (running()) {
+      <span class="flex shrink-0 items-center gap-2">
+        <span
+          class="size-2 rounded-full bg-primary motion-safe:animate-timer-pulse"></span>
+        <span class="text-[1.75rem] font-semibold text-primary tabular-nums">
+          {{ fmtHms(elapsed()) }}
+        </span>
+      </span>
+      <button
+        hlmBtn
+        size="icon"
+        class="size-10 shrink-0 rounded-full bg-destructive text-white hover:bg-destructive/90"
+        [attr.aria-label]="'Stop'"
+        (click)="stop()">
+        <ng-icon name="lucideSquare" />
+      </button>
+    } @else {
+      <span
+        class="shrink-0 text-[1.75rem] font-semibold text-muted-foreground tabular-nums">
+        {{ fmtHms(elapsed()) }}
+      </span>
+      <button
+        hlmBtn
+        size="icon"
+        class="size-10 shrink-0 rounded-full"
+        [attr.aria-label]="'Start'"
+        (click)="start()">
+        <ng-icon name="lucidePlay" />
+      </button>
+    }
+  </div>
+</div>

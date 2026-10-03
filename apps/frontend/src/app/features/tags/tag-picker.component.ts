@@ -13,8 +13,8 @@ import { BrnPopover } from "@spartan-ng/brain/popover";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
-import { Tag } from "../data/domain";
-import { TagsService } from "../data/tags.service";
+import { Tag } from "../../../data/domain";
+import { TagsService } from "../../../data/tags.service";
 
 /**
  * Tag picker: selected tags as colored pills (× removes), plus a + button
@@ -124,9 +124,7 @@ export class TagPicker {
 
   readonly showCreate = computed(() => {
     const q = this.query().trim().toLowerCase();
-    return (
-      q !== "" && !this.all().some((t) => t.label.toLowerCase() === q)
-    );
+    return q !== "" && !this.all().some((t) => t.label.toLowerCase() === q);
   });
 
   constructor() {
