@@ -138,6 +138,10 @@
 }
 
 @layer base {
+  /* Fluid UI scale: 18px at the default 1200px window, clamped for min/max sizes. */
+  html {
+    font-size: clamp(13px, 10.8px + 0.6vw, 22px);
+  }
   * {
     @apply border-border outline-ring/50;
   }

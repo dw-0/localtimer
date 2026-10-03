@@ -39,7 +39,7 @@ interface RunningEntry {
   template: `
     <div class="flex flex-col gap-2 px-4 py-3">
       <!-- row 1: wordmark + actions -->
-      <div class="mx-auto flex w-full max-w-3xl items-center justify-between">
+      <div class="flex w-full items-center justify-between">
         <div class="flex items-center gap-2">
           <span class="size-2 rounded-full bg-primary"></span>
           <span class="text-sm font-semibold">Localtime</span>
@@ -61,7 +61,7 @@ interface RunningEntry {
       </div>
 
       <!-- row 2: the timer -->
-      <div class="mx-auto w-full max-w-3xl">
+      <div class="w-full">
         @if (running()) {
           <div class="flex items-center gap-3">
             <input

@@ -11,7 +11,7 @@ import { TimerHeader } from "./timer-header.component";
         <app-timer-header />
       </header>
       <main class="min-h-0 flex-1">
-        <div class="mx-auto h-full w-full max-w-3xl">
+        <div class="h-full w-full">
           <app-entry-list />
         </div>
       </main>
