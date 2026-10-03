@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideChevronDown, lucidePencil } from "@ng-icons/lucide";
+import { lucidePencil } from "@ng-icons/lucide";
 import { HlmBadge } from "@spartan-ng/helm/badge";
 import {
   HlmCollapsible,
@@ -23,14 +23,15 @@ import { EntryEditDialog } from "./entry-edit-dialog.component";
 import { dayLabel, fmtClock } from "./time";
 
 /**
- * Ledger: description-first, one row per group. Identical entries (same
- * description + tag set, per groupedByDay) are collapsed into that row;
- * clicking it expands the individual entries, clicking one opens the edit
- * dialog.
+ * Ledger: description-first, one row per group. Groups of multiple
+ * identical entries (same description + tag set, per groupedByDay) show a
+ * count box; clicking it expands the individual entries. Single entries
+ * render as a flat row. Clicking a single entry or an expanded entry
+ * opens the edit dialog.
  */
 @Component({
   selector: "app-entry-list",
-  providers: [provideIcons({ lucideChevronDown, lucidePencil })],
+  providers: [provideIcons({ lucidePencil })],
   imports: [
     NgIcon,
     HlmBadge,
@@ -60,24 +61,79 @@ import { dayLabel, fmtClock } from "./time";
       } @else {
         @for (day of days(); track day.day) {
           <section class="px-4 py-2">
-            <div class="flex items-center gap-2 border-y bg-muted/30 px-2 py-1.5">
+            <div
+              class="flex items-center gap-2 border-y bg-muted/30 px-2 py-1.5">
               <span class="text-xs font-semibold">{{ dayLabel(day.day) }}</span>
-              <span class="ml-auto text-xs tabular-nums text-muted-foreground">
+              <span class="ml-auto text-xs text-muted-foreground tabular-nums">
                 {{ fmt(day.totalSeconds) }}
               </span>
             </div>
             @for (g of day.groups; track g.key) {
-              <div
-                hlmCollapsible
-                class="group mt-1"
-                [expanded]="isOpen(g.key)"
-                (expandedChange)="setOpen(g.key, $event)">
+              @if (g.entries.length > 1) {
+                <div
+                  hlmCollapsible
+                  class="mt-1"
+                  [expanded]="isOpen(g.key)"
+                  (expandedChange)="setOpen(g.key, $event)">
+                  <div
+                    class="flex w-full items-center gap-2 rounded-md px-2 py-2">
+                    <button
+                      hlmCollapsibleTrigger
+                      class="shrink-0 rounded border border-border bg-muted/40 px-1.5 py-0.5 text-xs text-muted-foreground tabular-nums transition-colors hover:bg-muted"
+                      [attr.aria-label]="'Show or hide entries'">
+                      {{ g.entries.length }}
+                    </button>
+                    <span class="truncate text-sm">
+                      @if (g.description) {
+                        {{ g.description }}
+                      } @else {
+                        <span class="text-muted-foreground italic"
+                          >(no description)</span
+                        >
+                      }
+                    </span>
+                    <span class="flex min-w-0 flex-wrap items-center gap-1">
+                      @for (id of g.tagIds; track id) {
+                        @let t = tagById(id);
+                        <span
+                          hlmBadge
+                          variant="secondary"
+                          [style.background]="t.color ? t.color + '26' : null"
+                          [style.color]="t.color"
+                          [style.borderColor]="t.color ? t.color + '40' : null">
+                          {{ t.label }}
+                        </span>
+                      }
+                    </span>
+                    <span
+                      class="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
+                      {{ fmt(g.totalSeconds) }}
+                    </span>
+                  </div>
+                  <div hlmCollapsibleContent class="mt-0.5 ml-9 flex flex-col">
+                    @for (e of g.entries; track e.id) {
+                      <button
+                        class="group flex w-full items-center gap-3 rounded-md py-1.5 pr-2 pl-2 text-left text-xs tabular-nums transition-colors hover:bg-muted/50 focus-visible:outline-1"
+                        [attr.aria-label]="'Edit entry'"
+                        (click)="openEdit(e)">
+                        <span class="w-24 shrink-0 text-muted-foreground">
+                          {{ range(e) }}
+                        </span>
+                        <span class="text-foreground">{{
+                          fmt(e.duration)
+                        }}</span>
+                        <ng-icon
+                          name="lucidePencil"
+                          class="ml-auto size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                      </button>
+                    }
+                  </div>
+                </div>
+              } @else {
                 <button
-                  hlmCollapsibleTrigger
-                  class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-muted/50">
-                  <ng-icon
-                    name="lucideChevronDown"
-                    class="size-4 shrink-0 -rotate-90 text-muted-foreground transition-transform group-data-[state=open]:rotate-0" />
+                  class="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-muted/50"
+                  [attr.aria-label]="'Edit entry'"
+                  (click)="openEdit(g.entries[0])">
                   <span class="truncate text-sm">
                     @if (g.description) {
                       {{ g.description }}
@@ -101,28 +157,16 @@ import { dayLabel, fmtClock } from "./time";
                     }
                   </span>
                   <span
-                    class="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {{ g.entries.length }} × ·
-                    {{ fmt(g.totalSeconds) }}
+                    class="ml-auto flex shrink-0 items-center gap-3 text-xs tabular-nums">
+                    <span class="text-muted-foreground">{{
+                      range(g.entries[0])
+                    }}</span>
+                    <span class="text-foreground">{{
+                      fmt(g.entries[0].duration)
+                    }}</span>
                   </span>
                 </button>
-                <div hlmCollapsibleContent class="ml-9 mt-0.5 flex flex-col">
-                  @for (e of g.entries; track e.id) {
-                    <button
-                      class="group flex w-full items-center gap-3 rounded-md py-1.5 pl-2 pr-2 text-left text-xs tabular-nums transition-colors hover:bg-muted/50 focus-visible:outline-1"
-                      [attr.aria-label]="'Edit entry'"
-                      (click)="openEdit(e)">
-                      <span class="w-24 shrink-0 text-muted-foreground">
-                        {{ range(e) }}
-                      </span>
-                      <span class="text-foreground">{{ fmt(e.duration) }}</span>
-                      <ng-icon
-                        name="lucidePencil"
-                        class="ml-auto size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-                    </button>
-                  }
-                </div>
-              </div>
+              }
             }
           </section>
         }
@@ -146,7 +190,7 @@ export class EntryList {
   fmt(seconds: number): string {
     return formatDuration(seconds, this.appSettings.rounding());
   }
-  /** UI-only group collapse state (not persisted). Ledger rows start collapsed. */
+  /** UI-only group collapse state (not persisted). Multi-entry rows start collapsed. */
   private readonly openState = signal<Record<string, boolean>>({});
   private loadId = 0;
 

@@ -97,16 +97,22 @@ describe("EntryList", () => {
     const el = (await createList()).nativeElement as HTMLElement;
     const day = el.querySelector("section") as HTMLElement;
     const groups = [...day.querySelectorAll('div[data-slot="collapsible"]')];
-    expect(groups).toHaveLength(2);
+    expect(groups).toHaveLength(1); // the 1-entry group renders as a flat row
 
-    const multi = groups.find((g) => g.textContent?.includes("2 ×"));
-    expect(multi?.textContent).toContain("standup");
-    expect(multi?.textContent).toContain("1h 00m 00s"); // summed 1800 + 1800
-    expect(multi?.textContent).toContain("work"); // group tag
+    const multi = groups[0];
+    const trigger = multi.querySelector(
+      '[data-slot="collapsible-trigger"]',
+    ) as HTMLElement;
+    expect(trigger.textContent?.trim()).toBe("2"); // count box
+    expect(multi.textContent).toContain("standup");
+    expect(multi.textContent).toContain("1h 00m 00s"); // summed 1800 + 1800
+    expect(multi.textContent).toContain("work"); // group tag
 
-    const single = groups.find((g) => g.textContent?.includes("1 ×"));
-    expect(single?.textContent).toContain("15m 00s");
-    expect(single?.textContent).toContain("deep");
+    const single = day.querySelector(
+      'button[aria-label="Edit entry"]',
+    ) as HTMLElement;
+    expect(single.textContent).toContain("15m 00s");
+    expect(single.textContent).toContain("deep");
   });
 
   it("renders an empty description group as '(no description)'", async () => {
@@ -116,17 +122,18 @@ describe("EntryList", () => {
     expect(el.textContent).toContain("(no description)");
   });
 
-  it("shows each entry row with its time range and duration when the group is expanded", async () => {
+  it("shows a single entry as a flat row with its time range and duration", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
 
-    const fixture = await createList();
-    const el = await expandGroup(fixture);
+    const el = (await createList()).nativeElement as HTMLElement;
     expect(el.textContent).toContain("09:05 – 10:05");
     expect(el.textContent).toContain("1h 00m 00s");
+    expect(el.querySelector('div[data-slot="collapsible"]')).toBeNull(); // no collapse affordance for single entries
   });
 
-  it("group rows start collapsed; clicking expands and re-collapses them", async () => {
+  it("group rows start collapsed; clicking the count box expands and re-collapses them", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    await seedEntry(exec, "focus", isoAt(0, "10:10"), 1800);
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
 
@@ -167,25 +174,11 @@ describe("EntryList", () => {
     expect(el.textContent).toContain("10m 00s");
   });
 
-  async function expandGroup(fixture: { detectChanges(): void }): Promise<HTMLElement> {
-    const el = fixture.nativeElement as HTMLElement;
-    const group = el.querySelector(
-      'div[data-slot="collapsible"]',
-    ) as HTMLElement;
-    const trigger = group.querySelector(
-      '[data-slot="collapsible-trigger"]',
-    ) as HTMLElement;
-    trigger.click();
-    await flush();
-    fixture.detectChanges();
-    return el;
-  }
-
   async function openEditDialog(fixture: { detectChanges(): void }) {
-    await expandGroup(fixture);
-    const el = document.querySelector('button[aria-label="Edit entry"]');
-    if (!el) throw new Error("entry row button not found");
-    (el as HTMLElement).click();
+    const el = fixture.nativeElement as HTMLElement;
+    const row = el.querySelector('button[aria-label="Edit entry"]');
+    if (!row) throw new Error("entry row button not found");
+    (row as HTMLElement).click();
     await flush();
     return dialogRoot();
   }
@@ -349,8 +342,8 @@ describe("EntryList", () => {
     item.click();
     await flush();
     fixture.detectChanges();
-    const pill = [...dlg.querySelectorAll('[data-slot="tag-pill"]')].find(
-      (p) => p.textContent?.includes("home"),
+    const pill = [...dlg.querySelectorAll('[data-slot="tag-pill"]')].find((p) =>
+      p.textContent?.includes("home"),
     ) as HTMLElement;
     expect(pill?.textContent).toContain("home");
 
