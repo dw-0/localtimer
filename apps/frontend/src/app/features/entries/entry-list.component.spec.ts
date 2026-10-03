@@ -8,6 +8,7 @@ import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor"
 import { toLocalIso } from "../../../data/domain";
 import { EXECUTOR } from "../../../data/executor";
 import { EntriesChanged } from "../../core/entries-changed";
+import { endSeconds } from "./entry-edit-dialog.component";
 import { EntryList } from "./entry-list.component";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -218,14 +219,12 @@ describe("EntryList", () => {
     return dialogRoot();
   }
 
-  function setNum(
-    sel: string,
-    v: number,
-    scope: HTMLElement = dialogRoot(),
-  ): void {
-    const input = scope.querySelector(sel) as HTMLInputElement;
-    if (!input) throw new Error(`input ${sel} not found`);
-    input.value = String(v);
+  function setDur(v: string, scope: HTMLElement = dialogRoot()): void {
+    const input = scope.querySelector(
+      'input[aria-label="duration"]',
+    ) as HTMLInputElement;
+    if (!input) throw new Error("duration input not found");
+    input.value = v;
     input.dispatchEvent(new Event("input"));
   }
 
@@ -246,9 +245,9 @@ describe("EntryList", () => {
 
     const dlg = dialogRoot();
     expect(dlg.textContent).toContain("Editing 2 time entries");
-    expect(
-      (dialogInput("(no description)") as HTMLInputElement).value,
-    ).toBe("standup");
+    expect((dialogInput("(no description)") as HTMLInputElement).value).toBe(
+      "standup",
+    );
     expect(dlg.textContent).toContain("work"); // group's tag in the picker
 
     dialogButton("Cancel").click();
@@ -390,9 +389,7 @@ describe("EntryList", () => {
     fixture.detectChanges();
 
     // only the other entry survives
-    const rows = await exec.select(
-      "SELECT description FROM time_entries",
-    );
+    const rows = await exec.select("SELECT description FROM time_entries");
     expect(rows).toEqual([{ description: "other" }]);
     const joins = await exec.select("SELECT entry_id FROM entry_tags");
     expect(joins).toEqual([]);
@@ -438,7 +435,9 @@ describe("EntryList", () => {
     const dlg = await openEditDialog(fixture);
     fixture.detectChanges();
 
-    expect(dlg.textContent).toContain("Edit entry");
+    expect(
+      dlg.querySelector('[data-slot="dialog-title"]')?.textContent?.trim(),
+    ).toBe("Edit");
     expect(
       (
         dlg.querySelector(
@@ -446,7 +445,31 @@ describe("EntryList", () => {
         ) as HTMLInputElement
       ).value,
     ).toBe("focus");
-    expect(dlg.textContent).toContain("ends ");
+    // 1h duration, rendered as HH:MM:SS in the single duration input
+    expect(
+      (dlg.querySelector('input[aria-label="duration"]') as HTMLInputElement)
+        .value,
+    ).toBe("01:00:00");
+    // both start and end inputs have their day picker
+    expect(
+      dlg.querySelector('button[aria-label="Pick start day"]'),
+    ).toBeTruthy();
+    expect(dlg.querySelector('button[aria-label="Pick end day"]')).toBeTruthy();
+  });
+
+  it("endSeconds spans multiple days and clamps backwards", () => {
+    const start = new Date();
+    start.setHours(22, 0, 0, 0);
+    const tomorrow = new Date(start);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const yesterday = new Date(start);
+    yesterday.setDate(yesterday.getDate() - 1);
+    // 22:00 today -> 01:30 tomorrow = 3h30
+    expect(endSeconds(start, tomorrow, 1, 30)).toBe(12600);
+    expect(endSeconds(start, tomorrow, 21, 0)).toBe(23 * 3600);
+    expect(endSeconds(start, start, 23, 0)).toBe(3600);
+    // before the start clamps to 0
+    expect(endSeconds(start, yesterday, 23, 0)).toBe(0);
   });
 
   it("saving persists description, duration, and start time; the end display recomputes; the list refreshes", async () => {
@@ -458,15 +481,19 @@ describe("EntryList", () => {
     const d = dialogInput("(no description)");
     d.value = "deep work";
     d.dispatchEvent(new Event("input"));
-    setNum('input[aria-label="hours"]', 2);
-    setNum('input[aria-label="minutes"]', 30);
-    setNum('input[aria-label="seconds"]', 15);
-    const time = dlg.querySelector('input[type="time"]') as HTMLInputElement;
+    setDur("2:30:15");
+    const time = dlg.querySelector(
+      'input[aria-label="start time"]',
+    ) as HTMLInputElement;
     time.value = "10:00";
     time.dispatchEvent(new Event("input"));
     await flush();
     fixture.detectChanges();
-    expect(dlg.textContent).toContain("ends ");
+    // 10:00 + 2:30:15 -> end clock recomputes (clock precision, HH:MM)
+    expect(
+      (dlg.querySelector('input[aria-label="end time"]') as HTMLInputElement)
+        .value,
+    ).toBe("12:30");
 
     dialogButton("Save").click();
     await flush();
@@ -488,6 +515,75 @@ describe("EntryList", () => {
     expect((fixture.nativeElement as HTMLElement).textContent).toContain(
       "02:30:15",
     );
+  });
+
+  it("editing the end time syncs the duration", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+    const fixture = await createList();
+    const dlg = await openEditDialog(fixture);
+    const end = dlg.querySelector(
+      'input[aria-label="end time"]',
+    ) as HTMLInputElement;
+    expect(end.value).toBe("10:05");
+    end.value = "10:30";
+    end.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+    // 09:05 -> 10:30 = 1h 25m, reflected in the duration input
+    expect(
+      (dlg.querySelector('input[aria-label="duration"]') as HTMLInputElement)
+        .value,
+    ).toBe("01:25:00");
+
+    dialogButton("Save").click();
+    await flush();
+
+    const rows = await exec.select("SELECT duration FROM time_entries");
+    expect(rows[0].duration).toBe(5100);
+  });
+
+  it("editing the end time keeps a multi-day end day", async () => {
+    // 26h entry: ends tomorrow 11:05
+    await seedEntry(exec, "overnight", isoAt(0, "09:05"), 26 * 3600);
+
+    const fixture = await createList();
+    const dlg = await openEditDialog(fixture);
+    const end = dlg.querySelector(
+      'input[aria-label="end time"]',
+    ) as HTMLInputElement;
+    expect(end.value).toBe("11:05");
+    end.value = "11:30";
+    end.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+    // the end day stays tomorrow: 09:05 -> tomorrow 11:30 = 26h 25m
+    expect(
+      (dlg.querySelector('input[aria-label="duration"]') as HTMLInputElement)
+        .value,
+    ).toBe("26:25:00");
+
+    dialogButton("Save").click();
+    await flush();
+
+    const rows = await exec.select("SELECT duration FROM time_entries");
+    expect(rows[0].duration).toBe(26 * 3600 + 1500);
+  });
+
+  it("a bare number in the duration input counts as minutes", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+    const fixture = await createList();
+    const dlg = await openEditDialog(fixture);
+    setDur("5");
+    await flush();
+    fixture.detectChanges();
+
+    dialogButton("Save").click();
+    await flush();
+
+    const rows = await exec.select("SELECT duration FROM time_entries");
+    expect(rows[0].duration).toBe(300); // 5 -> 5 minutes
   });
 
   it("saving without touching the start preserves the stored start exactly", async () => {

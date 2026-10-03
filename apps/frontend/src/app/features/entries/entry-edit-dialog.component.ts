@@ -1,22 +1,22 @@
 import { Component, computed, inject, signal } from "@angular/core";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideCalendar } from "@ng-icons/lucide";
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog";
 import { HlmButton } from "@spartan-ng/helm/button";
-import {
-  HlmDatePicker,
-  HlmDatePickerInput,
-  provideHlmDatePickerConfig,
-} from "@spartan-ng/helm/date-picker";
+import { HlmCalendar } from "@spartan-ng/helm/calendar";
 import {
   HlmDialogFooter,
   HlmDialogHeader,
   HlmDialogTitle,
 } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
+import { HlmInputGroupImports } from "@spartan-ng/helm/input-group";
 import { HlmLabel } from "@spartan-ng/helm/label";
-import { TimeEntry, formatDuration, toLocalIso } from "../../../data/domain";
+import { HlmPopoverImports } from "@spartan-ng/helm/popover";
+import { TimeEntry, toLocalIso } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { EntriesChanged } from "../../core/entries-changed";
-import { dayKeyOf, fmtDateTime } from "../../core/time";
+import { dayKeyOf, dayLabel, fmtClock, fmtHms } from "../../core/time";
 import { TagPicker } from "../tags/tag-picker.component";
 
 /** What the opener (entry list row) passes to the dialog. */
@@ -28,26 +28,18 @@ const p2 = (n: number) => String(n).padStart(2, "0");
 
 @Component({
   selector: "app-entry-edit-dialog",
-  providers: [
-    // date-only editing: the time part lives in the separate time input
-    provideHlmDatePickerConfig({
-      autoCloseOnSelect: true,
-      formatInputDate: (d: Date) => dayKeyOf(d),
-      parseDate: (v: string) => {
-        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim());
-        return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
-      },
-    }),
-  ],
+  providers: [provideIcons({ lucideCalendar })],
   imports: [
     HlmButton,
-    HlmDatePicker,
-    HlmDatePickerInput,
+    HlmCalendar,
     HlmDialogFooter,
     HlmDialogHeader,
     HlmDialogTitle,
     HlmInput,
+    HlmInputGroupImports,
     HlmLabel,
+    HlmPopoverImports,
+    NgIcon,
     TagPicker,
   ],
   templateUrl: "./entry-edit-dialog.component.html",
@@ -60,26 +52,26 @@ export class EntryEditDialog {
 
   private readonly initialHm = timeHm(this.ctx.entry.startedAt);
   readonly desc = signal(this.ctx.entry.description);
-  /** Local Date; date part via the picker, time part via the time input. */
   readonly start = signal(new Date(this.ctx.entry.startedAt));
   readonly tagIds = signal<number[]>([...this.ctx.entry.tagIds]);
   readonly confirming = signal(false);
 
-  private readonly h0 = Math.floor(this.ctx.entry.duration / 3600);
-  private readonly m0 = Math.floor((this.ctx.entry.duration % 3600) / 60);
-  private readonly s0 = this.ctx.entry.duration % 60;
-  readonly durH = signal(this.h0);
-  readonly durM = signal(this.m0);
-  readonly durS = signal(this.s0);
+  /** Display text of the duration input; durSecs is its parsed value. */
+  readonly durText = signal(fmtHms(this.ctx.entry.duration * 1000));
+  private readonly durSecs = signal(this.ctx.entry.duration);
 
-  readonly durationSeconds = computed(() => {
-    const h = Math.min(99, Math.max(0, this.durH()));
-    const m = Math.min(59, Math.max(0, this.durM()));
-    const s = Math.min(59, Math.max(0, this.durS()));
-    return h * 3600 + m * 60 + s;
-  });
+  readonly durationSeconds = computed(() => this.durSecs());
   readonly end = computed(
-    () => new Date(this.start().getTime() + this.durationSeconds() * 1000),
+    () => new Date(this.start().getTime() + this.durSecs() * 1000),
+  );
+  readonly endClock = computed(() => fmtClock(this.end()));
+  readonly endDay = computed(
+    () =>
+      new Date(
+        this.end().getFullYear(),
+        this.end().getMonth(),
+        this.end().getDate(),
+      ),
   );
   readonly datePart = computed(
     () =>
@@ -94,8 +86,8 @@ export class EntryEditDialog {
     return `${p2(d.getHours())}:${p2(d.getMinutes())}`;
   });
 
-  readonly formatDuration = formatDuration;
-  readonly fmtDateTime = fmtDateTime;
+  readonly dayLabel = dayLabel;
+  readonly dayKeyOf = dayKeyOf;
 
   onDatePick(d: Date | null): void {
     if (!d) return;
@@ -118,13 +110,41 @@ export class EntryEditDialog {
     });
   }
 
-  num(e: Event): number {
-    const v = parseInt((e.target as HTMLInputElement).value, 10);
-    return Number.isFinite(v) && v >= 0 ? v : 0;
+  onDurInput(e: Event): void {
+    const el = e.target as HTMLInputElement;
+    // digits and ":" only, at most HH:MM:SS
+    let v = el.value.replace(/[^0-9:]/g, "");
+    const parts = v.split(":");
+    if (parts.length > 3) v = parts.slice(0, 3).join(":");
+    if (v !== el.value) el.value = v;
+    this.durText.set(v);
+    // empty text keeps the previous duration instead of zeroing it
+    if (v.trim()) this.durSecs.set(parseDur(v));
   }
 
-  min59(e: Event): number {
-    return Math.min(59, this.num(e));
+  onDurChange(): void {
+    this.durText.set(fmtHms(this.durSecs() * 1000));
+  }
+
+  /** End time is editable; duration becomes end - start. */
+  onEndChange(v: string): void {
+    const m = /^(\d{2}):(\d{2})$/.exec(v);
+    if (!m) return;
+    // keep the picked end day; only roll to the next one when the new time
+    // lands before the start
+    const e = this.end();
+    const day = new Date(e.getFullYear(), e.getMonth(), e.getDate());
+    const secs = retimeEndSeconds(this.start(), day, +m[1], +m[2]);
+    this.durSecs.set(secs);
+    this.durText.set(fmtHms(secs * 1000));
+  }
+
+  /** Pick the end day (enables multi-day entries); keep the end time. */
+  onEndDatePick(d: Date | null): void {
+    if (!d) return;
+    const e = this.end();
+    this.durSecs.set(endSeconds(this.start(), d, e.getHours(), e.getMinutes()));
+    this.durText.set(fmtHms(this.durSecs() * 1000));
   }
 
   close(): void {
@@ -152,4 +172,46 @@ export class EntryEditDialog {
 function timeHm(iso: string): string {
   const d = new Date(iso);
   return `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+}
+
+/** Seconds from `start` to `day` at local `h:m`, clamped to >= 0. */
+export function endSeconds(
+  start: Date,
+  day: Date,
+  h: number,
+  m: number,
+): number {
+  const end = new Date(day);
+  end.setHours(h, m, 0, 0);
+  return Math.max(0, Math.round((end.getTime() - start.getTime()) / 1000));
+}
+
+/**
+ * Duration from `start` to `day` at local `h:m`, rolling `day` forward one
+ * day when the result would be zero or negative (new time before start).
+ */
+export function retimeEndSeconds(
+  start: Date,
+  day: Date,
+  h: number,
+  m: number,
+): number {
+  let secs = endSeconds(start, day, h, m);
+  if (secs <= 0) {
+    const next = new Date(day);
+    next.setDate(next.getDate() + 1);
+    secs = endSeconds(start, next, h, m);
+  }
+  return secs;
+}
+
+/** "5" -> 5 minutes, "5:30" -> 5m 30s, "1:02:03" -> h:m:s; garbage -> 0. */
+function parseDur(text: string): number {
+  const parts = text.trim().split(":");
+  if (parts.length < 1 || parts.length > 3) return 0;
+  const nums = parts.map((p) => Number(p));
+  if (nums.some((n) => !Number.isInteger(n) || n < 0)) return 0;
+  if (parts.length === 1) return nums[0] * 60;
+  if (parts.length === 2) return nums[0] * 60 + nums[1];
+  return nums[0] * 3600 + nums[1] * 60 + nums[2];
 }
