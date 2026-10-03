@@ -110,10 +110,10 @@ switchable in settings). No open questions.
     - *Running:* description input with a 2px accent left border (the entry is
       "live"), **pulse dot + live clock in accent**, **red-filled circular
       Stop** (`bg-destructive`) — one warm, one alarm, no ambiguity.
-  - **Row 3 (running only):** the running entry's **tag row** — the same chip
-    combobox as before, on its own line below the description input (add via
-    type-to-filter-or-create, remove via ×). A third full-width row, not an
-    inline crowd.
+  - **Row 3 (running only):** the running entry's **tag row** — the shared tag
+    picker (colored pills + a **+** button that opens the search/create
+    popover), on its own line below the description input. Compact and
+    left-aligned: with no tags it is just a small + button, not a crowd.
 - **List** fills the rest; scrolls on its own; rows are calm until hover.
 
 ## UX & Composition
@@ -136,9 +136,16 @@ switchable in settings). No open questions.
     indented list, so the mental model is *expand → edit*, not "the whole
     group is a button containing buttons".
   - **Tag workflow:** running entry → tag row under the description; a stored
-    entry → its edit dialog (the same chip combobox); all-tag management
+    entry → its edit dialog (the same picker); all-tag management
     (create/rename/delete) → the Tags dialog. No per-row tag editing in the
     list.
+- **Tag picker (shared by the running row and the edit dialog):** the selected
+  tags render as **colored pills** (tag-color text on a 15%-alpha tint, 25%
+  border — the list badge recipe) each with an × to remove; a small outline
+  **+** button opens a popover with a search field, the tag list (color dot +
+  label, click to add, stays open for multiple adds) and a `Create "x"` row
+  when the query has no exact match (creating closes the popover). One
+  component, so tag colors are identical in every place tags are touched.
 - **List order:** newest day first; within a day, latest total descending.
 - **Empty states** use `hlmEmpty`, centered, muted — not a wall of dashes.
 - **One primary action per screen** (Start, then Stop). Settings/Tags are
@@ -154,11 +161,11 @@ switchable in settings). No open questions.
   `bg-destructive` Stop.
 - **Inputs:** `hlmInput` `h-10`, rounded, on the `input` token; the running
   description input carries the accent left border.
-- **Tags (list):** small 12px pill badge, 1px border, `color + 26` (15% alpha)
+- **Tags (list & pills):** small 12px pill badge, 1px border, `color + 26` (15% alpha)
   background, `color + 40` border, tag-color text, `max-w-[10rem] truncate`.
-- **Tag row (header, running):** the chip combobox — chips with × plus an
-  "Add tag…" chip input; typing filters, and a non-match offers
-  `Create "x"`.
+- **Tag row (header, running):** the shared tag picker — colored pills with ×
+  plus a **+** button that opens the search/create popover. No permanently
+  visible tag input.
 - **Dialogs** (`hlm-dialog`): Settings (rounding + theme + accent swatches),
   Tags manager, Entry edit — unchanged except Settings gains the accent row.
 - **Collapsible** (`hlmCollapsible*`): group rows only. Chevron rotates

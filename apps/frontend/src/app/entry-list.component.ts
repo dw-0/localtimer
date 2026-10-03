@@ -175,7 +175,7 @@ export class EntryList {
 
   openEdit(e: TimeEntry): void {
     this.dialog.open(EntryEditDialog, {
-      context: { entry: e, tags: this.tags() },
+      context: { entry: e },
     });
   }
 

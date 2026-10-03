@@ -183,17 +183,30 @@ describe("TimerHeader", () => {
     clickButton(el, "Start");
     fixture.detectChanges();
 
-    await type(el, 'input[data-slot="combobox-chip-input"]', "work");
-    fixture.detectChanges();
-    const createRow = [...document.querySelectorAll('[data-slot="combobox-item"]')].find(
-      (i) => i.textContent?.includes("Create"),
-    );
-    expect(createRow?.textContent?.trim()).toBe('Create "work"');
-    (createRow as HTMLElement).click();
+    clickButton(el, "Add tag");
     await flush();
     fixture.detectChanges();
 
-    expect(el.textContent).toContain("work"); // chip
+    const search = document.querySelector(
+      'input[placeholder="Search or create…"]',
+    ) as HTMLInputElement;
+    expect(search).toBeTruthy();
+    search.value = "work";
+    search.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+
+    const createBtn = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent?.includes('Create "work"'),
+    ) as HTMLElement;
+    expect(createBtn).toBeTruthy();
+    createBtn.click();
+    await flush();
+    fixture.detectChanges();
+
+    const pill = el.querySelector('[data-slot="tag-pill"]') as HTMLElement;
+    expect(pill?.textContent).toContain("work");
+    expect(pill.style.background).not.toBe(""); // colored, not default gray
     expect(await exec.select("SELECT label FROM tags")).toEqual([
       { label: "work" },
     ]);
@@ -206,7 +219,7 @@ describe("TimerHeader", () => {
     ]);
   });
 
-  it("attaches an existing tag picked from the combobox", async () => {
+  it("attaches an existing tag picked from the tag picker", async () => {
     await exec.execute(
       "INSERT INTO tags (label, color) VALUES ('plan', '#3b82f6')",
     );
@@ -215,22 +228,33 @@ describe("TimerHeader", () => {
     clickButton(el, "Start");
     fixture.detectChanges();
 
-    await type(el, 'input[data-slot="combobox-chip-input"]', "plan");
-    fixture.detectChanges();
-    expect(
-      [...document.querySelectorAll('[data-slot="combobox-item"]')].some(
-        (i) => i.textContent?.includes("Create"),
-      ),
-    ).toBe(false); // exact match: no create row
-    const item = [
-      ...document.querySelectorAll('[data-slot="combobox-item"]'),
-    ].find((i) => i.textContent?.trim() === "plan");
-    expect(item).toBeTruthy();
-    (item as HTMLElement).click();
+    clickButton(el, "Add tag");
     await flush();
     fixture.detectChanges();
 
-    expect(el.textContent).toContain("plan"); // chip
+    const search = document.querySelector(
+      'input[placeholder="Search or create…"]',
+    ) as HTMLInputElement;
+    search.value = "plan";
+    search.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+
+    expect(
+      [...document.querySelectorAll("button")].some((b) =>
+        b.textContent?.includes("Create"),
+      ),
+    ).toBe(false); // exact match: no create row
+    const item = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "plan",
+    ) as HTMLElement;
+    expect(item).toBeTruthy();
+    item.click();
+    await flush();
+    fixture.detectChanges();
+
+    const pill = el.querySelector('[data-slot="tag-pill"]') as HTMLElement;
+    expect(pill?.textContent).toContain("plan");
 
     clickButton(el, "Stop");
     fixture.detectChanges();

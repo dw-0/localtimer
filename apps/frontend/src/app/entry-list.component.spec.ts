@@ -331,18 +331,28 @@ describe("EntryList", () => {
 
     const fixture = await createList();
     const dlg = await openEditDialog(fixture);
+    await flush();
+    fixture.detectChanges();
 
-    (dlg.querySelector('[data-slot="combobox-chips"]') as HTMLElement).click();
+    const addBtn = dlg.querySelector(
+      'button[aria-label="Add tag"]',
+    ) as HTMLElement;
+    expect(addBtn).toBeTruthy();
+    addBtn.click();
     await flush();
     fixture.detectChanges();
-    const item = [
-      ...document.querySelectorAll('[data-slot="combobox-item"]'),
-    ].find((i) => i.textContent?.trim() === "home");
+
+    const item = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "home",
+    ) as HTMLElement;
     expect(item).toBeTruthy();
-    (item as HTMLElement).click();
+    item.click();
     await flush();
     fixture.detectChanges();
-    expect(dlg.textContent).toContain("home"); // chip
+    const pill = [...dlg.querySelectorAll('[data-slot="tag-pill"]')].find(
+      (p) => p.textContent?.includes("home"),
+    ) as HTMLElement;
+    expect(pill?.textContent).toContain("home");
 
     dialogButton("Save").click();
     await flush();

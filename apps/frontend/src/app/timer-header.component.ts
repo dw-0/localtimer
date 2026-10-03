@@ -7,26 +7,23 @@ import {
   lucideTags,
 } from "@ng-icons/lucide";
 import { HlmButton } from "@spartan-ng/helm/button";
-import { HlmComboboxImports } from "@spartan-ng/helm/combobox";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
-import { Tag, toLocalIso } from "../data/domain";
+import { toLocalIso } from "../data/domain";
 import { EntriesService } from "../data/entries.service";
-import { TagsService } from "../data/tags.service";
 import { EntriesChanged } from "./entries-changed";
 import { SettingsDialog } from "./settings-dialog.component";
 import { TagManagerDialog } from "./tag-manager-dialog.component";
+import { TagPicker } from "./tag-picker.component";
 import { fmtHms } from "./time";
 
+/** What the running row edits while the timer ticks. */
 interface RunningEntry {
   description: string;
   /** epoch ms */
   startedAt: number;
   tagIds: number[];
 }
-
-/** Sentinel prefix for the combobox "Create" row; resolved to a real tag in setTags. */
-const CREATE_PREFIX = "new:";
 
 @Component({
   selector: "app-timer-header",
@@ -38,7 +35,7 @@ const CREATE_PREFIX = "new:";
       lucideSettings,
     }),
   ],
-  imports: [NgIcon, HlmButton, HlmInput, HlmComboboxImports],
+  imports: [NgIcon, HlmButton, HlmInput, TagPicker],
   template: `
     <div class="flex flex-col gap-2 px-4 py-3">
       <!-- row 1: wordmark + actions -->
@@ -89,41 +86,11 @@ const CREATE_PREFIX = "new:";
               <ng-icon name="lucideSquare" />
             </button>
           </div>
-          <!-- row 3: the running entry's tags — × removes, type to filter or create -->
+          <!-- row 3: the running entry's tags — pills with ×, + opens search/create -->
           <div class="mt-2">
-            <hlm-combobox-multiple
-              class="w-full"
-              autoHighlight
-              [filter]="tagFilter"
-              [value]="running()!.tagIds"
-              (valueChange)="setTags($event)"
-              (searchChange)="query.set($event)">
-              <hlm-combobox-chips>
-                <ng-template hlmComboboxValues let-values>
-                  @for (v of values; track v) {
-                    <hlm-combobox-chip [value]="v">{{
-                      tagLabel(v)
-                    }}</hlm-combobox-chip>
-                  }
-                </ng-template>
-                <input hlmComboboxChipInput placeholder="Add tag…" />
-              </hlm-combobox-chips>
-              <hlm-combobox-content *hlmComboboxPortal>
-                <hlm-combobox-empty>No tags yet.</hlm-combobox-empty>
-                <div hlmComboboxList>
-                  @if (showCreate()) {
-                    <hlm-combobox-item [value]="createValue()">
-                      Create "{{ query().trim() }}"
-                    </hlm-combobox-item>
-                  }
-                  @for (t of tags(); track t.id) {
-                    <hlm-combobox-item [value]="t.id">{{
-                      t.label
-                    }}</hlm-combobox-item>
-                  }
-                </div>
-              </hlm-combobox-content>
-            </hlm-combobox-multiple>
+            <app-tag-picker
+              [tagIds]="running()!.tagIds"
+              (tagIdsChange)="setRunningTags($event)" />
           </div>
         } @else {
           <div class="flex items-center gap-3">
@@ -153,7 +120,6 @@ const CREATE_PREFIX = "new:";
 })
 export class TimerHeader {
   private readonly entries = inject(EntriesService);
-  private readonly tagsService = inject(TagsService);
   private readonly changed = inject(EntriesChanged);
   private readonly dialog = inject(HlmDialogService);
   private readonly destroyRef = inject(DestroyRef);
@@ -161,19 +127,6 @@ export class TimerHeader {
 
   readonly running = signal<RunningEntry | null>(null);
   readonly desc = signal("");
-  readonly tags = signal<Tag[]>([]);
-  readonly query = signal("");
-  readonly showCreate = computed(() => {
-    const q = this.query().trim().toLowerCase();
-    return q !== "" && !this.tags().some((t) => t.label.toLowerCase() === q);
-  });
-  readonly createValue = computed(() => CREATE_PREFIX + this.query().trim());
-  readonly tagFilter = (item: unknown, search: string): boolean => {
-    if (typeof item !== "number") return true; // create row: gated by showCreate
-    const label = this.tags().find((t) => t.id === item)?.label ?? "";
-    const q = search.trim().toLowerCase();
-    return q === "" || label.toLowerCase().includes(q);
-  };
   readonly fmtHms = fmtHms;
   private readonly tick = signal(0);
   readonly elapsed = computed(() => {
@@ -183,7 +136,6 @@ export class TimerHeader {
 
   constructor() {
     this.destroyRef.onDestroy(() => this.stopClock());
-    void this.tagsService.list().then((tags) => this.tags.set(tags));
   }
 
   openTags(): void {
@@ -230,45 +182,8 @@ export class TimerHeader {
     this.running.update((r) => (r ? { ...r, description: v } : r));
   }
 
-  setTags(v: unknown): void {
-    const values = Array.isArray(v) ? v : [];
-    const ids = values
-      .map(Number)
-      .filter((n) => Number.isFinite(n));
+  setRunningTags(ids: number[]): void {
     this.running.update((r) => (r ? { ...r, tagIds: ids } : r));
-    const pending = values.find(
-      (x): x is string =>
-        typeof x === "string" && x.startsWith(CREATE_PREFIX),
-    );
-    if (typeof pending === "string") {
-      void this.attachTag(pending.slice(CREATE_PREFIX.length));
-    }
-  }
-
-  private async attachTag(name: string): Promise<void> {
-    name = name.trim();
-    if (!name || !this.running()) return;
-    // attach a same-spelling tag instead of hitting the UNIQUE label constraint
-    let tag = this.tags().find(
-      (t) => t.label.toLowerCase() === name.toLowerCase(),
-    );
-    if (!tag) {
-      const created = await this.tagsService.create(name);
-      this.tags.update((ts) => [...ts, created]);
-      tag = created;
-    }
-    this.running.update((r) =>
-      r && !r.tagIds.includes(tag.id)
-        ? { ...r, tagIds: [...r.tagIds, tag.id] }
-        : r,
-    );
-  }
-
-  tagLabel(v: number | string): string {
-    if (typeof v === "string" && v.startsWith(CREATE_PREFIX)) {
-      return v.slice(CREATE_PREFIX.length);
-    }
-    return this.tags().find((t) => t.id === v)?.label ?? "";
   }
 
   private stopClock(): void {

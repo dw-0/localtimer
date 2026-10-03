@@ -1,7 +1,6 @@
 import { Component, computed, inject, signal } from "@angular/core";
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog";
 import { HlmButton } from "@spartan-ng/helm/button";
-import { HlmComboboxImports } from "@spartan-ng/helm/combobox";
 import {
   HlmDatePicker,
   HlmDatePickerInput,
@@ -14,15 +13,15 @@ import {
 } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmLabel } from "@spartan-ng/helm/label";
-import { Tag, TimeEntry, formatDuration, toLocalIso } from "../data/domain";
+import { TimeEntry, formatDuration, toLocalIso } from "../data/domain";
 import { EntriesService } from "../data/entries.service";
 import { EntriesChanged } from "./entries-changed";
+import { TagPicker } from "./tag-picker.component";
 import { dayKeyOf, fmtDateTime } from "./time";
 
 /** What the opener (entry list row) passes to the dialog. */
 export interface EntryEditContext {
   entry: TimeEntry;
-  tags: Tag[];
 }
 
 const p2 = (n: number) => String(n).padStart(2, "0");
@@ -42,7 +41,6 @@ const p2 = (n: number) => String(n).padStart(2, "0");
   ],
   imports: [
     HlmButton,
-    HlmComboboxImports,
     HlmDatePicker,
     HlmDatePickerInput,
     HlmDialogFooter,
@@ -50,6 +48,7 @@ const p2 = (n: number) => String(n).padStart(2, "0");
     HlmDialogTitle,
     HlmInput,
     HlmLabel,
+    TagPicker,
   ],
   template: `
     <div class="flex flex-col gap-4">
@@ -131,31 +130,9 @@ const p2 = (n: number) => String(n).padStart(2, "0");
 
       <div class="flex flex-col gap-1.5 text-sm">
         <span hlmLabel>Tags</span>
-        <hlm-combobox-multiple
-          class="w-full"
-          [value]="tagIds()"
-          (valueChange)="setTagIds($event)">
-          <hlm-combobox-chips>
-            <ng-template hlmComboboxValues let-values>
-              @for (v of values; track v) {
-                <hlm-combobox-chip [value]="v">{{
-                  tagLabel(v)
-                }}</hlm-combobox-chip>
-              }
-            </ng-template>
-            <input hlmComboboxChipInput placeholder="Add tag…" />
-          </hlm-combobox-chips>
-          <hlm-combobox-content *hlmComboboxPortal>
-            <hlm-combobox-empty>No tags yet.</hlm-combobox-empty>
-            <div hlmComboboxList>
-              @for (t of ctx.tags; track t.id) {
-                <hlm-combobox-item [value]="t.id">{{
-                  t.label
-                }}</hlm-combobox-item>
-              }
-            </div>
-          </hlm-combobox-content>
-        </hlm-combobox-multiple>
+        <app-tag-picker
+          [tagIds]="tagIds()"
+          (tagIdsChange)="tagIds.set($event)" />
       </div>
 
       <hlm-dialog-footer>
@@ -261,13 +238,6 @@ export class EntryEditDialog {
     });
   }
 
-  setTagIds(v: unknown): void {
-    const ids = (Array.isArray(v) ? v : [])
-      .map(Number)
-      .filter((n) => Number.isFinite(n));
-    this.tagIds.set(ids);
-  }
-
   num(e: Event): number {
     const v = parseInt((e.target as HTMLInputElement).value, 10);
     return Number.isFinite(v) && v >= 0 ? v : 0;
@@ -275,10 +245,6 @@ export class EntryEditDialog {
 
   min59(e: Event): number {
     return Math.min(59, this.num(e));
-  }
-
-  tagLabel(id: number): string {
-    return this.ctx.tags.find((t) => t.id === id)?.label ?? "";
   }
 
   close(): void {
