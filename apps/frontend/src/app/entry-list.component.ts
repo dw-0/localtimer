@@ -83,28 +83,30 @@ import { dayLabel, fmtClock } from "./time";
                       [attr.aria-label]="'Show or hide entries'">
                       {{ g.entries.length }}
                     </button>
-                    <span class="truncate text-sm">
-                      @if (g.description) {
-                        {{ g.description }}
-                      } @else {
-                        <span class="text-muted-foreground italic"
-                          >(no description)</span
-                        >
-                      }
-                    </span>
-                    <span class="flex min-w-0 flex-wrap items-center gap-1">
-                      @for (id of g.tagIds; track id) {
-                        @let t = tagById(id);
-                        <span
-                          hlmBadge
-                          variant="secondary"
-                          [style.background]="t.color ? t.color + '26' : null"
-                          [style.color]="t.color"
-                          [style.borderColor]="t.color ? t.color + '40' : null">
-                          {{ t.label }}
-                        </span>
-                      }
-                    </span>
+                    <div class="flex min-w-0 flex-col gap-1">
+                      <span class="truncate text-sm">
+                        @if (g.description) {
+                          {{ g.description }}
+                        } @else {
+                          <span class="text-muted-foreground italic"
+                            >(no description)</span
+                          >
+                        }
+                      </span>
+                      <span class="flex min-w-0 flex-wrap items-center gap-1">
+                        @for (id of g.tagIds; track id) {
+                          @let t = tagById(id);
+                          <span
+                            hlmBadge
+                            variant="secondary"
+                            [style.background]="t.color ? t.color + '26' : null"
+                            [style.color]="t.color"
+                            [style.borderColor]="t.color ? t.color + '40' : null">
+                            {{ t.label }}
+                          </span>
+                        }
+                      </span>
+                    </div>
                     <span
                       class="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
                       {{ fmt(g.totalSeconds) }}
@@ -134,28 +136,30 @@ import { dayLabel, fmtClock } from "./time";
                   class="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-muted/50"
                   [attr.aria-label]="'Edit entry'"
                   (click)="openEdit(g.entries[0])">
-                  <span class="truncate text-sm">
-                    @if (g.description) {
-                      {{ g.description }}
-                    } @else {
-                      <span class="text-muted-foreground italic"
-                        >(no description)</span
-                      >
-                    }
-                  </span>
-                  <span class="flex min-w-0 flex-wrap items-center gap-1">
-                    @for (id of g.tagIds; track id) {
-                      @let t = tagById(id);
-                      <span
-                        hlmBadge
-                        variant="secondary"
-                        [style.background]="t.color ? t.color + '26' : null"
-                        [style.color]="t.color"
-                        [style.borderColor]="t.color ? t.color + '40' : null">
-                        {{ t.label }}
-                      </span>
-                    }
-                  </span>
+                  <div class="flex min-w-0 flex-col gap-1">
+                    <span class="truncate text-sm">
+                      @if (g.description) {
+                        {{ g.description }}
+                      } @else {
+                        <span class="text-muted-foreground italic"
+                          >(no description)</span
+                        >
+                      }
+                    </span>
+                    <span class="flex min-w-0 flex-wrap items-center gap-1">
+                      @for (id of g.tagIds; track id) {
+                        @let t = tagById(id);
+                        <span
+                          hlmBadge
+                          variant="secondary"
+                          [style.background]="t.color ? t.color + '26' : null"
+                          [style.color]="t.color"
+                          [style.borderColor]="t.color ? t.color + '40' : null">
+                          {{ t.label }}
+                        </span>
+                      }
+                    </span>
+                  </div>
                   <span
                     class="ml-auto flex shrink-0 items-center gap-3 text-xs tabular-nums">
                     <span class="text-muted-foreground">{{
