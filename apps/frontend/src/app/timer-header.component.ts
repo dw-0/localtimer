@@ -101,7 +101,7 @@ interface RunningEntry {
               [value]="desc()"
               (input)="desc.set($any($event.target).value)"
               (keydown.enter)="start()" />
-            <span class="shrink-0 text-sm tabular-nums text-muted-foreground">
+            <span class="shrink-0 text-[1.75rem] font-semibold tabular-nums text-muted-foreground">
               {{ fmtHms(elapsed()) }}
             </span>
             <button
@@ -133,6 +133,7 @@ export class TimerHeader {
     const r = this.running();
     return r ? Math.max(0, this.tick() - r.startedAt) : 0;
   });
+
 
   constructor() {
     this.destroyRef.onDestroy(() => this.stopClock());
