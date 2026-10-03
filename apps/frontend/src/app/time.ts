@@ -30,6 +30,14 @@ export function fmtDateTime(d: Date): string {
   return `${dayLabel(dayKeyOf(d))} · ${fmtClock(d)}`;
 }
 
+/** Per-day summary: 5045 s -> "1 h 24 min". Seconds are dropped. */
+export function fmtDaySummary(seconds: number): string {
+  const s = Math.max(0, seconds);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return `${h} h ${String(m).padStart(2, "0")} min`;
+}
+
 /** 90533 ms -> "00:01:30" / 3723000 ms -> "01:02:03" */
 export function fmtHms(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));

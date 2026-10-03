@@ -84,9 +84,9 @@ describe("EntryList", () => {
     const days = [...el.querySelectorAll("section")];
     expect(days).toHaveLength(2);
     expect(days[0].textContent).toContain("Today");
-    expect(days[0].textContent).toContain("1h 30m 00s"); // 3600 + 1800
+    expect(days[0].textContent).toContain("1 h 30 min"); // 3600 + 1800
     expect(days[1].textContent).toContain("Yesterday");
-    expect(days[1].textContent).toContain("20m 00s");
+    expect(days[1].textContent).toContain("0 h 20 min");
   });
 
   it("collapses entries with the same description + tag set into one group; a different tag set splits", async () => {
@@ -105,13 +105,13 @@ describe("EntryList", () => {
     ) as HTMLElement;
     expect(trigger.textContent?.trim()).toBe("2"); // count box
     expect(multi.textContent).toContain("standup");
-    expect(multi.textContent).toContain("1h 00m 00s"); // summed 1800 + 1800
+    expect(multi.textContent).toContain("01:00:00"); // summed 1800 + 1800
     expect(multi.textContent).toContain("work"); // group tag
 
     const single = day.querySelector(
       'button[aria-label="Edit entry"]',
     ) as HTMLElement;
-    expect(single.textContent).toContain("15m 00s");
+    expect(single.textContent).toContain("00:15:00");
     expect(single.textContent).toContain("deep");
   });
 
@@ -122,12 +122,11 @@ describe("EntryList", () => {
     expect(el.textContent).toContain("(no description)");
   });
 
-  it("shows a single entry as a flat row with its time range and duration", async () => {
+  it("shows a single entry as a flat row with its duration in timer format", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
 
     const el = (await createList()).nativeElement as HTMLElement;
-    expect(el.textContent).toContain("09:05 – 10:05");
-    expect(el.textContent).toContain("1h 00m 00s");
+    expect(el.textContent).toContain("01:00:00");
     expect(el.querySelector('div[data-slot="collapsible"]')).toBeNull(); // no collapse affordance for single entries
   });
 
@@ -153,7 +152,8 @@ describe("EntryList", () => {
     trigger.click();
     fixture.detectChanges();
     expect(group.getAttribute("data-state")).toBe("open");
-    expect(el.textContent).toContain("09:05 – 10:05");
+    expect(el.textContent).toContain("01:00:00"); // 3600s entry
+    expect(el.textContent).toContain("00:30:00"); // 1800s entry
 
     trigger.click();
     fixture.detectChanges();
@@ -171,7 +171,7 @@ describe("EntryList", () => {
     fixture.detectChanges();
 
     expect(el.textContent).toContain("late");
-    expect(el.textContent).toContain("10m 00s");
+    expect(el.textContent).toContain("00:10:00");
   });
 
   async function openEditDialog(fixture: { detectChanges(): void }) {
@@ -249,7 +249,7 @@ describe("EntryList", () => {
       "deep work",
     );
     expect((fixture.nativeElement as HTMLElement).textContent).toContain(
-      "2h 30m 15s",
+      "02:30:15",
     );
   });
 
@@ -378,8 +378,8 @@ describe("EntryList", () => {
     await seedEntry(exec, "focus", isoAt(0, "09:00"), 1800);
 
     const el = (await createList()).nativeElement as HTMLElement;
-    expect(el.textContent).toContain("1h 00m 00s"); // 30m rounds to 1h for display
-    expect(el.textContent).not.toContain("30m 00s");
+    expect(el.textContent).toContain("01:00:00"); // 30m rounds to 1h for display
+    expect(el.textContent).not.toContain("00:30:00");
     const rows = await exec.select("SELECT duration FROM time_entries");
     expect(rows).toEqual([{ duration: 1800 }]); // storage stays exact
   });
