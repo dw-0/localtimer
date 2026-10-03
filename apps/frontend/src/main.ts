@@ -1,10 +1,17 @@
 import { bootstrapApplication } from "@angular/platform-browser";
 import { AppComponent } from "./app/app.component";
 import { appConfig } from "./app/app.config";
-import { EXECUTOR, createTauriExecutor } from "./data/executor";
+import { EXECUTOR, createTauriExecutor, type Executor } from "./data/executor";
+
+const browserStub: Executor = {
+  select: <T>(): Promise<T[]> => Promise.resolve([]),
+  execute: (): Promise<void> => Promise.resolve(),
+};
 
 async function bootstrap(): Promise<void> {
-  const executor = await createTauriExecutor();
+  // Tauri's plugin-sql rejects in a plain browser; fall back to an empty
+  // executor so `pnpm frontend:web:dev` boots (dataless) outside Tauri.
+  const executor = await createTauriExecutor().catch(() => browserStub);
   await bootstrapApplication(AppComponent, {
     ...appConfig,
     providers: [

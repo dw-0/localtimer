@@ -1,19 +1,11 @@
 import { Component } from "@angular/core";
-import { EntryList } from "./entry-list.component";
-import { TimerHeader } from "./timer-header.component";
+import { HomeView } from "./home.component";
 
 @Component({
   selector: "app-root",
-  imports: [TimerHeader, EntryList],
+  imports: [HomeView],
   template: `
-    <div class="flex h-screen flex-col bg-background text-foreground">
-      <header class="shrink-0 border-b">
-        <app-timer-header />
-      </header>
-      <main class="min-h-0 flex-1">
-        <app-entry-list />
-      </main>
-    </div>
+    <app-home />
   `,
 })
 export class AppComponent {}

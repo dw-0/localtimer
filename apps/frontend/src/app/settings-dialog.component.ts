@@ -8,7 +8,12 @@ import {
 } from "@spartan-ng/helm/dialog";
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmSelectImports } from "@spartan-ng/helm/select";
-import { AppSettings, Theme } from "./app-settings";
+import {
+  AppSettings,
+  ACCENT_OPTIONS,
+  type Accent,
+  type Theme,
+} from "./app-settings";
 
 export const ROUNDING_OPTIONS = [
   { value: 0, label: "Off" },
@@ -74,6 +79,23 @@ export const THEME_OPTIONS: { value: Theme; label: string }[] = [
         </div>
       </div>
 
+      <div class="flex flex-col gap-1.5 text-sm">
+        <span hlmLabel>Accent</span>
+        <div class="flex items-center gap-2">
+          @for (a of ACCENT_OPTIONS; track a.value) {
+            <button
+              class="size-8 rounded-full transition-transform hover:scale-110"
+              [style.background]="a.swatch"
+              [class]="s.accent() === a.value
+                ? 'ring-2 ring-foreground ring-offset-2 ring-offset-popover'
+                : ''"
+              [title]="a.label"
+              [attr.aria-label]="'Accent: ' + a.label"
+              (click)="onAccent(a.value)"></button>
+          }
+        </div>
+      </div>
+
       <hlm-dialog-footer>
         <div class="flex-1"></div>
         <button hlmBtn size="sm" (click)="close()">Done</button>
@@ -86,6 +108,7 @@ export class SettingsDialog {
   private readonly ref = inject(BrnDialogRef<void>);
   readonly ROUNDING_OPTIONS = ROUNDING_OPTIONS;
   readonly THEME_OPTIONS = THEME_OPTIONS;
+  readonly ACCENT_OPTIONS = ACCENT_OPTIONS;
 
   readonly roundingLabel = (v: unknown): string =>
     ROUNDING_OPTIONS.find((o) => o.value === Number(v))?.label ?? String(v);
@@ -99,6 +122,10 @@ export class SettingsDialog {
 
   onTheme(v: Theme | null | undefined): void {
     if (v === "system" || v === "light" || v === "dark") this.s.setTheme(v);
+  }
+
+  onAccent(a: Accent): void {
+    this.s.setAccent(a);
   }
 
   close(): void {

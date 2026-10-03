@@ -39,7 +39,8 @@ async function createHeader() {
 
 function clickButton(el: HTMLElement, label: string): void {
   const btn = [...el.querySelectorAll("button")].find(
-    (b) => b.textContent?.trim() === label,
+    (b) =>
+      b.getAttribute("aria-label") === label || b.textContent?.trim() === label,
   );
   if (!btn) throw new Error(`button "${label}" not found`);
   btn.click();
@@ -113,8 +114,8 @@ describe("TimerHeader", () => {
     expect(
       el.querySelector('input[placeholder^="What are you working on"]'),
     ).toBeTruthy();
-    expect(el.textContent).toContain("Start");
-    expect(el.textContent).not.toContain("Stop");
+    expect(el.querySelector('button[aria-label="Start"]')).toBeTruthy();
+    expect(el.querySelector('button[aria-label="Stop"]')).toBeNull();
   });
 
   it("start switches the header to the running entry: elapsed time, editable description, Stop", async () => {
@@ -125,7 +126,7 @@ describe("TimerHeader", () => {
     clickButton(el, "Start");
     fixture.detectChanges();
 
-    expect(el.textContent).toContain("Stop");
+    expect(el.querySelector('button[aria-label="Stop"]')).toBeTruthy();
     expect(el.querySelector(".tabular-nums")?.textContent).toContain("0:00");
     const descInput = el.querySelector(
       'input[placeholder="(no description)"]',

@@ -1,16 +1,16 @@
 import { TestBed } from "@angular/core/testing";
 import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
 import { EXECUTOR } from "../data/executor";
-import { AppComponent } from "./app.component";
+import { HomeView } from "./home.component";
 
-describe("AppComponent", () => {
+describe("HomeView", () => {
   it("renders the timer header skeleton", async () => {
     await TestBed.configureTestingModule({
-      imports: [AppComponent],
+      imports: [HomeView],
       providers: [{ provide: EXECUTOR, useValue: new NodeSqliteExecutor() }],
     }).compileComponents();
 
-    const fixture = TestBed.createComponent(AppComponent);
+    const fixture = TestBed.createComponent(HomeView);
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
 

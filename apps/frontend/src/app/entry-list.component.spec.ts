@@ -75,7 +75,7 @@ describe("EntryList", () => {
     expect(el.textContent).toContain("No entries yet");
   });
 
-  it("groups entries into collapsible day sections, newest first, with a per-day total", async () => {
+  it("groups entries into day sections, newest first, with a per-day total", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
     await seedEntry(exec, "focus", isoAt(0, "10:10"), 1800);
     await seedEntry(exec, "plan", isoAt(1, "08:30"), 1200);
@@ -116,31 +116,41 @@ describe("EntryList", () => {
     expect(el.textContent).toContain("(no description)");
   });
 
-  it("shows each entry row with its time range and duration", async () => {
+  it("shows each entry row with its time range and duration when the group is expanded", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
 
-    const el = (await createList()).nativeElement as HTMLElement;
+    const fixture = await createList();
+    const el = await expandGroup(fixture);
     expect(el.textContent).toContain("09:05 – 10:05");
     expect(el.textContent).toContain("1h 00m 00s");
   });
 
-  it("collapses and re-expands a day group", async () => {
+  it("group rows start collapsed; clicking expands and re-collapses them", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
 
-    const day = el.querySelector("section") as HTMLElement;
-    expect(day.getAttribute("data-state")).toBe("open");
-    const trigger = el.querySelector(
-      "section [data-slot='collapsible-trigger']",
+    const group = el.querySelector(
+      'div[data-slot="collapsible"]',
+    ) as HTMLElement;
+    expect(group.getAttribute("data-state")).toBe("closed");
+    // content stays mounted; the `data-[state=closed]:hidden` class hides it
+    const content = group.querySelector(
+      '[data-slot="collapsible-content"]',
+    ) as HTMLElement;
+    expect(content.getAttribute("data-state")).toBe("closed");
+
+    const trigger = group.querySelector(
+      '[data-slot="collapsible-trigger"]',
     ) as HTMLElement;
     trigger.click();
     fixture.detectChanges();
-    expect(day.getAttribute("data-state")).toBe("closed");
+    expect(group.getAttribute("data-state")).toBe("open");
+    expect(el.textContent).toContain("09:05 – 10:05");
 
     trigger.click();
     fixture.detectChanges();
-    expect(day.getAttribute("data-state")).toBe("open");
+    expect(group.getAttribute("data-state")).toBe("closed");
   });
 
   it("refreshes when a new entry is persisted by the timer", async () => {
@@ -157,7 +167,22 @@ describe("EntryList", () => {
     expect(el.textContent).toContain("10m 00s");
   });
 
-  async function openEditDialog() {
+  async function expandGroup(fixture: { detectChanges(): void }): Promise<HTMLElement> {
+    const el = fixture.nativeElement as HTMLElement;
+    const group = el.querySelector(
+      'div[data-slot="collapsible"]',
+    ) as HTMLElement;
+    const trigger = group.querySelector(
+      '[data-slot="collapsible-trigger"]',
+    ) as HTMLElement;
+    trigger.click();
+    await flush();
+    fixture.detectChanges();
+    return el;
+  }
+
+  async function openEditDialog(fixture: { detectChanges(): void }) {
+    await expandGroup(fixture);
     const el = document.querySelector('button[aria-label="Edit entry"]');
     if (!el) throw new Error("entry row button not found");
     (el as HTMLElement).click();
@@ -180,7 +205,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
 
     const fixture = await createList();
-    const dlg = await openEditDialog();
+    const dlg = await openEditDialog(fixture);
     fixture.detectChanges();
 
     expect(dlg.textContent).toContain("Edit entry");
@@ -198,7 +223,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600); // 1h, ends 10:05
 
     const fixture = await createList();
-    const dlg = await openEditDialog();
+    const dlg = await openEditDialog(fixture);
 
     const d = dialogInput("(no description)");
     d.value = "deep work";
@@ -240,7 +265,7 @@ describe("EntryList", () => {
     const before = await exec.select("SELECT started_at FROM time_entries");
 
     const fixture = await createList();
-    const dlg = await openEditDialog();
+    const dlg = await openEditDialog(fixture);
     const d = dialogInput("(no description)");
     d.value = "renamed";
     d.dispatchEvent(new Event("input"));
@@ -257,7 +282,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
 
     const fixture = await createList();
-    const dlg = await openEditDialog();
+    const dlg = await openEditDialog(fixture);
     const d = dialogInput("(no description)");
     d.value = "should not stick";
     d.dispatchEvent(new Event("input"));
@@ -276,7 +301,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
 
     const fixture = await createList();
-    const dlg = await openEditDialog();
+    const dlg = await openEditDialog(fixture);
 
     dialogButton("Delete").click();
     await flush();
@@ -305,7 +330,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, "work");
 
     const fixture = await createList();
-    const dlg = await openEditDialog();
+    const dlg = await openEditDialog(fixture);
 
     (dlg.querySelector('[data-slot="combobox-chips"]') as HTMLElement).click();
     await flush();
