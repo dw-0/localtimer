@@ -85,7 +85,7 @@ interface RunningEntry {
         @if (running()) {
           <span class="flex shrink-0 items-center gap-2">
               <span
-                class="size-2 rounded-full bg-primary motion-safe:animate-pulse"></span>
+                class="size-2 rounded-full bg-primary motion-safe:animate-timer-pulse"></span>
               <span class="text-[1.75rem] font-semibold tabular-nums text-primary">
                 {{ fmtHms(elapsed()) }}
               </span>

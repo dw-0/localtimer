@@ -5,6 +5,17 @@
 
 @import "@spartan-ng/brain/hlm-tailwind-preset.css";
 
+/* Deep pulse for the running-timer dot: animate-pulse only dips to 0.5,
+   which is nearly invisible on the dark background. */
+@theme {
+  --animate-timer-pulse: timer-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  @keyframes timer-pulse {
+    50% {
+      opacity: 0.15;
+    }
+  }
+}
+
 /* Design tokens — see DESIGN.md. Ember is the base accent; the [data-accent]
    blocks are the settings-picker alternatives (settings → Accent). */
 
