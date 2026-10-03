@@ -19,7 +19,9 @@ function stubMedia(dark: boolean): void {
     },
     dispatchEvent: () => false,
   } as unknown as MediaQueryList;
-  window.matchMedia = jest.fn().mockReturnValue(mql) as unknown as typeof window.matchMedia;
+  window.matchMedia = jest
+    .fn()
+    .mockReturnValue(mql) as unknown as typeof window.matchMedia;
 }
 
 async function newApp(exec: NodeSqliteExecutor): Promise<TestBed> {
@@ -55,9 +57,9 @@ describe("AppSettings (theme)", () => {
     settings.setTheme("light");
     await flush();
     expect(document.documentElement.classList).not.toContain("dark");
-    expect(await exec.select("SELECT value FROM settings WHERE key = 'theme'")).toEqual([
-      { value: "light" },
-    ]);
+    expect(
+      await exec.select("SELECT value FROM settings WHERE key = 'theme'"),
+    ).toEqual([{ value: "light" }]);
   });
 
   it("a theme override persists across reload", async () => {
@@ -68,9 +70,9 @@ describe("AppSettings (theme)", () => {
     const first = TestBed.inject(AppSettings);
     first.setTheme("dark");
     await flush();
-    expect(await exec.select("SELECT value FROM settings WHERE key = 'theme'")).toEqual([
-      { value: "dark" },
-    ]);
+    expect(
+      await exec.select("SELECT value FROM settings WHERE key = 'theme'"),
+    ).toEqual([{ value: "dark" }]);
 
     // launch 2: a fresh app on the same database, no user interaction
     await TestBed.resetTestingModule();
@@ -112,9 +114,9 @@ describe("SettingsDialog (from the header)", () => {
   }
 
   async function pickOption(label: string): Promise<void> {
-    const item = [...document.querySelectorAll('[data-slot="select-item"]')].find(
-      (i) => i.textContent?.trim() === label,
-    );
+    const item = [
+      ...document.querySelectorAll('[data-slot="select-item"]'),
+    ].find((i) => i.textContent?.trim() === label);
     if (!item) throw new Error(`select item "${label}" not found`);
     (item as HTMLElement).click();
     await flush();
@@ -146,9 +148,9 @@ describe("SettingsDialog (from the header)", () => {
 
     expect(trigger(dialog, 1).textContent).toContain("Dark");
     expect(document.documentElement.classList).toContain("dark");
-    expect(await exec.select("SELECT value FROM settings WHERE key = 'theme'")).toEqual([
-      { value: "dark" },
-    ]);
+    expect(
+      await exec.select("SELECT value FROM settings WHERE key = 'theme'"),
+    ).toEqual([{ value: "dark" }]);
   });
 
   it("picks a rounding step and persists it", async () => {
@@ -163,8 +165,8 @@ describe("SettingsDialog (from the header)", () => {
     fixture.detectChanges();
 
     expect(trigger(dialog, 0).textContent).toContain("15 min");
-    expect(await exec.select("SELECT value FROM settings WHERE key = 'rounding'")).toEqual([
-      { value: "900" },
-    ]);
+    expect(
+      await exec.select("SELECT value FROM settings WHERE key = 'rounding'"),
+    ).toEqual([{ value: "900" }]);
   });
 });

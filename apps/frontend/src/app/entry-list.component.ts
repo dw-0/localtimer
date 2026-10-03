@@ -15,9 +15,9 @@ import {
   HlmEmptyTitle,
 } from "@spartan-ng/helm/empty";
 import { Tag, TimeEntry, formatDuration, groupedByDay } from "../data/domain";
-import { AppSettings } from "./app-settings";
 import { EntriesService } from "../data/entries.service";
 import { TagsService } from "../data/tags.service";
+import { AppSettings } from "./app-settings";
 import { EntriesChanged } from "./entries-changed";
 import { EntryEditDialog } from "./entry-edit-dialog.component";
 import { dayLabel, fmtClock } from "./time";

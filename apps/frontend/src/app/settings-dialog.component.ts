@@ -1,4 +1,5 @@
 import { Component, inject } from "@angular/core";
+import { BrnDialogRef } from "@spartan-ng/brain/dialog";
 import { HlmButton } from "@spartan-ng/helm/button";
 import {
   HlmDialogFooter,
@@ -7,7 +8,6 @@ import {
 } from "@spartan-ng/helm/dialog";
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmSelectImports } from "@spartan-ng/helm/select";
-import { BrnDialogRef } from "@spartan-ng/brain/dialog";
 import { AppSettings, Theme } from "./app-settings";
 
 export const ROUNDING_OPTIONS = [
@@ -24,7 +24,14 @@ export const THEME_OPTIONS: { value: Theme; label: string }[] = [
 
 @Component({
   selector: "app-settings-dialog",
-  imports: [HlmButton, HlmDialogFooter, HlmDialogHeader, HlmDialogTitle, HlmLabel, HlmSelectImports],
+  imports: [
+    HlmButton,
+    HlmDialogFooter,
+    HlmDialogHeader,
+    HlmDialogTitle,
+    HlmLabel,
+    HlmSelectImports,
+  ],
   template: `
     <div class="flex w-72 flex-col gap-4">
       <hlm-dialog-header>

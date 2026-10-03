@@ -93,7 +93,9 @@ export class EntriesService {
   }
 
   private async setTags(entryId: number, tagIds: number[]): Promise<void> {
-    await this.exec.execute("DELETE FROM entry_tags WHERE entry_id = ?", [entryId]);
+    await this.exec.execute("DELETE FROM entry_tags WHERE entry_id = ?", [
+      entryId,
+    ]);
     for (const tagId of tagIds) {
       await this.exec.execute(
         "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id) VALUES (?, ?)",

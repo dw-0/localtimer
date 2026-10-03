@@ -1,7 +1,7 @@
-import { TagsService } from "./tags.service";
-import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
 import { TestBed } from "@angular/core/testing";
+import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
 import { EXECUTOR } from "./executor";
+import { TagsService } from "./tags.service";
 
 describe("TagsService", () => {
   let exec: NodeSqliteExecutor;
@@ -64,10 +64,10 @@ describe("TagsService", () => {
             const rows = await exec.select<{ id: number }>(
               "SELECT id FROM time_entries ORDER BY id DESC LIMIT 1",
             );
-            await exec.execute("INSERT INTO entry_tags (entry_id, tag_id) VALUES (?, ?)", [
-              rows[0].id,
-              tag.id,
-            ]);
+            await exec.execute(
+              "INSERT INTO entry_tags (entry_id, tag_id) VALUES (?, ?)",
+              [rows[0].id, tag.id],
+            );
           }
         });
     await insertEntry(60, true);

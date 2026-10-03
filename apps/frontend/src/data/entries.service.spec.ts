@@ -1,8 +1,8 @@
-import { EntriesService } from "./entries.service";
-import { TagsService } from "./tags.service";
-import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
 import { TestBed } from "@angular/core/testing";
+import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
+import { EntriesService } from "./entries.service";
 import { EXECUTOR } from "./executor";
+import { TagsService } from "./tags.service";
 
 describe("EntriesService", () => {
   let exec: NodeSqliteExecutor;
@@ -86,7 +86,10 @@ describe("EntriesService", () => {
       tagIds: [work.id],
     });
 
-    await entries.update(e.id, { description: "new", startedAt: "2026-10-02T10:00:00+02:00" });
+    await entries.update(e.id, {
+      description: "new",
+      startedAt: "2026-10-02T10:00:00+02:00",
+    });
     after = await entries.list();
     expect(after[0]).toMatchObject({
       description: "new",

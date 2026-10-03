@@ -54,7 +54,9 @@ describe("toLocalIso", () => {
   });
 
   it("keeps dayOf on the local date", () => {
-    expect(dayOf(toLocalIso(new Date(2026, 0, 15, 10, 30, 45)))).toBe("2026-01-15");
+    expect(dayOf(toLocalIso(new Date(2026, 0, 15, 10, 30, 45)))).toBe(
+      "2026-01-15",
+    );
   });
 });
 

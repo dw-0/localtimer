@@ -7,7 +7,10 @@ async function bootstrap(): Promise<void> {
   const executor = await createTauriExecutor();
   await bootstrapApplication(AppComponent, {
     ...appConfig,
-    providers: [...(appConfig.providers ?? []), { provide: EXECUTOR, useValue: executor }],
+    providers: [
+      ...(appConfig.providers ?? []),
+      { provide: EXECUTOR, useValue: executor },
+    ],
   });
 }
 

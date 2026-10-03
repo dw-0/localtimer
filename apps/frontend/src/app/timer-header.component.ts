@@ -15,8 +15,8 @@ import { Tag, toLocalIso } from "../data/domain";
 import { EntriesService } from "../data/entries.service";
 import { TagsService } from "../data/tags.service";
 import { EntriesChanged } from "./entries-changed";
-import { TagManagerDialog } from "./tag-manager-dialog.component";
 import { SettingsDialog } from "./settings-dialog.component";
+import { TagManagerDialog } from "./tag-manager-dialog.component";
 import { fmtHms } from "./time";
 
 interface RunningEntry {

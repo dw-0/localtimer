@@ -33,7 +33,10 @@ export class TagsService {
   }
 
   async rename(id: number, label: string): Promise<void> {
-    await this.exec.execute("UPDATE tags SET label = ? WHERE id = ?", [label.trim(), id]);
+    await this.exec.execute("UPDATE tags SET label = ? WHERE id = ?", [
+      label.trim(),
+      id,
+    ]);
   }
 
   /** Entries survive and become untagged (junction rows removed explicitly — the plugin-sql connection does not guarantee the FK pragma). */
@@ -50,7 +53,9 @@ export class TagsService {
   }
 
   private async nextColor(): Promise<string> {
-    const rows = await this.exec.select<{ c: number }>("SELECT COUNT(*) AS c FROM tags");
+    const rows = await this.exec.select<{ c: number }>(
+      "SELECT COUNT(*) AS c FROM tags",
+    );
     return PALETTE[rows[0].c % PALETTE.length];
   }
 }

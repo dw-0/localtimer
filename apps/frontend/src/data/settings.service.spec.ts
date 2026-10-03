@@ -1,7 +1,7 @@
-import { SettingsService } from "./settings.service";
-import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
 import { TestBed } from "@angular/core/testing";
+import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
 import { EXECUTOR } from "./executor";
+import { SettingsService } from "./settings.service";
 
 describe("SettingsService", () => {
   let exec: NodeSqliteExecutor;
@@ -31,7 +31,9 @@ describe("SettingsService", () => {
     await settings.set("rounding", "off");
     await settings.set("rounding", "3600");
     expect(await settings.get("rounding")).toBe("3600");
-    const rows = await exec.select<{ key: string }>("SELECT key FROM settings WHERE key = 'rounding'");
+    const rows = await exec.select<{ key: string }>(
+      "SELECT key FROM settings WHERE key = 'rounding'",
+    );
     expect(rows).toHaveLength(1);
   });
 });
