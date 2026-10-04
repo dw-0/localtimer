@@ -5,6 +5,7 @@ function entry(overrides: Partial<TimeEntry> & { id: number }): TimeEntry {
     description: "Work",
     startedAt: "2026-10-02T09:00:00+02:00",
     duration: 3600,
+    projectId: null,
     tagIds: [],
     ...overrides,
   };
@@ -18,19 +19,27 @@ describe("dayOf", () => {
 });
 
 describe("entryGroupKey", () => {
-  it("is equal for the same description and tag set in any tag order", () => {
-    expect(entryGroupKey("standup", [1, 3, 2])).toBe(
-      entryGroupKey("standup", [2, 3, 1]),
+  it("is equal for the same description, project, and tag set in any tag order", () => {
+    expect(entryGroupKey("standup", 2, [1, 3, 2])).toBe(
+      entryGroupKey("standup", 2, [2, 3, 1]),
     );
   });
-  it("differs for different descriptions, even with the same tags", () => {
-    expect(entryGroupKey("standup", [1])).not.toBe(
-      entryGroupKey("review", [1]),
+  it("differs for different descriptions, even with the same project and tags", () => {
+    expect(entryGroupKey("standup", 1, [1])).not.toBe(
+      entryGroupKey("review", 1, [1]),
     );
   });
-  it("differs for different tag sets, even with the same description", () => {
-    expect(entryGroupKey("standup", [1, 2])).not.toBe(
-      entryGroupKey("standup", [1]),
+  it("differs for different tag sets, even with the same description and project", () => {
+    expect(entryGroupKey("standup", 1, [1, 2])).not.toBe(
+      entryGroupKey("standup", 1, [1]),
+    );
+  });
+  it("differs for different projects, even with the same description and tags", () => {
+    expect(entryGroupKey("standup", 1, [1])).not.toBe(
+      entryGroupKey("standup", 2, [1]),
+    );
+    expect(entryGroupKey("standup", null, [1])).not.toBe(
+      entryGroupKey("standup", 1, [1]),
     );
   });
 });
@@ -72,6 +81,21 @@ describe("groupedByDay", () => {
     const two = days[0].groups.find((g) => g.tagIds.length === 2)!;
     expect(two.entries).toHaveLength(2);
     expect(two.totalSeconds).toBe(7200);
+  });
+
+  it("splits groups when the project differs, even with the same description and tags", () => {
+    const days = groupedByDay([
+      entry({ id: 1, projectId: 1 }),
+      entry({ id: 2, projectId: 1 }),
+      entry({ id: 3, projectId: 2 }),
+      entry({ id: 4 }), // no project
+    ]);
+    expect(days[0].groups).toHaveLength(3);
+    const byProject = new Map(days[0].groups.map((g) => [g.projectId, g]));
+    expect(byProject.get(1)?.entries).toHaveLength(2);
+    expect(byProject.get(1)?.totalSeconds).toBe(7200);
+    expect(byProject.get(2)?.entries).toHaveLength(1);
+    expect(byProject.get(null)?.entries).toHaveLength(1);
   });
 
   it("splits groups across day boundaries even for identical description and tags", () => {

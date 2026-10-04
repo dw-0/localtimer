@@ -57,6 +57,32 @@ async function seedEntry(
 let exec: NodeSqliteExecutor;
 let changed: EntriesChanged;
 
+async function seedProjectEntry(
+  exec: NodeSqliteExecutor,
+  description: string,
+  startedAt: string,
+  duration: number,
+  projectLabel?: string,
+): Promise<number> {
+  let projectId: number | null = null;
+  if (projectLabel) {
+    await exec.execute(
+      "INSERT OR IGNORE INTO projects (name, color) VALUES (?, ?)",
+      [projectLabel, "#3b82f6"],
+    );
+    const p = await exec.select<{ id: number }>(
+      "SELECT id FROM projects WHERE name = ?",
+      [projectLabel],
+    );
+    projectId = p[0].id;
+  }
+  const r = await exec.select<{ id: number }>(
+    "INSERT INTO time_entries (description, started_at, duration, project_id) VALUES (?, ?, ?, ?) RETURNING id",
+    [description, startedAt, duration, projectId],
+  );
+  return r[0].id;
+}
+
 async function createList() {
   const fixture = TestBed.createComponent(EntryList);
   fixture.detectChanges();
@@ -644,6 +670,121 @@ describe("EntryList", () => {
     expect((fixture.nativeElement as HTMLElement).textContent).toContain(
       "No entries yet",
     );
+  });
+
+  it("shows a project badge on entries; a different project splits the group", async () => {
+    await seedProjectEntry(exec, "standup", isoAt(0, "09:00"), 1800, "ACME");
+    await seedProjectEntry(exec, "standup", isoAt(0, "09:30"), 1800, "ACME");
+    await seedProjectEntry(exec, "standup", isoAt(0, "10:00"), 900);
+
+    const el = (await createList()).nativeElement as HTMLElement;
+    const day = el.querySelector("section") as HTMLElement;
+
+    // two groups: the 2-entry ACME group + the flat project-less row
+    const multi = day.querySelector(
+      'div[data-slot="collapsible"] div[data-slot="collapsible"]',
+    ) as HTMLElement;
+    expect(multi).toBeTruthy();
+    const trigger = multi.querySelector(
+      'button[data-slot="collapsible-trigger"]',
+    ) as HTMLElement;
+    expect(trigger.textContent?.trim()).toBe("2");
+    expect(multi.textContent).toContain("ACME"); // project badge in the group row
+
+    const flat = day.querySelector(
+      'button[aria-label="Edit entry"]',
+    ) as HTMLElement;
+    expect(flat.textContent).toContain("standup");
+    expect(flat.textContent).not.toContain("ACME");
+
+    const badge = [...el.querySelectorAll('[data-slot="badge"]')].find(
+      (b) => b.textContent?.trim() === "ACME",
+    ) as HTMLElement;
+    expect(badge).toBeTruthy();
+    expect(badge.getAttribute("style")).toContain(
+      "rgba(59, 130, 246, 0.15)", // #3b82f6 @ 0x26 alpha, jsdom-serialized
+    );
+    expect(badge.getAttribute("style")).toContain("rgb(59, 130, 246)");
+  });
+
+  it("the group dialog shows the group's project; saving it applies it to every child", async () => {
+    await exec.execute("INSERT INTO projects (name) VALUES ('Beta')");
+    await seedProjectEntry(exec, "standup", isoAt(0, "09:00"), 1800, "ACME");
+    await seedProjectEntry(exec, "standup", isoAt(0, "09:30"), 1800, "ACME");
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const group = el.querySelector(
+      'div[data-slot="collapsible"] div[data-slot="collapsible"] > div[aria-label="Edit group"]',
+    ) as HTMLElement;
+    group.click();
+    await flush();
+    fixture.detectChanges();
+    const dlg = dialogRoot();
+
+    expect(dlg.textContent).toContain("Project"); // section label
+    const pill = dlg.querySelector(
+      'button[aria-label="Change project"]',
+    ) as HTMLElement;
+    expect(pill?.textContent).toContain("ACME"); // the group's project
+
+    pill.click();
+    await flush();
+    fixture.detectChanges();
+    const beta = document.querySelector(
+      'button[aria-label="Project Beta"]',
+    ) as HTMLElement;
+    expect(beta).toBeTruthy();
+    beta.click();
+    await flush();
+    fixture.detectChanges();
+
+    dialogButton("Save").click();
+    await flush();
+    fixture.detectChanges();
+
+    const betaId = await exec.select<{ id: number }>(
+      "SELECT id FROM projects WHERE name = 'Beta'",
+    );
+    const rows = await exec.select(
+      "SELECT project_id FROM time_entries ORDER BY id",
+    );
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(r.project_id).toBe(betaId[0].id);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      "Beta",
+    ); // badge in the refreshed list
+  });
+
+  it("the entry dialog shows the entry's project; 'No project' clears it on save", async () => {
+    await seedProjectEntry(exec, "focus", isoAt(0, "09:05"), 3600, "ACME");
+
+    const fixture = await createList();
+    const dlg = await openEditDialog(fixture);
+    fixture.detectChanges();
+
+    const pill = dlg.querySelector(
+      'button[aria-label="Change project"]',
+    ) as HTMLElement;
+    expect(pill?.textContent).toContain("ACME");
+
+    pill.click();
+    await flush();
+    fixture.detectChanges();
+    const noProject = document.querySelector(
+      'button[aria-label="No project"]',
+    ) as HTMLElement;
+    expect(noProject).toBeTruthy();
+    noProject.click();
+    await flush();
+    fixture.detectChanges();
+
+    dialogButton("Save").click();
+    await flush();
+
+    expect(await exec.select("SELECT project_id FROM time_entries")).toEqual([
+      { project_id: null },
+    ]);
   });
 
   it("tags can be added to an entry in the dialog", async () => {

@@ -24,18 +24,24 @@ export class NodeSqliteExecutor implements Executor {
   }
 }
 
-/** Mirror of SCHEMA_V1 in apps/backend/src/main.rs — the Rust migration is the source of truth. */
+/** Mirrors of the migrations in apps/backend/src/main.rs — the Rust migrations are the source of truth. */
 const SCHEMA_V1 = `
 CREATE TABLE tags (
   id INTEGER PRIMARY KEY,
   label TEXT NOT NULL UNIQUE,
   color TEXT
 );
+CREATE TABLE projects (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  color TEXT
+);
 CREATE TABLE time_entries (
   id INTEGER PRIMARY KEY,
   description TEXT NOT NULL DEFAULT '',
   started_at TEXT NOT NULL,
-  duration INTEGER NOT NULL
+  duration INTEGER NOT NULL,
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL
 );
 CREATE TABLE entry_tags (
   entry_id INTEGER NOT NULL REFERENCES time_entries(id) ON DELETE CASCADE,

@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideChevronDown } from "@ng-icons/lucide";
+import { lucideChevronDown, lucideFolder } from "@ng-icons/lucide";
 import { HlmBadge } from "@spartan-ng/helm/badge";
 import {
   HlmCollapsible,
@@ -16,12 +16,14 @@ import {
 } from "@spartan-ng/helm/empty";
 import {
   EntryGroup,
+  Project,
   Tag,
   TimeEntry,
   groupedByDay,
   roundSeconds,
 } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
+import { ProjectsService } from "../../../data/projects.service";
 import { TagsService } from "../../../data/tags.service";
 import { EntriesChanged } from "../../core/entries-changed";
 import { dayLabel, fmtDaySummary, fmtHms } from "../../core/time";
@@ -39,7 +41,7 @@ import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
  */
 @Component({
   selector: "app-entry-list",
-  providers: [provideIcons({ lucideChevronDown })],
+  providers: [provideIcons({ lucideChevronDown, lucideFolder })],
   imports: [
     NgIcon,
     HlmBadge,
@@ -56,12 +58,14 @@ import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
 export class EntryList {
   private readonly entries = inject(EntriesService);
   private readonly tagsService = inject(TagsService);
+  private readonly projectsService = inject(ProjectsService);
   private readonly changed = inject(EntriesChanged);
   private readonly dialog = inject(HlmDialogService);
   private readonly appSettings = inject(AppSettings);
 
   readonly list = signal<TimeEntry[]>([]);
   readonly tags = signal<Tag[]>([]);
+  readonly projects = signal<Project[]>([]);
   readonly days = computed(() => groupedByDay(this.list()));
   readonly dayLabel = dayLabel;
 
@@ -91,13 +95,15 @@ export class EntryList {
 
   async load(): Promise<void> {
     const id = ++this.loadId;
-    const [entries, tags] = await Promise.all([
+    const [entries, tags, projects] = await Promise.all([
       this.entries.list(),
       this.tagsService.list(),
+      this.projectsService.list(),
     ]);
     if (id !== this.loadId) return;
     this.list.set(entries);
     this.tags.set(tags);
+    this.projects.set(projects);
   }
 
   openEdit(e: TimeEntry): void {
@@ -137,6 +143,12 @@ export class EntryList {
   tagById(id: number): Tag {
     return (
       this.tags().find((t) => t.id === id) ?? { id, label: "?", color: null }
+    );
+  }
+
+  projectById(id: number): Project {
+    return (
+      this.projects().find((p) => p.id === id) ?? { id, name: "?", color: null }
     );
   }
 }

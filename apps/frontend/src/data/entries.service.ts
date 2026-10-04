@@ -7,6 +7,7 @@ interface EntryRow {
   description: string;
   started_at: string;
   duration: number;
+  project_id: number | null;
   tag_ids: string;
 }
 
@@ -16,7 +17,7 @@ export class EntriesService {
 
   async list(): Promise<TimeEntry[]> {
     const rows = await this.exec.select<EntryRow>(
-      `SELECT e.id, e.description, e.started_at, e.duration,
+      `SELECT e.id, e.description, e.started_at, e.duration, e.project_id,
               COALESCE((SELECT group_concat(t.tag_id) FROM entry_tags t WHERE t.entry_id = e.id), '') AS tag_ids
        FROM time_entries e
        ORDER BY e.started_at DESC, e.id DESC`,
@@ -26,6 +27,7 @@ export class EntriesService {
       description: r.description,
       startedAt: r.started_at,
       duration: r.duration,
+      projectId: r.project_id,
       tagIds: r.tag_ids ? r.tag_ids.split(",").map(Number) : [],
     }));
   }
@@ -34,11 +36,17 @@ export class EntriesService {
     description: string;
     startedAt: string;
     duration: number;
+    projectId?: number | null;
     tagIds?: number[];
   }): Promise<TimeEntry> {
     const rows = await this.exec.select<Omit<EntryRow, "tag_ids">>(
-      "INSERT INTO time_entries (description, started_at, duration) VALUES (?, ?, ?) RETURNING id, description, started_at, duration",
-      [input.description, input.startedAt, input.duration],
+      "INSERT INTO time_entries (description, started_at, duration, project_id) VALUES (?, ?, ?, ?) RETURNING id, description, started_at, duration, project_id",
+      [
+        input.description,
+        input.startedAt,
+        input.duration,
+        input.projectId ?? null,
+      ],
     );
     const row = rows[0];
     const tagIds = [...new Set(input.tagIds ?? [])];
@@ -48,6 +56,7 @@ export class EntriesService {
       description: row.description,
       startedAt: row.started_at,
       duration: row.duration,
+      projectId: row.project_id,
       tagIds,
     };
   }
@@ -58,6 +67,7 @@ export class EntriesService {
       description?: string;
       startedAt?: string;
       duration?: number;
+      projectId?: number | null;
       tagIds?: number[];
     },
   ): Promise<void> {
@@ -74,6 +84,10 @@ export class EntriesService {
     if (patch.duration !== undefined) {
       sets.push("duration = ?");
       params.push(patch.duration);
+    }
+    if (patch.projectId !== undefined) {
+      sets.push("project_id = ?");
+      params.push(patch.projectId);
     }
     if (sets.length > 0) {
       await this.exec.execute(

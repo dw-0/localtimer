@@ -1,6 +1,14 @@
-import { Component, DestroyRef, computed, effect, inject, signal } from "@angular/core";
+import {
+  Component,
+  DestroyRef,
+  computed,
+  effect,
+  inject,
+  signal,
+} from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
+  lucideFolder,
   lucidePlay,
   lucideSettings,
   lucideSquare,
@@ -10,11 +18,14 @@ import { HlmBadge } from "@spartan-ng/helm/badge";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
-import { Tag, TimeEntry, toLocalIso } from "../../../data/domain";
+import { Project, Tag, TimeEntry, toLocalIso } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
+import { ProjectsService } from "../../../data/projects.service";
 import { TagsService } from "../../../data/tags.service";
 import { EntriesChanged } from "../../core/entries-changed";
 import { fmtHms } from "../../core/time";
+import { ProjectManagerDialog } from "../projects/project-manager-dialog.component";
+import { ProjectPicker } from "../projects/project-picker.component";
 import { SettingsDialog } from "../settings/settings-dialog.component";
 import { TagManagerDialog } from "../tags/tag-manager-dialog.component";
 import { TagPicker } from "../tags/tag-picker.component";
@@ -24,11 +35,13 @@ interface RunningEntry {
   description: string;
   /** epoch ms */
   startedAt: number;
+  projectId: number | null;
   tagIds: number[];
 }
 
 interface Suggestion {
   description: string;
+  projectId: number | null;
   tagIds: number[];
 }
 
@@ -40,14 +53,16 @@ interface Suggestion {
       lucideSquare,
       lucideTags,
       lucideSettings,
+      lucideFolder,
     }),
   ],
-  imports: [NgIcon, HlmBadge, HlmButton, HlmInput, TagPicker],
+  imports: [NgIcon, HlmBadge, HlmButton, HlmInput, TagPicker, ProjectPicker],
   templateUrl: "./timer-header.component.html",
 })
 export class TimerHeader {
   private readonly entries = inject(EntriesService);
   private readonly tagsService = inject(TagsService);
+  private readonly projectsService = inject(ProjectsService);
   private readonly changed = inject(EntriesChanged);
   private readonly dialog = inject(HlmDialogService);
   private readonly destroyRef = inject(DestroyRef);
@@ -58,9 +73,15 @@ export class TimerHeader {
   readonly desc = signal("");
   /** Tags picked before the timer starts; carried into the entry on start. */
   readonly pendingTags = signal<number[]>([]);
+  /** Project picked before the timer starts; carried into the entry on start. */
+  readonly pendingProject = signal<number | null>(null);
   readonly pickerTagIds = computed(() => {
     const r = this.running();
     return r ? r.tagIds : this.pendingTags();
+  });
+  readonly pickerProjectId = computed(() => {
+    const r = this.running();
+    return r ? r.projectId : this.pendingProject();
   });
   readonly fmtHms = fmtHms;
   private readonly tick = signal(0);
@@ -69,11 +90,12 @@ export class TimerHeader {
     return r ? Math.max(0, this.tick() - r.startedAt) : 0;
   });
 
-  // Description autocomplete, both idle and running: unique past
-  // descriptions matching the query, most recent first (entries.list() is
-  // ordered by started_at DESC).
+  // Description autocomplete, both idle and running: unique
+  // (description, project) pairs matching the query, most recent first
+  // (entries.list() is ordered by started_at DESC).
   readonly history = signal<TimeEntry[]>([]);
   readonly tags = signal<Tag[]>([]);
+  readonly projects = signal<Project[]>([]);
   readonly inputFocused = signal(false);
   readonly activeSuggestion = signal(0);
   /** The description the visible input currently shows. */
@@ -88,10 +110,11 @@ export class TimerHeader {
     const out: Suggestion[] = [];
     for (const e of this.history()) {
       const d = e.description.trim();
-      const key = d.toLowerCase();
-      if (!key || seen.has(key) || !key.includes(q)) continue;
+      const dl = d.toLowerCase();
+      const key = dl + "\u0000" + (e.projectId ?? 0);
+      if (!dl || seen.has(key) || !dl.includes(q)) continue;
       seen.add(key);
-      out.push({ description: d, tagIds: e.tagIds });
+      out.push({ description: d, projectId: e.projectId, tagIds: e.tagIds });
       if (out.length >= 10) break;
     }
     return out;
@@ -105,19 +128,26 @@ export class TimerHeader {
     effect(() => {
       this.changed.version();
       const id = ++this.loadId;
-      void Promise.all([this.entries.list(), this.tagsService.list()]).then(
-        ([entryRows, tagRows]) => {
-          if (id === this.loadId) {
-            this.history.set(entryRows);
-            this.tags.set(tagRows);
-          }
-        },
-      );
+      void Promise.all([
+        this.entries.list(),
+        this.tagsService.list(),
+        this.projectsService.list(),
+      ]).then(([entryRows, tagRows, projectRows]) => {
+        if (id === this.loadId) {
+          this.history.set(entryRows);
+          this.tags.set(tagRows);
+          this.projects.set(projectRows);
+        }
+      });
     });
   }
 
   openTags(): void {
     this.dialog.open(TagManagerDialog);
+  }
+
+  openProjects(): void {
+    this.dialog.open(ProjectManagerDialog);
   }
 
   openSettings(): void {
@@ -127,6 +157,12 @@ export class TimerHeader {
   tagById(id: number): Tag {
     return (
       this.tags().find((t) => t.id === id) ?? { id, label: "?", color: null }
+    );
+  }
+
+  projectById(id: number): Project {
+    return (
+      this.projects().find((p) => p.id === id) ?? { id, name: "?", color: null }
     );
   }
 
@@ -161,10 +197,12 @@ export class TimerHeader {
     this.running.set({
       description: this.desc().trim(),
       startedAt,
+      projectId: this.pendingProject(),
       tagIds: this.pendingTags(),
     });
     this.desc.set("");
     this.pendingTags.set([]);
+    this.pendingProject.set(null);
     this.stopClock();
     this.tick.set(startedAt);
     this.clock = setInterval(() => this.tick.set(Date.now()), 500);
@@ -175,9 +213,11 @@ export class TimerHeader {
     this.activeSuggestion.set(index);
     if (this.running()) {
       this.setDescription(s.description);
+      this.setRunningProject(s.projectId);
       this.setRunningTags(s.tagIds);
     } else {
       this.desc.set(s.description);
+      this.pendingProject.set(s.projectId); // the row's own project rides along
       this.pendingTags.set(s.tagIds); // the row's own tags ride along
       this.start();
     }
@@ -195,6 +235,7 @@ export class TimerHeader {
         description: r.description,
         startedAt: toLocalIso(new Date(r.startedAt)),
         duration,
+        projectId: r.projectId,
         tagIds: r.tagIds,
       })
       .then(() => this.changed.bump())
@@ -205,8 +246,17 @@ export class TimerHeader {
     this.running.update((r) => (r ? { ...r, description: v } : r));
   }
 
+  setRunningProject(id: number | null): void {
+    this.running.update((r) => (r ? { ...r, projectId: id } : r));
+  }
+
   setRunningTags(ids: number[]): void {
     this.running.update((r) => (r ? { ...r, tagIds: ids } : r));
+  }
+
+  setPickerProject(id: number | null): void {
+    if (this.running()) this.setRunningProject(id);
+    else this.pendingProject.set(id);
   }
 
   setPickerTags(ids: number[]): void {

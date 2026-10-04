@@ -29,6 +29,20 @@ async function seedTaggedEntry(tagLabel: string): Promise<void> {
   );
 }
 
+async function seedProjectedEntry(projectName: string): Promise<void> {
+  await exec.execute("INSERT OR IGNORE INTO projects (name) VALUES (?)", [
+    projectName,
+  ]);
+  const p = await exec.select<{ id: number }>(
+    "SELECT id FROM projects WHERE name = ?",
+    [projectName],
+  );
+  await exec.execute(
+    "INSERT INTO time_entries (description, started_at, duration, project_id) VALUES ('x', '2026-10-02T09:00:00+02:00', 60, ?)",
+    [p[0].id],
+  );
+}
+
 async function createHeader() {
   const fixture = TestBed.createComponent(TimerHeader);
   fixture.detectChanges();
@@ -90,6 +104,34 @@ describe("TimerHeader", () => {
     return dialogRoot();
   }
 
+  async function openProjectManager(
+    el: HTMLElement,
+    fixture: { detectChanges(): void },
+  ) {
+    clickButton(el, "Projects");
+    await flush();
+    fixture.detectChanges();
+    return dialogRoot();
+  }
+
+  async function pickProjectRow(name: string): Promise<void> {
+    const btn = document.querySelector(
+      `button[aria-label="Project ${name}"]`,
+    ) as HTMLElement;
+    if (!btn) throw new Error(`project row "${name}" not found`);
+    btn.click();
+    await flush();
+  }
+
+  async function pickNoProjectRow(): Promise<void> {
+    const btn = document.querySelector(
+      'button[aria-label="No project"]',
+    ) as HTMLElement;
+    if (!btn) throw new Error('"No project" row not found');
+    btn.click();
+    await flush();
+  }
+
   async function clickMenuRow(
     dialog: HTMLElement,
     label: string,
@@ -138,10 +180,7 @@ describe("TimerHeader", () => {
     ] as HTMLElement[];
     const rowText = (btn: HTMLElement) =>
       btn.textContent?.replace(/\s+/g, " ").trim();
-    expect(items.map(rowText)).toEqual([
-      "Testing B tag1",
-      "test A",
-    ]);
+    expect(items.map(rowText)).toEqual(["Testing B tag1", "test A"]);
 
     items[0].click(); // pick the most recent match, even if not highlighted
     fixture.detectChanges();
@@ -149,8 +188,11 @@ describe("TimerHeader", () => {
 
     expect(el.querySelector('button[aria-label="Stop"]')).toBeTruthy();
     expect(
-      (el.querySelector('input[placeholder="(no description)"]') as HTMLInputElement)
-        .value,
+      (
+        el.querySelector(
+          'input[placeholder="(no description)"]',
+        ) as HTMLInputElement
+      ).value,
     ).toBe("Testing B");
 
     clickButton(el, "Stop");
@@ -204,10 +246,9 @@ describe("TimerHeader", () => {
     const items = [
       ...el.querySelectorAll('[role="listbox"] [role="option"] button'),
     ] as HTMLElement[];
-    expect(items.map((b) => b.textContent?.replace(/\s+/g, " ").trim())).toEqual([
-      "Testing B abc def",
-      "test A abc",
-    ]);
+    expect(
+      items.map((b) => b.textContent?.replace(/\s+/g, " ").trim()),
+    ).toEqual(["Testing B abc def", "test A abc"]);
 
     // picking while running must NOT restart: updates live description + tags
     items[1].click(); // "test A" carries tag abc
@@ -228,7 +269,9 @@ describe("TimerHeader", () => {
     input.dispatchEvent(new Event("input"));
     await flush();
     fixture.detectChanges();
-    [...el.querySelectorAll('[role="listbox"] [role="option"] button')][0].click(); // "Testing B": abc+def
+    [
+      ...el.querySelectorAll('[role="listbox"] [role="option"] button'),
+    ][0].click(); // "Testing B": abc+def
     fixture.detectChanges();
     expect((input as HTMLInputElement).value).toBe("Testing B");
     expect(
@@ -491,6 +534,186 @@ describe("TimerHeader", () => {
     expect(dlg.textContent).toContain("Tags");
     expect(dlg.textContent).toContain("work");
     expect(dlg.textContent).toContain("2 entries");
+  });
+
+  it("carries a project picked while idle into the entry on start", async () => {
+    await exec.execute("INSERT INTO projects (name) VALUES ('ACME')");
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+
+    clickButton(el, "Add project"); // picker is visible before starting
+    await flush();
+    fixture.detectChanges();
+    await pickProjectRow("ACME");
+    fixture.detectChanges();
+    const pill = el.querySelector(
+      'button[aria-label="Change project"]',
+    ) as HTMLElement;
+    expect(pill?.textContent).toContain("ACME"); // pill replaces the icon button
+
+    clickButton(el, "Start");
+    fixture.detectChanges();
+    expect(
+      (el.querySelector('button[aria-label="Change project"]') as HTMLElement)
+        ?.textContent,
+    ).toContain("ACME"); // pill survives start
+    clickButton(el, "Stop");
+    fixture.detectChanges();
+    await flush();
+
+    const rows = await exec.select(
+      "SELECT p.name FROM time_entries e LEFT JOIN projects p ON p.id = e.project_id ORDER BY e.id",
+    );
+    expect(rows).toEqual([{ name: "ACME" }]);
+  });
+
+  it("switches the project while running; 'No project' clears it", async () => {
+    await exec.execute("INSERT INTO projects (name) VALUES ('ACME'), ('Beta')");
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    clickButton(el, "Start");
+    fixture.detectChanges();
+
+    clickButton(el, "Add project");
+    await flush();
+    fixture.detectChanges();
+    await pickProjectRow("Beta");
+    fixture.detectChanges();
+    expect(
+      (el.querySelector('button[aria-label="Change project"]') as HTMLElement)
+        ?.textContent,
+    ).toContain("Beta");
+
+    clickButton(el, "Change project");
+    await flush();
+    fixture.detectChanges();
+    await pickNoProjectRow();
+    fixture.detectChanges();
+    // back to the bare icon button
+    expect(el.querySelector('button[aria-label="Add project"]')).toBeTruthy();
+
+    clickButton(el, "Stop");
+    fixture.detectChanges();
+    await flush();
+    expect(
+      await exec.select(
+        "SELECT project_id FROM time_entries ORDER BY id DESC LIMIT 1",
+      ),
+    ).toEqual([{ project_id: null }]);
+  });
+
+  it("suggests one row per (description, project) pair; the project badge rides along", async () => {
+    await exec.execute("INSERT INTO projects (name) VALUES ('ACME')");
+    const p = await exec.select<{ id: number }>(
+      "SELECT id FROM projects WHERE name = 'ACME'",
+    );
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('test A', '2026-10-01T09:00:00+02:00', 60)",
+    );
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration, project_id) VALUES ('test A', '2026-10-02T09:00:00+02:00', 60, ?)",
+      [p[0].id],
+    );
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    const input = el.querySelector(
+      'input[placeholder^="What are you working on"]',
+    ) as HTMLInputElement;
+    input.value = "test A";
+    input.dispatchEvent(new Event("focus"));
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+
+    const items = [
+      ...el.querySelectorAll('[role="listbox"] [role="option"] button'),
+    ] as HTMLElement[];
+    const rowText = (btn: HTMLElement) =>
+      btn.textContent?.replace(/\s+/g, " ").trim();
+    expect(items.map(rowText)).toEqual(["test A ACME", "test A"]); // most recent first; same desc, different project = two rows
+
+    items[0].click(); // the ACME row
+    fixture.detectChanges();
+    await flush();
+    expect(el.querySelector('button[aria-label="Stop"]')).toBeTruthy();
+    expect(
+      (el.querySelector('button[aria-label="Change project"]') as HTMLElement)
+        ?.textContent,
+    ).toContain("ACME"); // picked project rides into the running entry
+
+    clickButton(el, "Stop");
+    fixture.detectChanges();
+    await flush();
+    const rows = await exec.select(
+      "SELECT p.name FROM time_entries e LEFT JOIN projects p ON p.id = e.project_id ORDER BY e.id",
+    );
+    expect(rows).toEqual([{ name: null }, { name: "ACME" }, { name: "ACME" }]);
+  });
+
+  it("the Projects button opens the project manager with usage counts", async () => {
+    await seedProjectedEntry("ACME");
+    await seedProjectedEntry("ACME");
+
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    const dlg = await openProjectManager(el, fixture);
+
+    expect(dlg.textContent).toContain("Projects");
+    expect(dlg.textContent).toContain("ACME");
+    expect(dlg.textContent).toContain("2 entries");
+  });
+
+  it("creates a project from the manager", async () => {
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    const dlg = await openProjectManager(el, fixture);
+
+    const input = dlg.querySelector(
+      'input[placeholder="New project"]',
+    ) as HTMLInputElement;
+    input.value = "ACME";
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    dialogButton("Create").click();
+    await flush();
+    fixture.detectChanges();
+
+    expect(await exec.select("SELECT name FROM projects")).toEqual([
+      { name: "ACME" },
+    ]);
+    expect(dialogRoot().textContent).toContain("ACME");
+  });
+
+  it("deleting a project confirms with its usage count, and entries survive project-less", async () => {
+    await seedProjectedEntry("ACME");
+    await seedProjectedEntry("ACME");
+    const versionBefore = changed.version();
+
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    const dlg = await openProjectManager(el, fixture);
+    await clickMenuRow(dlg, "Delete");
+
+    expect(dialogRoot().textContent).toContain('Delete "ACME"?');
+    expect(dialogRoot().textContent).toContain(
+      "2 entries will lose this project",
+    );
+    expect(await exec.select("SELECT COUNT(*) AS c FROM projects")).toEqual([
+      { c: 1 },
+    ]);
+
+    dialogButton("Delete").click();
+    await flush();
+    fixture.detectChanges();
+
+    expect(await exec.select("SELECT id FROM projects")).toHaveLength(0);
+    expect(await exec.select("SELECT id FROM time_entries")).toHaveLength(2); // entries survive
+    expect(
+      await exec.select(
+        "SELECT COUNT(*) AS c FROM time_entries WHERE project_id IS NOT NULL",
+      ),
+    ).toEqual([{ c: 0 }]);
+    expect(changed.version()).toBeGreaterThan(versionBefore);
   });
 
   it("creates a tag from the manager", async () => {

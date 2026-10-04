@@ -10,6 +10,8 @@ export interface TimeEntry {
   startedAt: string;
   /** Exact seconds. */
   duration: number;
+  /** One project per entry; null = none. Id, not name, so renames never move entries. */
+  projectId: number | null;
   /** Grouping key input — ids, not labels, so tag renames never move entries. */
   tagIds: number[];
 }
@@ -20,10 +22,18 @@ export interface Tag {
   color: string | null;
 }
 
+export interface Project {
+  id: number;
+  name: string;
+  color: string | null;
+}
+
 export interface EntryGroup {
-  /** Unique across the whole list: day + description + tag-id set. */
+  /** Unique across the whole list: day + description + project + tag-id set. */
   key: string;
   description: string;
+  /** Project shared by every entry in the group; null = none. */
+  projectId: number | null;
   tagIds: number[];
   entries: TimeEntry[];
   /** Sum of exact seconds; display rounding happens only in formatDuration. */
@@ -84,16 +94,24 @@ export function toLocalIso(d: Date): string {
   );
 }
 
-/** Group key: exact description + tag ids sorted (order-insensitive tag set). */
-export function entryGroupKey(description: string, tagIds: number[]): string {
-  return `${description}\u0000${[...tagIds].sort((a, b) => a - b).join(",")}`;
+/**
+ * Group key: exact description + project id + tag ids sorted
+ * (order-insensitive tag set). Project ids start at 1, so 0 marks "no
+ * project" without colliding with a real id.
+ */
+export function entryGroupKey(
+  description: string,
+  projectId: number | null,
+  tagIds: number[],
+): string {
+  return `${description}\u0000${projectId ?? 0}\u0000${[...tagIds].sort((a, b) => a - b).join(",")}`;
 }
 
 /**
  * The v0.1 list: days newest first; within a day, entry groups (same
- * description incl. empty + same tag-id set) by most recent activity;
- * entries within a group newest first. One group per day — a
- * description+tag set that runs across midnight appears under each day.
+ * description incl. empty + same project + same tag-id set) by most recent
+ * activity; entries within a group newest first. One group per day — a
+ * description+project+tag set that runs across midnight appears under each day.
  */
 export function groupedByDay(entries: TimeEntry[]): DayGroup[] {
   const days = new Map<string, DayGroup>();
@@ -108,12 +126,14 @@ export function groupedByDay(entries: TimeEntry[]): DayGroup[] {
     }
     d.totalSeconds += e.duration;
 
-    const key = day + "\u0000" + entryGroupKey(e.description, e.tagIds);
+    const key =
+      day + "\u0000" + entryGroupKey(e.description, e.projectId, e.tagIds);
     let slot = groupIndex.get(key);
     if (!slot) {
       const group: EntryGroup = {
         key,
         description: e.description,
+        projectId: e.projectId,
         tagIds: [...e.tagIds].sort((a, b) => a - b),
         entries: [],
         totalSeconds: 0,

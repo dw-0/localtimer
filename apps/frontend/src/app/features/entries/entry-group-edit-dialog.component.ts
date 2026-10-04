@@ -11,6 +11,7 @@ import { HlmLabel } from "@spartan-ng/helm/label";
 import { EntryGroup } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { EntriesChanged } from "../../core/entries-changed";
+import { ProjectPicker } from "../projects/project-picker.component";
 import { TagPicker } from "../tags/tag-picker.component";
 
 /** What the opener (group row in the entry list) passes to the dialog. */
@@ -34,6 +35,7 @@ export interface EntryGroupEditContext {
     HlmInput,
     HlmLabel,
     TagPicker,
+    ProjectPicker,
   ],
   templateUrl: "./entry-group-edit-dialog.component.html",
 })
@@ -45,6 +47,7 @@ export class EntryGroupEditDialog {
 
   readonly desc = signal(this.ctx.group.description);
   readonly tagIds = signal<number[]>([...this.ctx.group.tagIds]);
+  readonly projectId = signal<number | null>(this.ctx.group.projectId);
   readonly entryCount = this.ctx.group.entries.length;
   readonly confirming = signal(false);
 
@@ -56,6 +59,7 @@ export class EntryGroupEditDialog {
     for (const e of this.ctx.group.entries) {
       await this.entries.update(e.id, {
         description: this.desc(),
+        projectId: this.projectId(),
         tagIds: this.tagIds(),
       });
     }

@@ -2,12 +2,14 @@ import { TestBed } from "@angular/core/testing";
 import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
 import { EntriesService } from "./entries.service";
 import { EXECUTOR } from "./executor";
+import { ProjectsService } from "./projects.service";
 import { TagsService } from "./tags.service";
 
 describe("EntriesService", () => {
   let exec: NodeSqliteExecutor;
   let entries: EntriesService;
   let tags: TagsService;
+  let projects: ProjectsService;
 
   beforeEach(async () => {
     exec = new NodeSqliteExecutor();
@@ -16,6 +18,7 @@ describe("EntriesService", () => {
     }).compileComponents();
     entries = TestBed.inject(EntriesService);
     tags = TestBed.inject(TagsService);
+    projects = TestBed.inject(ProjectsService);
   });
 
   it("creates an entry with tags and returns it (duplicate tag ids deduped)", async () => {
@@ -130,6 +133,53 @@ describe("EntriesService", () => {
     expect(list).toHaveLength(1);
     expect(list[0].tagIds).toEqual([]);
     expect(await tags.usageCounts()).toEqual({});
+  });
+
+  it("creates an entry with a project and stores it; updating replaces it, null clears it", async () => {
+    const acme = await projects.create("ACME");
+    const beta = await projects.create("Beta");
+    const e = await entries.create({
+      description: "p",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 60,
+      projectId: acme.id,
+    });
+    expect(e.projectId).toBe(acme.id);
+
+    await entries.update(e.id, { projectId: beta.id });
+    let after = await entries.list();
+    expect(after[0].projectId).toBe(beta.id);
+
+    await entries.update(e.id, { projectId: null });
+    after = await entries.list();
+    expect(after[0].projectId).toBeNull();
+
+    // touching other fields does not clear the project
+    await entries.update(e.id, { description: "q" });
+    await entries.update(e.id, { projectId: acme.id });
+    await entries.update(e.id, { duration: 90 });
+    after = await entries.list();
+    expect(after[0]).toMatchObject({
+      description: "q",
+      duration: 90,
+      projectId: acme.id,
+    });
+    expect(await projects.usageCounts()).toEqual({ [acme.id]: 1 });
+  });
+
+  it("project deletion leaves entries in place, project-less", async () => {
+    const acme = await projects.create("ACME");
+    await entries.create({
+      description: "x",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 60,
+      projectId: acme.id,
+    });
+    await projects.remove(acme.id);
+    const list = await entries.list();
+    expect(list).toHaveLength(1);
+    expect(list[0].projectId).toBeNull();
+    expect(await projects.usageCounts()).toEqual({});
   });
 
   it("renaming a tag propagates to every referencing entry", async () => {

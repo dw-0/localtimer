@@ -113,8 +113,9 @@ export class TagPicker {
   private readonly tagsService = inject(TagsService);
   readonly all = signal<Tag[]>([]);
   readonly query = signal("");
-  /** exportAs of the BrnPopover on <hlm-popover>; used to close after create. */
-  @ViewChild("brnPopover") readonly brnPopover: BrnPopover | undefined;
+  /** Class-token query: a string query does not match BrnPopover, which the hlm wrapper applies as a host directive. */
+  @ViewChild(BrnPopover, { static: false })
+  readonly brnPopover: BrnPopover | undefined;
 
   readonly filtered = computed(() => {
     const q = this.query().trim().toLowerCase();

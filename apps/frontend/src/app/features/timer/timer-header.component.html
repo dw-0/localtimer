@@ -6,6 +6,10 @@
       <span class="text-sm font-semibold">Localtime</span>
     </div>
     <div class="flex items-center gap-1">
+      <button hlmBtn variant="ghost" size="sm" (click)="openProjects()">
+        <ng-icon name="lucideFolder" />
+        Projects
+      </button>
       <button hlmBtn variant="ghost" size="sm" (click)="openTags()">
         <ng-icon name="lucideTags" />
         Tags
@@ -44,7 +48,11 @@
         <ul
           role="listbox"
           class="absolute top-full left-0 z-50 mt-1 max-h-72 w-full overflow-auto rounded-md border bg-popover text-popover-foreground shadow-md">
-          @for (s of suggestions(); track s.description; let i = $index) {
+          @for (
+            s of suggestions();
+            track s.description + "\u0000" + (s.projectId ?? 0);
+            let i = $index
+          ) {
             <li
               [attr.role]="'option'"
               [attr.aria-selected]="i === activeSuggestion()">
@@ -56,6 +64,19 @@
                 (click)="pickSuggestion(i, s)">
                 <span class="min-w-0 flex-1 truncate">{{ s.description }}</span>
                 <span class="flex shrink-0 flex-wrap items-center gap-1">
+                  @if (s.projectId !== null) {
+                    @let p = projectById(s.projectId);
+                    <span
+                      hlmBadge
+                      variant="secondary"
+                      class="text-xs"
+                      [style.background]="p.color ? p.color + '26' : null"
+                      [style.color]="p.color"
+                      [style.borderColor]="p.color ? p.color + '40' : null">
+                      <ng-icon name="lucideFolder" class="size-3" />
+                      {{ p.name }}
+                    </span>
+                  }
                   @for (id of s.tagIds; track id) {
                     @let t = tagById(id);
                     <span
@@ -64,9 +85,7 @@
                       class="text-xs"
                       [style.background]="t.color ? t.color + '26' : null"
                       [style.color]="t.color"
-                      [style.borderColor]="
-                        t.color ? t.color + '40' : null
-                      ">
+                      [style.borderColor]="t.color ? t.color + '40' : null">
                       {{ t.label }}
                     </span>
                   }
@@ -77,6 +96,10 @@
         </ul>
       }
     </div>
+    <app-project-picker
+      class="shrink-0"
+      [projectId]="pickerProjectId()"
+      (projectIdChange)="setPickerProject($event)" />
     <app-tag-picker
       class="shrink-0"
       [tagIds]="pickerTagIds()"
@@ -85,8 +108,7 @@
       <span class="flex shrink-0 items-center gap-2">
         <span
           class="size-2 rounded-full bg-primary motion-safe:animate-timer-pulse"></span>
-        <span
-          class="text-[1.75rem] font-semibold text-primary tabular-nums">
+        <span class="text-[1.75rem] font-semibold text-primary tabular-nums">
           {{ fmtHms(elapsed()) }}
         </span>
       </span>

@@ -17,6 +17,7 @@ import { TimeEntry, toLocalIso } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { EntriesChanged } from "../../core/entries-changed";
 import { dayKeyOf, dayLabel, fmtClock, fmtHms } from "../../core/time";
+import { ProjectPicker } from "../projects/project-picker.component";
 import { TagPicker } from "../tags/tag-picker.component";
 
 /** What the opener (entry list row) passes to the dialog. */
@@ -41,6 +42,7 @@ const p2 = (n: number) => String(n).padStart(2, "0");
     HlmPopoverImports,
     NgIcon,
     TagPicker,
+    ProjectPicker,
   ],
   templateUrl: "./entry-edit-dialog.component.html",
 })
@@ -54,6 +56,7 @@ export class EntryEditDialog {
   readonly desc = signal(this.ctx.entry.description);
   readonly start = signal(new Date(this.ctx.entry.startedAt));
   readonly tagIds = signal<number[]>([...this.ctx.entry.tagIds]);
+  readonly projectId = signal<number | null>(this.ctx.entry.projectId);
   readonly confirming = signal(false);
 
   /** Display text of the duration input; durSecs is its parsed value. */
@@ -156,6 +159,7 @@ export class EntryEditDialog {
       description: this.desc(),
       startedAt: toLocalIso(this.start()),
       duration: this.durationSeconds(),
+      projectId: this.projectId(),
       tagIds: this.tagIds(),
     });
     this.changed.bump();

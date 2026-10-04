@@ -2,8 +2,8 @@ import { Injectable, inject } from "@angular/core";
 import { Tag } from "./domain";
 import { EXECUTOR } from "./executor";
 
-/** Cycle for new tags; the UI never picks colors in v0.1. */
-const PALETTE = [
+/** Cycle for new tags and projects; the UI never picks colors in v0.1. */
+export const PALETTE = [
   "#3b82f6",
   "#8b5cf6",
   "#22c55e",

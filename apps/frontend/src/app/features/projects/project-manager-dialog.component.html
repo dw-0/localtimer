@@ -1,0 +1,104 @@
+<div class="flex max-h-105 min-h-80 flex-col gap-3">
+  <hlm-dialog-header>
+    <div hlmDialogTitle>Projects</div>
+  </hlm-dialog-header>
+
+  <div class="flex items-center gap-2">
+    <input
+      hlmInput
+      class="h-8 flex-1"
+      placeholder="New project"
+      [value]="newName()"
+      (input)="newName.set($any($event.target).value)"
+      (keydown.enter)="create()" />
+    <button hlmBtn size="sm" [disabled]="!newName().trim()" (click)="create()">
+      <ng-icon name="lucidePlus" />
+      Create
+    </button>
+  </div>
+  @if (error(); as err) {
+    <p class="text-xs text-destructive">{{ err }}</p>
+  }
+
+  <div class="flex-1 overflow-y-auto rounded-lg border">
+    @for (p of projects(); track p.id) {
+      <div hlmItem class="gap-2 px-2 py-1.5">
+        <hlm-item-content class="min-w-0 flex-1">
+          @if (renamingId() === p.id) {
+            <input
+              hlmInput
+              class="h-7 w-full"
+              [value]="renameValue()"
+              (input)="renameValue.set($any($event.target).value)"
+              (keydown.enter)="commitRename(p.id)"
+              (blur)="commitRename(p.id)" />
+          } @else if (confirmId() === p.id) {
+            <span class="text-sm text-destructive">
+              Delete "{{ p.name }}"? {{ usage(p.id) }}
+              {{ usage(p.id) === 1 ? "entry" : "entries" }} will lose this
+              project.
+            </span>
+          } @else {
+            <span class="truncate text-sm">{{ p.name }}</span>
+          }
+        </hlm-item-content>
+        <span
+          hlmBadge
+          variant="secondary"
+          class="shrink-0 text-xs tabular-nums">
+          {{ usage(p.id) }} {{ usage(p.id) === 1 ? "entry" : "entries" }}
+        </span>
+        <hlm-item-actions class="shrink-0">
+          @if (confirmId() === p.id) {
+            <button
+              hlmBtn
+              variant="outline"
+              size="sm"
+              (click)="confirmId.set(null)">
+              Cancel
+            </button>
+            <button
+              hlmBtn
+              variant="destructive"
+              size="sm"
+              (click)="confirmDelete(p.id)">
+              <ng-icon name="lucideTrash2" />
+              Delete
+            </button>
+          } @else {
+            <hlm-dropdown-menu>
+              <button
+                hlmBtn
+                variant="ghost"
+                size="icon-sm"
+                hlmDropdownMenuTrigger
+                [hlmDropdownMenuTrigger]="menu"
+                [attr.aria-label]="'Actions for ' + p.name">
+                <ng-icon name="lucideMoreHorizontal" />
+              </button>
+              <ng-template #menu>
+                <div hlmDropdownMenu>
+                  <button hlmDropdownMenuItem (click)="startRename(p)">
+                    <ng-icon name="lucidePencil" />
+                    Rename
+                  </button>
+                  <button
+                    hlmDropdownMenuItem
+                    class="text-destructive focus:text-destructive"
+                    (click)="askDelete(p.id)">
+                    <ng-icon name="lucideTrash2" />
+                    Delete
+                  </button>
+                </div>
+              </ng-template>
+            </hlm-dropdown-menu>
+          }
+        </hlm-item-actions>
+      </div>
+    } @empty {
+      <div class="p-3 text-sm text-muted-foreground">
+        No projects yet — create one above.
+      </div>
+    }
+  </div>
+</div>
