@@ -23,30 +23,41 @@
   <div class="flex-1 overflow-y-auto rounded-lg border">
     @for (p of store.projects(); track p.id) {
       <div hlmItem class="gap-2 px-2 py-1.5">
-        <hlm-item-content class="min-w-0 flex-1">
+        <hlm-item-content class="flex-row! items-center! min-w-0 flex-1 gap-2">
+          <span
+            class="size-2 shrink-0 rounded-full"
+            [style.background]="p.color ?? 'transparent'"></span>
           @if (renamingId() === p.id) {
             <input
+              #rename
               hlmInput
               class="h-7 w-full"
               [value]="renameValue()"
               (input)="renameValue.set($any($event.target).value)"
               (keydown.enter)="commitRename(p.id)"
+              (keydown.escape)="cancelRename()"
               (blur)="commitRename(p.id)" />
           } @else if (confirmId() === p.id) {
-            <span class="text-sm text-destructive">
+            <span class="min-w-0 truncate text-sm text-destructive">
               Delete "{{ p.name }}"? {{ usage(p.id) }}
               {{ usage(p.id) === 1 ? "entry" : "entries" }} will lose this
               project.
             </span>
           } @else {
-            <span class="truncate text-sm">{{ p.name }}</span>
+            <button
+              class="min-w-0 flex-1 truncate text-left text-sm hover:underline"
+              [attr.aria-label]="'Rename ' + p.name"
+              (click)="startRename(p)">
+              {{ p.name }}
+            </button>
           }
         </hlm-item-content>
         <span
           hlmBadge
           variant="secondary"
-          class="shrink-0 text-xs tabular-nums">
-          {{ usage(p.id) }} {{ usage(p.id) === 1 ? "entry" : "entries" }}
+          class="shrink-0 text-xs tabular-nums"
+          [title]="countLabel(p.id)">
+          {{ usage(p.id) }}
         </span>
         <hlm-item-actions class="shrink-0">
           @if (confirmId() === p.id) {
@@ -66,32 +77,15 @@
               Delete
             </button>
           } @else {
-            <hlm-dropdown-menu>
-              <button
-                hlmBtn
-                variant="ghost"
-                size="icon-sm"
-                hlmDropdownMenuTrigger
-                [hlmDropdownMenuTrigger]="menu"
-                [attr.aria-label]="'Actions for ' + p.name">
-                <ng-icon name="lucideMoreHorizontal" />
-              </button>
-              <ng-template #menu>
-                <div hlmDropdownMenu>
-                  <button hlmDropdownMenuItem (click)="startRename(p)">
-                    <ng-icon name="lucidePencil" />
-                    Rename
-                  </button>
-                  <button
-                    hlmDropdownMenuItem
-                    class="text-destructive focus:text-destructive"
-                    (click)="askDelete(p.id)">
-                    <ng-icon name="lucideTrash2" />
-                    Delete
-                  </button>
-                </div>
-              </ng-template>
-            </hlm-dropdown-menu>
+            <button
+              hlmBtn
+              variant="ghost"
+              size="icon-sm"
+              class="text-destructive hover:text-destructive"
+              [attr.aria-label]="'Delete ' + p.name"
+              (click)="askDelete(p.id)">
+              <ng-icon name="lucideTrash2" />
+            </button>
           }
         </hlm-item-actions>
       </div>

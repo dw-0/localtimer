@@ -1,15 +1,15 @@
-import { Component, inject, signal } from "@angular/core";
-import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
-  lucideMoreHorizontal,
-  lucidePencil,
-  lucidePlus,
-  lucideTrash2,
-} from "@ng-icons/lucide";
+  Component,
+  ElementRef,
+  inject,
+  signal,
+  ViewChild,
+} from "@angular/core";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucidePlus, lucideTrash2 } from "@ng-icons/lucide";
 import { HlmBadge } from "@spartan-ng/helm/badge";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogHeader, HlmDialogTitle } from "@spartan-ng/helm/dialog";
-import { HlmDropdownMenuImports } from "@spartan-ng/helm/dropdown-menu";
 import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmItem, HlmItemActions, HlmItemContent } from "@spartan-ng/helm/item";
 import { Project } from "../../../data/domain";
@@ -18,19 +18,11 @@ import { TimeStore } from "../../../data/time-store";
 
 @Component({
   selector: "app-project-manager-dialog",
-  providers: [
-    provideIcons({
-      lucideMoreHorizontal,
-      lucidePencil,
-      lucidePlus,
-      lucideTrash2,
-    }),
-  ],
+  providers: [provideIcons({ lucidePlus, lucideTrash2 })],
   imports: [
     NgIcon,
     HlmBadge,
     HlmButton,
-    HlmDropdownMenuImports,
     HlmDialogHeader,
     HlmDialogTitle,
     HlmInput,
@@ -47,6 +39,7 @@ export class ProjectManagerDialog {
   readonly error = signal("");
   private readonly counts = signal<Record<number, number>>({});
   readonly renamingId = signal<number | null>(null);
+  @ViewChild("rename") private renameEl?: ElementRef<HTMLInputElement> | null;
   readonly renameValue = signal("");
   readonly confirmId = signal<number | null>(null);
 
@@ -56,6 +49,11 @@ export class ProjectManagerDialog {
 
   usage(id: number): number {
     return this.counts()[id] ?? 0;
+  }
+
+  countLabel(id: number): string {
+    const n = this.usage(id);
+    return `${n} ${n === 1 ? "entry" : "entries"} for this project`;
   }
 
   /** Reloads the store (reference data for every view) and this dialog's usage counts. */
@@ -81,9 +79,18 @@ export class ProjectManagerDialog {
   startRename(p: Project): void {
     this.renamingId.set(p.id);
     this.renameValue.set(p.name);
+    setTimeout(() => {
+      this.renameEl?.nativeElement.focus({ preventScroll: true });
+      this.renameEl?.nativeElement.select();
+    });
+  }
+
+  cancelRename(): void {
+    this.renamingId.set(null);
   }
 
   async commitRename(id: number): Promise<void> {
+    if (this.renamingId() !== id) return;
     const name = this.renameValue().trim();
     const old = this.store.projects().find((p) => p.id === id);
     this.renamingId.set(null);
