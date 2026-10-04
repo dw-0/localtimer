@@ -1,4 +1,5 @@
-import { Component } from "@angular/core";
+import { Component, inject } from "@angular/core";
+import { AppSettings } from "./features/settings/app-settings";
 import { HomeView } from "./home.component";
 
 @Component({
@@ -6,4 +7,9 @@ import { HomeView } from "./home.component";
   imports: [HomeView],
   template: ` <app-home /> `,
 })
-export class AppComponent {}
+export class AppComponent {
+  // Constructed at bootstrap so the persisted theme applies on launch.
+  constructor() {
+    inject(AppSettings);
+  }
+}
