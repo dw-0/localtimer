@@ -1,0 +1,134 @@
+import { TestBed } from "@angular/core/testing";
+import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
+import { TimeEntry } from "../../../data/domain";
+import { EXECUTOR } from "../../../data/executor";
+import { TimeStore } from "../../../data/time-store";
+import { describeSuggestions } from "./description-suggestions";
+import { TIMER_CLOCK, Timer } from "./timer";
+
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const p2 = (n: number) => String(n).padStart(2, "0");
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+async function setup(clock?: () => number) {
+  const exec = new NodeSqliteExecutor();
+  await TestBed.configureTestingModule({
+    providers: [
+      { provide: EXECUTOR, useValue: exec },
+      ...(clock ? [{ provide: TIMER_CLOCK, useValue: clock }] : []),
+    ],
+  }).compileComponents();
+  const store = TestBed.inject(TimeStore);
+  const timer = TestBed.inject(Timer);
+  return { exec, store, timer };
+}
+
+describe("Timer (the running-entry machine)", () => {
+  it("start: running set, elapsed 0, then ticks while running; no ticks when idle", async () => {
+    const { timer } = await setup();
+
+    expect(timer.elapsed()).toBe(0);
+    timer.tick(); // idle: no-op
+    expect(timer.elapsed()).toBe(0);
+
+    timer.start("focus", [1, 2], 3);
+    expect(timer.running()).toEqual({
+      description: "focus",
+      startedAt: expect.any(Number),
+      projectId: 3,
+      tagIds: [1, 2],
+    });
+    expect(timer.elapsed()).toBe(0);
+
+    timer.start("second", [], null); // running: no-op
+    expect(timer.running()?.description).toBe("focus");
+
+    await wait(650); // the component drives tick() every 500 ms
+    timer.tick();
+    expect(timer.elapsed()).toBeGreaterThanOrEqual(500);
+  });
+
+  it("stop: exact seconds persisted, running null, store refreshed, no live tick left", async () => {
+    let t = Date.parse("2026-01-15T10:30:00+00:00");
+    const { exec, store, timer } = await setup(() => t);
+    await exec.execute("INSERT INTO tags (label, color) VALUES ('a', NULL)");
+    await store.refresh();
+    expect(store.entries()).toHaveLength(0);
+
+    timer.start("focus", [1], null);
+    t += 3_691_800; // 61m31.8s elapsed
+    timer.stop();
+
+    expect(timer.running()).toBeNull();
+    expect(timer.elapsed()).toBe(0);
+
+    const rows = await exec.select(
+      "SELECT description, started_at, duration FROM time_entries",
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].description).toBe("focus");
+    expect(rows[0].duration).toBe(3692); // 3691.8s rounds to the nearest second
+    const d = new Date(t - 3_691_800);
+    const localDate = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+    expect(rows[0].started_at.startsWith(`${localDate}T`)).toBe(true);
+    expect(rows[0].started_at).toMatch(/[+-]\d{2}:\d{2}$/);
+
+    await flush(); // entries.create().then(store.refresh)
+    expect(store.entries()).toHaveLength(1); // the post-stop refresh landed
+
+    await wait(1200);
+    timer.tick(); // no interval left running: tick stays at 0
+    expect(timer.elapsed()).toBe(0);
+    timer.stop(); // idle stop: no-op, nothing persisted
+    expect(await exec.select("SELECT COUNT(*) AS c FROM time_entries")).toEqual(
+      [{ c: 1 }],
+    );
+  });
+
+  it("live edits: setDescription/setTags/setProject mutate the running entry", async () => {
+    const { timer } = await setup();
+    timer.start("old", [1], 2);
+
+    timer.setDescription("new");
+    timer.setTags([3, 4]);
+    timer.setProject(null);
+
+    expect(timer.running()).toEqual({
+      description: "new",
+      startedAt: expect.any(Number),
+      projectId: null,
+      tagIds: [3, 4],
+    });
+  });
+
+  it("describeSuggestions: filter, dedupe (description, project), most recent first, top 10", () => {
+    const e = (description: string, projectId: number | null): TimeEntry => ({
+      id: 0,
+      description,
+      startedAt: "2026-01-01T09:00:00+00:00",
+      duration: 60,
+      projectId,
+      tagIds: [],
+    });
+    const entries = [
+      e("test A", 1), // newest
+      e("test A", null), // same desc, different project: second row
+      e("test A", 1), // duplicate pair: dropped
+      e("  test A  ", 1), // trim, then duplicate: dropped
+      e("Testing B", null),
+      e("other", null), // no match
+    ];
+
+    const s = describeSuggestions("test", entries);
+    expect(s.map((x) => x.description + "\u0000" + (x.projectId ?? 0))).toEqual(
+      ["test A\u00001", "test A\u00000", "Testing B\u00000"],
+    );
+
+    expect(describeSuggestions("", entries)).toEqual([]);
+
+    const many: TimeEntry[] = Array.from({ length: 12 }, (_, i) =>
+      e(`work ${i}`, null),
+    );
+    expect(describeSuggestions("work", many)).toHaveLength(10);
+  });
+});

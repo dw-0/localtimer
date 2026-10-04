@@ -10,9 +10,8 @@ import {
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
-import { EntriesService } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
-import { durationHms, toLocalIso } from "../../core/time";
+import { durationHms } from "../../core/time";
 import { ProjectBadge } from "../projects/project-badge.component";
 import { ProjectManagerDialog } from "../projects/project-manager-dialog.component";
 import { ProjectPicker } from "../projects/project-picker.component";
@@ -20,21 +19,11 @@ import { SettingsDialog } from "../settings/settings-dialog.component";
 import { TagChip } from "../tags/tag-chip.component";
 import { TagManagerDialog } from "../tags/tag-manager-dialog.component";
 import { TagPicker } from "../tags/tag-picker.component";
-
-/** What the running row edits while the timer ticks. */
-interface RunningEntry {
-  description: string;
-  /** epoch ms */
-  startedAt: number;
-  projectId: number | null;
-  tagIds: number[];
-}
-
-interface Suggestion {
-  description: string;
-  projectId: number | null;
-  tagIds: number[];
-}
+import {
+  describeSuggestions,
+  type Suggestion,
+} from "./description-suggestions";
+import { Timer } from "./timer";
 
 @Component({
   selector: "app-timer-header",
@@ -59,61 +48,41 @@ interface Suggestion {
   templateUrl: "./timer-header.component.html",
 })
 export class TimerHeader {
-  private readonly entries = inject(EntriesService);
+  private readonly timer = inject(Timer);
   readonly store = inject(TimeStore);
   private readonly dialog = inject(HlmDialogService);
   private readonly destroyRef = inject(DestroyRef);
   private clock: ReturnType<typeof setInterval> | null = null;
 
-  readonly running = signal<RunningEntry | null>(null);
+  readonly running = this.timer.running;
+  readonly elapsed = this.timer.elapsed;
   readonly desc = signal("");
   /** Tags picked before the timer starts; carried into the entry on start. */
   readonly pendingTags = signal<number[]>([]);
   /** Project picked before the timer starts; carried into the entry on start. */
   readonly pendingProject = signal<number | null>(null);
   readonly pickerTagIds = computed(() => {
-    const r = this.running();
+    const r = this.timer.running();
     return r ? r.tagIds : this.pendingTags();
   });
   readonly pickerProjectId = computed(() => {
-    const r = this.running();
+    const r = this.timer.running();
     return r ? r.projectId : this.pendingProject();
   });
   /** elapsed() is ms; the shared formatter takes whole seconds. */
   readonly fmtHms = (ms: number) => durationHms(Math.round(ms / 1000));
-  private readonly tick = signal(0);
-  readonly elapsed = computed(() => {
-    const r = this.running();
-    return r ? Math.max(0, this.tick() - r.startedAt) : 0;
-  });
 
-  // Description autocomplete, both idle and running: unique
-  // (description, project) pairs matching the query, most recent first
-  // (store.entries() is ordered by started_at DESC).
   readonly history = this.store.entries;
   readonly inputFocused = signal(false);
   readonly activeSuggestion = signal(0);
   /** The description the visible input currently shows. */
   readonly activeDesc = computed(() => {
-    const r = this.running();
+    const r = this.timer.running();
     return r ? r.description : this.desc();
   });
-  readonly suggestions = computed((): Suggestion[] => {
-    const q = this.activeDesc().trim().toLowerCase();
-    if (!q) return [];
-    const seen = new Set<string>();
-    const out: Suggestion[] = [];
-    for (const e of this.history()) {
-      const d = e.description.trim();
-      const dl = d.toLowerCase();
-      const key = dl + "\u0000" + (e.projectId ?? 0);
-      if (!dl || seen.has(key) || !dl.includes(q)) continue;
-      seen.add(key);
-      out.push({ description: d, projectId: e.projectId, tagIds: e.tagIds });
-      if (out.length >= 10) break;
-    }
-    return out;
-  });
+  readonly suggestions = computed(() =>
+    describeSuggestions(this.activeDesc().trim().toLowerCase(), this.history()),
+  );
   readonly showSuggestions = computed(
     () => this.inputFocused() && this.suggestions().length > 0,
   );
@@ -135,7 +104,7 @@ export class TimerHeader {
   }
 
   onDescInput(v: string): void {
-    if (this.running()) this.setDescription(v);
+    if (this.timer.running()) this.timer.setDescription(v);
     else this.desc.set(v);
     this.inputFocused.set(true);
     this.activeSuggestion.set(0);
@@ -155,34 +124,31 @@ export class TimerHeader {
 
   /** Enter with the list open starts the highlighted suggestion. */
   start(): void {
-    if (this.running()) return;
+    if (this.timer.running()) return;
     if (this.showSuggestions()) {
       const s = this.suggestions()[this.activeSuggestion()];
       if (s) this.desc.set(s.description);
     }
     this.inputFocused.set(false);
-    const startedAt = Date.now();
-    this.running.set({
-      description: this.desc().trim(),
-      startedAt,
-      projectId: this.pendingProject(),
-      tagIds: this.pendingTags(),
-    });
+    this.timer.start(
+      this.desc().trim(),
+      this.pendingTags(),
+      this.pendingProject(),
+    );
     this.desc.set("");
     this.pendingTags.set([]);
     this.pendingProject.set(null);
     this.stopClock();
-    this.tick.set(startedAt);
-    this.clock = setInterval(() => this.tick.set(Date.now()), 500);
+    this.clock = setInterval(() => this.timer.tick(), 500);
   }
 
   /** Clicked row: highlight it first, so start() keeps the clicked one. */
   pickSuggestion(index: number, s: Suggestion): void {
     this.activeSuggestion.set(index);
-    if (this.running()) {
-      this.setDescription(s.description);
-      this.setRunningProject(s.projectId);
-      this.setRunningTags(s.tagIds);
+    if (this.timer.running()) {
+      this.timer.setDescription(s.description);
+      this.timer.setProject(s.projectId);
+      this.timer.setTags(s.tagIds);
     } else {
       this.desc.set(s.description);
       this.pendingProject.set(s.projectId); // the row's own project rides along
@@ -192,43 +158,17 @@ export class TimerHeader {
   }
 
   stop(): void {
-    const r = this.running();
-    if (!r) return;
-    // stored exact; display rounding is the settings feature's job
-    const duration = Math.max(0, Math.round((Date.now() - r.startedAt) / 1000));
-    this.running.set(null);
+    this.timer.stop();
     this.stopClock();
-    void this.entries
-      .create({
-        description: r.description,
-        startedAt: toLocalIso(new Date(r.startedAt)),
-        duration,
-        projectId: r.projectId,
-        tagIds: r.tagIds,
-      })
-      .then(() => this.store.refresh())
-      .catch(console.error);
-  }
-
-  setDescription(v: string): void {
-    this.running.update((r) => (r ? { ...r, description: v } : r));
-  }
-
-  setRunningProject(id: number | null): void {
-    this.running.update((r) => (r ? { ...r, projectId: id } : r));
-  }
-
-  setRunningTags(ids: number[]): void {
-    this.running.update((r) => (r ? { ...r, tagIds: ids } : r));
   }
 
   setPickerProject(id: number | null): void {
-    if (this.running()) this.setRunningProject(id);
+    if (this.timer.running()) this.timer.setProject(id);
     else this.pendingProject.set(id);
   }
 
   setPickerTags(ids: number[]): void {
-    if (this.running()) this.setRunningTags(ids);
+    if (this.timer.running()) this.timer.setTags(ids);
     else this.pendingTags.set(ids);
   }
 

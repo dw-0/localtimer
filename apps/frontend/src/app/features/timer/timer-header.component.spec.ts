@@ -6,7 +6,6 @@ import { TimeStore } from "../../../data/time-store";
 import { TimerHeader } from "./timer-header.component";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-const p2 = (n: number) => String(n).padStart(2, "0");
 
 let exec: NodeSqliteExecutor;
 let store: TimeStore;
@@ -507,32 +506,6 @@ describe("TimerHeader", () => {
     expect(await exec.select("SELECT tag_id FROM entry_tags")).toEqual([
       { tag_id: 1 },
     ]);
-  });
-
-  it("persists the exact seconds between start and stop with a local-offset start", async () => {
-    const startMs = Date.parse("2026-01-15T10:30:00+00:00");
-    const spy = jest.spyOn(Date, "now").mockReturnValue(startMs);
-    try {
-      const fixture = await createHeader();
-      const el = fixture.nativeElement as HTMLElement;
-      clickButton(el, "Start");
-      fixture.detectChanges();
-
-      spy.mockReturnValue(startMs + 3_691_800); // 61m31.8s elapsed
-      clickButton(el, "Stop");
-      fixture.detectChanges();
-      await flush();
-    } finally {
-      spy.mockRestore();
-    }
-
-    const rows = await entryRows();
-    expect(rows).toHaveLength(1);
-    expect(rows[0].duration).toBe(3692); // 3691.8s rounds to the nearest second
-    const d = new Date(startMs);
-    const localDate = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
-    expect(rows[0].started_at.startsWith(`${localDate}T`)).toBe(true);
-    expect(rows[0].started_at).toMatch(/[+-]\d{2}:\d{2}$/);
   });
 
   it("the Tags button opens the tag manager with usage counts", async () => {
