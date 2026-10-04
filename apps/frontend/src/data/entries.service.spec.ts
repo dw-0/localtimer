@@ -281,7 +281,7 @@ describe("EntriesService", () => {
     expect((await tags.list()).map((t) => t.label)).toEqual(["Work"]);
   });
 
-  it("rolls back the whole group when one entry's update fails mid-transaction", async () => {
+  it("applies a group edit sequentially without a transaction, so a mid-group failure leaves earlier entries applied", async () => {
     const work = await tags.create("Work");
     const home = await tags.create("Home");
     const a = await entries.create({
@@ -297,8 +297,11 @@ describe("EntriesService", () => {
       tagIds: [work.id],
     });
 
+    // regression guard: the group op must never open an explicit transaction
+    // (plugin-sql's pool leaves such transactions stuck on one connection)
     const realExecute = exec.execute.bind(exec);
     exec.execute = (sql: string, params?: SqlParam[]) => {
+      expect(sql.toUpperCase()).not.toMatch(/\bBEGIN|COMMIT|ROLLBACK\b/);
       if (
         sql.startsWith("UPDATE time_entries") &&
         params?.[params.length - 1] === b.id
@@ -315,18 +318,16 @@ describe("EntriesService", () => {
       }),
     ).rejects.toThrow("forced failure");
 
-    // the group is untouched — the first entry's committed-looking update rolled back too
-    const list = await entries.list();
-    expect(list).toHaveLength(2);
-    for (const e of list) {
-      expect(e).toMatchObject({ description: "old", tagIds: [work.id] });
-    }
-    expect(await tags.usageCounts()).toEqual({ [work.id]: 2 });
+    // sequential auto-commits: the first entry's update sticks, the connection
+    // stays usable
+    const byId = new Map((await entries.list()).map((e) => [e.id, e]));
+    expect(byId.get(a.id)).toMatchObject({ description: "new" });
+    expect(byId.get(b.id)).toMatchObject({ description: "old" });
+    exec.execute = realExecute;
 
-    // the connection is still usable after the rollback
-    await entries.update(a.id, { description: "fixed" });
-    expect((await entries.list()).find((e) => e.id === a.id)?.description).toBe(
-      "fixed",
-    );
+    await entries.update(b.id, { description: "fixed" });
+    expect(
+      (await entries.list()).find((e) => e.id === b.id)?.description,
+    ).toBe("fixed");
   });
 });

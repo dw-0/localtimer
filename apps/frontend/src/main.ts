@@ -6,10 +6,6 @@ import { EXECUTOR, createTauriExecutor, type Executor } from "./data/executor";
 const browserStub: Executor = {
   select: <T>(): Promise<T[]> => Promise.resolve([]),
   execute: (): Promise<void> => Promise.resolve(),
-  // no data, nothing to roll back
-  transaction: async (fn: () => Promise<void>): Promise<void> => {
-    await fn();
-  },
 };
 
 async function bootstrap(): Promise<void> {

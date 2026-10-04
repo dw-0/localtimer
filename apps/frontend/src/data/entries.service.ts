@@ -100,7 +100,14 @@ export class EntriesService {
     }
   }
 
-  /** Applies one group edit to every entry of the group, atomically. */
+  /**
+   * Applies one group edit to every entry of the group.
+   * Deliberately sequential auto-commits, not a transaction: plugin-sql routes
+   * each command to an arbitrary pool connection, so a BEGIN/COMMIT wrapper
+   * cannot share state across the per-entry statements (it left connections
+   * stuck in open transactions -> "cannot start a transaction within a
+   * transaction" / "database is locked").
+   */
   async updateGroup(
     entryIds: number[],
     patch: {
@@ -109,20 +116,16 @@ export class EntriesService {
       tagIds?: number[];
     },
   ): Promise<void> {
-    await this.exec.transaction(async () => {
-      for (const id of entryIds) {
-        await this.update(id, patch);
-      }
-    });
+    for (const id of entryIds) {
+      await this.update(id, patch);
+    }
   }
 
-  /** Removes every entry of the group (junction rows included), atomically. */
+  /** Removes every entry of the group (junction rows included), sequentially. */
   async deleteGroup(entryIds: number[]): Promise<void> {
-    await this.exec.transaction(async () => {
-      for (const id of entryIds) {
-        await this.remove(id);
-      }
-    });
+    for (const id of entryIds) {
+      await this.remove(id);
+    }
   }
 
   /** Junction rows are removed explicitly — the plugin-sql connection does not guarantee the FK pragma. */
