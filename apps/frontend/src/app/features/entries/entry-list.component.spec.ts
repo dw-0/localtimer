@@ -8,6 +8,7 @@ import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor"
 import { toLocalIso } from "../../../app/core/time";
 import { EXECUTOR } from "../../../data/executor";
 import { TimeStore } from "../../../data/time-store";
+import { Timer } from "../timer/timer";
 import { endSeconds } from "./entry-edit-dialog.component";
 import { EntryList } from "./entry-list.component";
 
@@ -144,7 +145,7 @@ describe("EntryList", () => {
     expect(multi.textContent).toContain("work"); // group tag
 
     const single = day.querySelector(
-      'button[aria-label="Edit entry"]',
+      '[aria-label="Edit entry"]',
     ) as HTMLElement;
     expect(single.textContent).toContain("00:15:00");
     expect(single.textContent).toContain("deep");
@@ -238,7 +239,7 @@ describe("EntryList", () => {
 
   async function openEditDialog(fixture: { detectChanges(): void }) {
     const el = fixture.nativeElement as HTMLElement;
-    const row = el.querySelector('button[aria-label="Edit entry"]');
+    const row = el.querySelector('[aria-label="Edit entry"]');
     if (!row) throw new Error("entry row button not found");
     (row as HTMLElement).click();
     await flush();
@@ -692,7 +693,7 @@ describe("EntryList", () => {
     expect(multi.textContent).toContain("ACME"); // project badge in the group row
 
     const flat = day.querySelector(
-      'button[aria-label="Edit entry"]',
+      '[aria-label="Edit entry"]',
     ) as HTMLElement;
     expect(flat.textContent).toContain("standup");
     expect(flat.textContent).not.toContain("ACME");
@@ -828,6 +829,42 @@ describe("EntryList", () => {
       "SELECT tag_id FROM entry_tags ORDER BY tag_id",
     );
     expect(joins.map((r) => r.tag_id)).toEqual([1, 2]);
+  });
+
+  it("starts a new run with the entry's properties when clicking the play button", async () => {
+    const entryId = await seedProjectEntry(
+      exec,
+      "replay me",
+      isoAt(0, "09:00"),
+      1800,
+      "ACME",
+    );
+    await exec.execute(
+      "INSERT OR IGNORE INTO tags (label, color) VALUES ('deep', '#3b82f6')",
+    );
+    const tag = await exec.select<{ id: number }>(
+      "SELECT id FROM tags WHERE label = 'deep'",
+    );
+    await exec.execute("INSERT INTO entry_tags VALUES (?, ?)", [
+      entryId,
+      tag[0].id,
+    ]);
+
+    const timer = TestBed.inject(Timer);
+    const el = (await createList()).nativeElement as HTMLElement;
+    const play = el.querySelector(
+      'button[aria-label="Start timer with entry details"]',
+    ) as HTMLElement;
+    expect(play).toBeTruthy();
+
+    play.click();
+    await flush();
+
+    const r = timer.running();
+    expect(r).toBeTruthy();
+    expect(r?.description).toBe("replay me");
+    expect(r?.projectId).not.toBe(null);
+    expect(r?.tagIds).toEqual([tag[0].id]);
   });
 
   it("renders tag chips with the persisted tag color", async () => {

@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, signal } from "@angular/core";
+import { Component, computed, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideFolders,
@@ -51,8 +51,6 @@ export class TimerHeader {
   private readonly timer = inject(Timer);
   readonly store = inject(TimeStore);
   private readonly dialog = inject(HlmDialogService);
-  private readonly destroyRef = inject(DestroyRef);
-  private clock: ReturnType<typeof setInterval> | null = null;
 
   readonly running = this.timer.running;
   readonly elapsed = this.timer.elapsed;
@@ -86,10 +84,6 @@ export class TimerHeader {
   readonly showSuggestions = computed(
     () => this.inputFocused() && this.suggestions().length > 0,
   );
-
-  constructor() {
-    this.destroyRef.onDestroy(() => this.stopClock());
-  }
 
   openTags(): void {
     this.dialog.open(TagManagerDialog);
@@ -138,8 +132,6 @@ export class TimerHeader {
     this.desc.set("");
     this.pendingTags.set([]);
     this.pendingProject.set(null);
-    this.stopClock();
-    this.clock = setInterval(() => this.timer.tick(), 500);
   }
 
   /** Clicked row: highlight it first, so start() keeps the clicked one. */
@@ -159,7 +151,6 @@ export class TimerHeader {
 
   stop(): void {
     this.timer.stop();
-    this.stopClock();
   }
 
   setPickerProject(id: number | null): void {
@@ -170,12 +161,5 @@ export class TimerHeader {
   setPickerTags(ids: number[]): void {
     if (this.timer.running()) this.timer.setTags(ids);
     else this.pendingTags.set(ids);
-  }
-
-  private stopClock(): void {
-    if (this.clock !== null) {
-      clearInterval(this.clock);
-      this.clock = null;
-    }
   }
 }

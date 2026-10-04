@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideChevronDown } from "@ng-icons/lucide";
+import { lucideChevronDown, lucidePlay } from "@ng-icons/lucide";
 import {
   HlmCollapsible,
   HlmCollapsibleContent,
@@ -16,6 +16,7 @@ import {
 import { EntryGroup, TimeEntry, groupedByDay } from "../../../data/domain";
 import { TimeStore } from "../../../data/time-store";
 import { dayLabel, daySummary, durationHms } from "../../core/time";
+import { Timer } from "../timer/timer";
 import { ProjectBadge } from "../projects/project-badge.component";
 import { TagChip } from "../tags/tag-chip.component";
 import { EntryEditDialog } from "./entry-edit-dialog.component";
@@ -31,7 +32,7 @@ import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
  */
 @Component({
   selector: "app-entry-list",
-  providers: [provideIcons({ lucideChevronDown })],
+  providers: [provideIcons({ lucideChevronDown, lucidePlay })],
   imports: [
     NgIcon,
     ProjectBadge,
@@ -49,6 +50,12 @@ import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
 export class EntryList {
   readonly store = inject(TimeStore);
   private readonly dialog = inject(HlmDialogService);
+  private readonly timer = inject(Timer);
+
+  /** New tracking run with this entry's exact description/project/tags. */
+  restart(description: string, tagIds: number[], projectId: number | null): void {
+    this.timer.start(description, tagIds, projectId);
+  }
 
   readonly days = computed(() => groupedByDay(this.store.entries()));
   readonly dayLabel = dayLabel;
@@ -82,6 +89,11 @@ export class EntryList {
   onGroupRowKeydown(e: KeyboardEvent, g: EntryGroup): void {
     if (e.key === "Enter" && e.target === e.currentTarget)
       this.openEditGroup(g);
+  }
+
+  onEntryRowKeydown(e: KeyboardEvent, entry: TimeEntry): void {
+    if (e.key === "Enter" && e.target === e.currentTarget)
+      this.openEdit(entry);
   }
 
   isOpen(key: string): boolean {

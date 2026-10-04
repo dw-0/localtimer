@@ -43,9 +43,10 @@ describe("Timer (the running-entry machine)", () => {
     timer.start("second", [], null); // running: no-op
     expect(timer.running()?.description).toBe("focus");
 
-    await wait(650); // the component drives tick() every 500 ms
-    timer.tick();
+    await wait(650); // the machine self-ticks every 500 ms
     expect(timer.elapsed()).toBeGreaterThanOrEqual(500);
+    timer.stop(); // clears the interval, so the test leaves no open timer
+    await flush();
   });
 
   it("stop: exact seconds persisted, running null, store refreshed, no live tick left", async () => {
