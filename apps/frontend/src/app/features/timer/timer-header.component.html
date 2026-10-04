@@ -31,8 +31,8 @@
         [class.border-l-primary]="running()"
         [placeholder]="
           running()
-            ? '(no description)'
-            : 'What are you working on?  (Enter to start)'
+            ? 'no description ...'
+            : 'What are you working on?'
         "
         [value]="activeDesc()"
         (input)="onDescInput($any($event.target).value)"
