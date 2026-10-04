@@ -36,16 +36,17 @@ import { ProjectsService } from "../../../data/projects.service";
           variant="outline"
           [size]="project() ? 'sm' : 'icon-sm'"
           [class.max-w-40]="project()"
-          [class.rounded-full]="project()"
-          [style.background]="project()?.color ? project()!.color + '26' : null"
+          [class.rounded-md]="project()"
           [style.color]="project()?.color ?? null"
-          [style.borderColor]="
-            project()?.color ? project()!.color + '40' : null
-          "
           [attr.aria-label]="project() ? 'Change project' : 'Add project'">
-          <ng-icon name="lucideFolder" class="shrink-0" />
           @if (project(); as p) {
+            <span
+              class="size-2 shrink-0 rounded-full"
+              [style.background]="p.color"
+            ></span>
             <span class="max-w-32 truncate">{{ p.name }}</span>
+          } @else {
+            <ng-icon name="lucideFolder" class="shrink-0" />
           }
         </button>
         <hlm-popover-content

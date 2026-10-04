@@ -7,20 +7,16 @@
     </div>
     <div class="flex items-center gap-1">
       <button hlmBtn variant="ghost" size="sm" (click)="openProjects()">
-        <ng-icon name="lucideFolder" />
+        <ng-icon name="lucideFolders" />
         Projects
       </button>
       <button hlmBtn variant="ghost" size="sm" (click)="openTags()">
         <ng-icon name="lucideTags" />
         Tags
       </button>
-      <button
-        hlmBtn
-        variant="ghost"
-        size="icon-sm"
-        [attr.aria-label]="'Settings'"
-        (click)="openSettings()">
+      <button hlmBtn variant="ghost" size="sm" (click)="openSettings()">
         <ng-icon name="lucideSettings" />
+        Settings
       </button>
     </div>
   </div>

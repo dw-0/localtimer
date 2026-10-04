@@ -8,7 +8,7 @@ import {
   signal,
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucidePlus, lucideTag, lucideX } from "@ng-icons/lucide";
+import { lucideCheck, lucidePlus, lucideTag, lucideX } from "@ng-icons/lucide";
 import { BrnPopover } from "@spartan-ng/brain/popover";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmInput } from "@spartan-ng/helm/input";
@@ -24,7 +24,7 @@ import { TagsService } from "../../../data/tags.service";
  */
 @Component({
   selector: "app-tag-picker",
-  providers: [provideIcons({ lucidePlus, lucideTag, lucideX })],
+  providers: [provideIcons({ lucideCheck, lucidePlus, lucideTag, lucideX })],
   imports: [NgIcon, HlmButton, HlmInput, HlmPopoverImports],
   template: `
     <div class="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -33,7 +33,7 @@ import { TagsService } from "../../../data/tags.service";
         @if (t) {
           <span
             data-slot="tag-pill"
-            class="inline-flex h-7 items-center gap-1 rounded-full border pr-1 pl-2 text-[0.8rem]"
+            class="inline-flex h-7 items-center gap-1 rounded-md border pr-1 pl-2 text-[0.8rem] motion-safe:animate-tag-pill-in"
             [style.background]="t.color ? t.color + '26' : null"
             [style.color]="t.color"
             [style.borderColor]="t.color ? t.color + '40' : null">
@@ -89,6 +89,11 @@ import { TagsService } from "../../../data/tags.service";
                   [style.background]="t.color"
                   [class.bg-muted-foreground/30]="!t.color"></span>
                 <span class="truncate">{{ t.label }}</span>
+                @if (tagIds().includes(t.id)) {
+                  <ng-icon
+                    name="lucideCheck"
+                    class="ml-auto size-3.5 shrink-0 text-muted-foreground" />
+                }
               </button>
             }
             @if (filtered().length === 0 && !showCreate()) {
@@ -144,10 +149,13 @@ export class TagPicker {
     this.emit(this.tagIds().filter((x) => x !== id));
   }
 
-  /** Adds the tag and keeps the popover open so several can be added in a row. */
+  /** Toggles the tag; stays open so several can be toggled in a row. */
   pick(id: number): void {
-    if (!this.tagIds().includes(id)) this.emit([...this.tagIds(), id]);
-    this.query.set("");
+    const ids = this.tagIds();
+    const wasApplied = ids.includes(id);
+    this.emit(wasApplied ? ids.filter((x) => x !== id) : [...ids, id]);
+    // keep the query on deselect, so several matches can be removed in a row
+    if (!wasApplied) this.query.set("");
   }
 
   async createAndPick(): Promise<void> {

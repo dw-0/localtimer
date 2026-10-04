@@ -129,7 +129,7 @@ describe("SettingsDialog (from the header)", () => {
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     const settingsBtn = [...el.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "" && b.querySelector("ng-icon"),
+      (b) => b.textContent?.trim() === "Settings",
     );
     if (!settingsBtn) throw new Error("settings button not found");
     settingsBtn.click();

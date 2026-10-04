@@ -9,6 +9,7 @@ import {
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideFolder,
+  lucideFolders,
   lucidePlay,
   lucideSettings,
   lucideSquare,
@@ -54,6 +55,7 @@ interface Suggestion {
       lucideTags,
       lucideSettings,
       lucideFolder,
+      lucideFolders,
     }),
   ],
   imports: [NgIcon, HlmBadge, HlmButton, HlmInput, TagPicker, ProjectPicker],
