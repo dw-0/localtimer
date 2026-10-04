@@ -1,7 +1,7 @@
 import { TestBed } from "@angular/core/testing";
 import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
 import { EntriesService } from "./entries.service";
-import { EXECUTOR } from "./executor";
+import { EXECUTOR, type SqlParam } from "./executor";
 import { ProjectsService } from "./projects.service";
 import { TagsService } from "./tags.service";
 
@@ -205,5 +205,128 @@ describe("EntriesService", () => {
       expect(e.tagIds).toEqual([work.id]); // references never move
       expect(labels.get(e.tagIds[0])).toBe("Office"); // every entry sees the new label
     }
+  });
+
+  it("applies a group edit to every entry of the group, replacing each tag set", async () => {
+    const work = await tags.create("Work");
+    const home = await tags.create("Home");
+    const acme = await projects.create("ACME");
+    const a = await entries.create({
+      description: "old",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 60,
+      tagIds: [work.id],
+      projectId: acme.id,
+    });
+    const b = await entries.create({
+      description: "old",
+      startedAt: "2026-10-02T11:00:00+02:00",
+      duration: 120,
+      tagIds: [work.id],
+    });
+    const other = await entries.create({
+      description: "different",
+      startedAt: "2026-10-02T12:00:00+02:00",
+      duration: 30,
+    });
+
+    await entries.updateGroup([a.id, b.id], {
+      description: "new",
+      projectId: null,
+      tagIds: [home.id],
+    });
+
+    const byId = new Map((await entries.list()).map((e) => [e.id, e]));
+    expect(byId.get(a.id)).toMatchObject({
+      description: "new",
+      duration: 60,
+      projectId: null,
+      tagIds: [home.id],
+    });
+    expect(byId.get(b.id)).toMatchObject({
+      description: "new",
+      duration: 120,
+      projectId: null,
+      tagIds: [home.id],
+    });
+    expect(byId.get(other.id)?.description).toBe("different");
+    expect(await tags.usageCounts()).toEqual({ [home.id]: 2 });
+    expect(await projects.usageCounts()).toEqual({});
+  });
+
+  it("removes every entry of a group and its tag references, leaving other groups alone", async () => {
+    const work = await tags.create("Work");
+    const a = await entries.create({
+      description: "old",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 60,
+      tagIds: [work.id],
+    });
+    const b = await entries.create({
+      description: "old",
+      startedAt: "2026-10-02T11:00:00+02:00",
+      duration: 120,
+      tagIds: [work.id],
+    });
+    const other = await entries.create({
+      description: "different",
+      startedAt: "2026-10-02T12:00:00+02:00",
+      duration: 30,
+    });
+
+    await entries.deleteGroup([a.id, b.id]);
+
+    expect((await entries.list()).map((e) => e.id)).toEqual([other.id]);
+    expect(await tags.usageCounts()).toEqual({});
+    expect((await tags.list()).map((t) => t.label)).toEqual(["Work"]);
+  });
+
+  it("rolls back the whole group when one entry's update fails mid-transaction", async () => {
+    const work = await tags.create("Work");
+    const home = await tags.create("Home");
+    const a = await entries.create({
+      description: "old",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 60,
+      tagIds: [work.id],
+    });
+    const b = await entries.create({
+      description: "old",
+      startedAt: "2026-10-02T11:00:00+02:00",
+      duration: 120,
+      tagIds: [work.id],
+    });
+
+    const realExecute = exec.execute.bind(exec);
+    exec.execute = (sql: string, params?: SqlParam[]) => {
+      if (
+        sql.startsWith("UPDATE time_entries") &&
+        params?.[params.length - 1] === b.id
+      ) {
+        throw new Error("forced failure");
+      }
+      return realExecute(sql, params);
+    };
+
+    await expect(
+      entries.updateGroup([a.id, b.id], {
+        description: "new",
+        tagIds: [home.id],
+      }),
+    ).rejects.toThrow("forced failure");
+
+    // the group is untouched — the first entry's committed-looking update rolled back too
+    const list = await entries.list();
+    expect(list).toHaveLength(2);
+    for (const e of list) {
+      expect(e).toMatchObject({ description: "old", tagIds: [work.id] });
+    }
+    expect(await tags.usageCounts()).toEqual({ [work.id]: 2 });
+
+    // the connection is still usable after the rollback
+    await entries.update(a.id, { description: "fixed" });
+    expect((await entries.list()).find((e) => e.id === a.id)?.description).toBe(
+      "fixed",
+    );
   });
 });

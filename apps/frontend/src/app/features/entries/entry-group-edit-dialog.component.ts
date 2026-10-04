@@ -56,21 +56,19 @@ export class EntryGroupEditDialog {
   }
 
   async save(): Promise<void> {
-    for (const e of this.ctx.group.entries) {
-      await this.entries.update(e.id, {
-        description: this.desc(),
-        projectId: this.projectId(),
-        tagIds: this.tagIds(),
-      });
-    }
+    const entryIds = this.ctx.group.entries.map((e) => e.id);
+    await this.entries.updateGroup(entryIds, {
+      description: this.desc(),
+      projectId: this.projectId(),
+      tagIds: this.tagIds(),
+    });
     await this.store.refresh();
     this.ref.close();
   }
 
   async confirmDelete(): Promise<void> {
-    for (const e of this.ctx.group.entries) {
-      await this.entries.remove(e.id);
-    }
+    const entryIds = this.ctx.group.entries.map((e) => e.id);
+    await this.entries.deleteGroup(entryIds);
     await this.store.refresh();
     this.ref.close();
   }

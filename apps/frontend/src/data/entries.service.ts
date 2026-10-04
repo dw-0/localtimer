@@ -100,6 +100,31 @@ export class EntriesService {
     }
   }
 
+  /** Applies one group edit to every entry of the group, atomically. */
+  async updateGroup(
+    entryIds: number[],
+    patch: {
+      description?: string;
+      projectId?: number | null;
+      tagIds?: number[];
+    },
+  ): Promise<void> {
+    await this.exec.transaction(async () => {
+      for (const id of entryIds) {
+        await this.update(id, patch);
+      }
+    });
+  }
+
+  /** Removes every entry of the group (junction rows included), atomically. */
+  async deleteGroup(entryIds: number[]): Promise<void> {
+    await this.exec.transaction(async () => {
+      for (const id of entryIds) {
+        await this.remove(id);
+      }
+    });
+  }
+
   /** Junction rows are removed explicitly — the plugin-sql connection does not guarantee the FK pragma. */
   async remove(id: number): Promise<void> {
     await this.exec.execute("DELETE FROM entry_tags WHERE entry_id = ?", [id]);

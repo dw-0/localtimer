@@ -75,6 +75,7 @@ describe("TimeStore", () => {
           ? gate.then(() => exec.select<T>(sql, params))
           : exec.select<T>(sql, params),
       execute: (sql: string, params?: SqlParam[]) => exec.execute(sql, params),
+      transaction: (fn: () => Promise<void>) => exec.transaction(fn),
     };
     const store = await setup(wrapped);
 

@@ -22,6 +22,19 @@ export class NodeSqliteExecutor implements Executor {
     this.db.prepare(sql).run(...params);
     return Promise.resolve();
   }
+
+  transaction(fn: () => Promise<void>): Promise<void> {
+    return (async () => {
+      this.db.exec("BEGIN");
+      try {
+        await fn();
+        this.db.exec("COMMIT");
+      } catch (err) {
+        this.db.exec("ROLLBACK");
+        throw err;
+      }
+    })();
+  }
 }
 
 /** Mirrors of the migrations in apps/backend/src/main.rs — the Rust migrations are the source of truth. */
