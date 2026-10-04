@@ -5,7 +5,7 @@ import {
   dialogRoot,
 } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
-import { toLocalIso } from "../../../data/domain";
+import { toLocalIso } from "../../../app/core/time";
 import { EXECUTOR } from "../../../data/executor";
 import { TimeStore } from "../../../data/time-store";
 import { endSeconds } from "./entry-edit-dialog.component";

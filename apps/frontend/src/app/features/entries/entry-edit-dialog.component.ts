@@ -13,10 +13,10 @@ import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmInputGroupImports } from "@spartan-ng/helm/input-group";
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
-import { TimeEntry, toLocalIso } from "../../../data/domain";
+import { TimeEntry } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
-import { dayKeyOf, dayLabel, fmtClock, fmtHms } from "../../core/time";
+import { clock, durationHms, toLocalIso } from "../../core/time";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { TagPicker } from "../tags/tag-picker.component";
 
@@ -60,14 +60,14 @@ export class EntryEditDialog {
   readonly confirming = signal(false);
 
   /** Display text of the duration input; durSecs is its parsed value. */
-  readonly durText = signal(fmtHms(this.ctx.entry.duration * 1000));
+  readonly durText = signal(durationHms(this.ctx.entry.duration, 0));
   private readonly durSecs = signal(this.ctx.entry.duration);
 
   readonly durationSeconds = computed(() => this.durSecs());
   readonly end = computed(
     () => new Date(this.start().getTime() + this.durSecs() * 1000),
   );
-  readonly endClock = computed(() => fmtClock(this.end()));
+  readonly endClock = computed(() => clock(this.end()));
   readonly endDay = computed(
     () =>
       new Date(
@@ -88,9 +88,6 @@ export class EntryEditDialog {
     const d = this.start();
     return `${p2(d.getHours())}:${p2(d.getMinutes())}`;
   });
-
-  readonly dayLabel = dayLabel;
-  readonly dayKeyOf = dayKeyOf;
 
   onDatePick(d: Date | null): void {
     if (!d) return;
@@ -126,7 +123,7 @@ export class EntryEditDialog {
   }
 
   onDurChange(): void {
-    this.durText.set(fmtHms(this.durSecs() * 1000));
+    this.durText.set(durationHms(this.durSecs(), 0));
   }
 
   /** End time is editable; duration becomes end - start. */
@@ -139,7 +136,7 @@ export class EntryEditDialog {
     const day = new Date(e.getFullYear(), e.getMonth(), e.getDate());
     const secs = retimeEndSeconds(this.start(), day, +m[1], +m[2]);
     this.durSecs.set(secs);
-    this.durText.set(fmtHms(secs * 1000));
+    this.durText.set(durationHms(secs, 0));
   }
 
   /** Pick the end day (enables multi-day entries); keep the end time. */
@@ -147,7 +144,7 @@ export class EntryEditDialog {
     if (!d) return;
     const e = this.end();
     this.durSecs.set(endSeconds(this.start(), d, e.getHours(), e.getMinutes()));
-    this.durText.set(fmtHms(this.durSecs() * 1000));
+    this.durText.set(durationHms(this.durSecs(), 0));
   }
 
   close(): void {

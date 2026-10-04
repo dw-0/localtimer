@@ -13,19 +13,13 @@ import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmSelectImports } from "@spartan-ng/helm/select";
 import { CsvService } from "../../../data/csv.service";
 import { TimeStore } from "../../../data/time-store";
-import { dayKeyOf } from "../../core/time";
+import { ROUNDING_OPTIONS, dayOf } from "../../core/time";
 import {
   ACCENT_OPTIONS,
   AppSettings,
   type Accent,
   type Theme,
 } from "./app-settings";
-
-export const ROUNDING_OPTIONS = [
-  { value: 0, label: "Off" },
-  { value: 900, label: "15 min" },
-  { value: 3600, label: "1 h" },
-] as const;
 
 export const THEME_OPTIONS: { value: Theme; label: string }[] = [
   { value: "system", label: "System" },
@@ -182,7 +176,7 @@ export class SettingsDialog {
     void this.csv
       .exportText()
       .then((text) => {
-        const name = `localtime-${dayKeyOf(new Date())}.csv`;
+        const name = `localtime-${dayOf(new Date())}.csv`;
         const url = URL.createObjectURL(
           new Blob([text], { type: "text/csv;charset=utf-8" }),
         );

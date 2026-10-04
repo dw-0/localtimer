@@ -1,6 +1,6 @@
 import { Injectable, inject } from "@angular/core";
+import { toLocalIso } from "../app/core/time";
 import { parseCsv, parseHms, serializeCsv } from "./csv";
-import { toLocalIso } from "./domain";
 import { EntriesService } from "./entries.service";
 import { ProjectsService } from "./projects.service";
 import { TagsService } from "./tags.service";

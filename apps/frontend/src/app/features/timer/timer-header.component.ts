@@ -10,10 +10,9 @@ import {
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
-import { toLocalIso } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
-import { fmtHms } from "../../core/time";
+import { durationHms, toLocalIso } from "../../core/time";
 import { ProjectBadge } from "../projects/project-badge.component";
 import { ProjectManagerDialog } from "../projects/project-manager-dialog.component";
 import { ProjectPicker } from "../projects/project-picker.component";
@@ -80,7 +79,8 @@ export class TimerHeader {
     const r = this.running();
     return r ? r.projectId : this.pendingProject();
   });
-  readonly fmtHms = fmtHms;
+  /** elapsed() is ms; the shared formatter takes whole seconds. */
+  readonly fmtHms = (ms: number) => durationHms(Math.round(ms / 1000));
   private readonly tick = signal(0);
   readonly elapsed = computed(() => {
     const r = this.running();

@@ -13,14 +13,9 @@ import {
   HlmEmptyDescription,
   HlmEmptyTitle,
 } from "@spartan-ng/helm/empty";
-import {
-  EntryGroup,
-  TimeEntry,
-  groupedByDay,
-  roundSeconds,
-} from "../../../data/domain";
+import { EntryGroup, TimeEntry, groupedByDay } from "../../../data/domain";
 import { TimeStore } from "../../../data/time-store";
-import { dayLabel, fmtDaySummary, fmtHms } from "../../core/time";
+import { dayLabel, daySummary, durationHms } from "../../core/time";
 import { ProjectBadge } from "../projects/project-badge.component";
 import { AppSettings } from "../settings/app-settings";
 import { TagChip } from "../tags/tag-chip.component";
@@ -65,12 +60,12 @@ export class EntryList {
    * live setting; the signal read keeps the template reactive.
    */
   timeFmt(seconds: number): string {
-    return fmtHms(roundSeconds(seconds, this.appSettings.rounding()) * 1000);
+    return durationHms(seconds, this.appSettings.rounding());
   }
 
   /** Per-day summary: "1 h 30 min". */
   dayTotalFmt(seconds: number): string {
-    return fmtDaySummary(roundSeconds(seconds, this.appSettings.rounding()));
+    return daySummary(seconds, this.appSettings.rounding());
   }
   /** UI-only group collapse state (not persisted). Multi-entry rows start collapsed. */
   private readonly openState = signal<Record<string, boolean>>({});

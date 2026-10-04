@@ -1,7 +1,4 @@
-/** Rounding steps in seconds (spec: settings `rounding` = off | 900 | 3600). */
-export const ROUNDING_OFF = 0;
-export const ROUNDING_15_MIN = 900;
-export const ROUNDING_1_H = 3600;
+import { dayOf } from "../app/core/time";
 
 export interface TimeEntry {
   id: number;
@@ -36,7 +33,7 @@ export interface EntryGroup {
   projectId: number | null;
   tagIds: number[];
   entries: TimeEntry[];
-  /** Sum of exact seconds; display rounding happens only in formatDuration. */
+  /** Sum of exact seconds; display rounding happens only in the time module. */
   totalSeconds: number;
 }
 
@@ -46,52 +43,6 @@ export interface DayGroup {
   groups: EntryGroup[];
   /** Sum of exact seconds in the day. */
   totalSeconds: number;
-}
-
-/** Round a duration in seconds to the nearest step; step 0 = exact. */
-export function roundSeconds(seconds: number, step: number): number {
-  if (step <= 0) return seconds;
-  return Math.round(seconds / step) * step;
-}
-
-/**
- * Display-only duration format ("2h 05m 09s"). Zero leading units are
- * omitted, remaining units are zero-padded; 0 -> "0s". Storage stays
- * exact — this is the only place rounding touches a value.
- */
-export function formatDuration(
-  seconds: number,
-  step: number = ROUNDING_OFF,
-): string {
-  const s = roundSeconds(Math.max(0, seconds), step);
-  if (s === 0) return "0s";
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  if (h > 0) {
-    return `${h}h ${String(m).padStart(2, "0")}m ${String(sec).padStart(2, "0")}s`;
-  }
-  if (m > 0) {
-    return `${m}m ${String(sec).padStart(2, "0")}s`;
-  }
-  return `${sec}s`;
-}
-
-/** The local date part of the stored ISO 8601 offset time — no UTC conversion. */
-export function dayOf(startedAt: string): string {
-  return startedAt.slice(0, 10);
-}
-
-/** ISO 8601 with the local UTC offset (the storage format for `started_at`). */
-export function toLocalIso(d: Date): string {
-  const p = (n: number, w = 2) => String(n).padStart(w, "0");
-  const off = -d.getTimezoneOffset();
-  const sign = off >= 0 ? "+" : "-";
-  return (
-    `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` +
-    `T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` +
-    `${sign}${p(Math.floor(Math.abs(off) / 60))}:${p(Math.abs(off) % 60)}`
-  );
 }
 
 /**

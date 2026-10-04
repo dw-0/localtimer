@@ -1,5 +1,6 @@
 import { Injectable, inject, signal } from "@angular/core";
 import { SettingsService } from "../../../data/settings.service";
+import { ROUNDING_OFF, parseRounding } from "../../core/time";
 
 export type Theme = "system" | "light" | "dark";
 export type Accent = "ember" | "moss" | "sky" | "slate";
@@ -29,7 +30,7 @@ export class AppSettings {
   private readonly media = window.matchMedia(DARK_QUERY);
 
   /** Display rounding step in seconds: 0 (off) | 900 | 3600. */
-  readonly rounding = signal(0);
+  readonly rounding = signal<number>(ROUNDING_OFF);
   readonly theme = signal<Theme>("system");
   readonly accent = signal<Accent>("ember");
 
@@ -40,7 +41,10 @@ export class AppSettings {
 
   setRounding(step: number): void {
     this.rounding.set(step);
-    void this.settings.set("rounding", step === 0 ? "off" : String(step));
+    void this.settings.set(
+      "rounding",
+      step === ROUNDING_OFF ? "off" : String(step),
+    );
   }
 
   setTheme(theme: Theme): void {
@@ -80,10 +84,4 @@ export class AppSettings {
   private applyAccent(): void {
     document.documentElement.dataset["accent"] = this.accent();
   }
-}
-
-function parseRounding(value: string): number {
-  if (value === "off") return 0;
-  const n = parseInt(value, 10);
-  return Number.isFinite(n) ? n : 0;
 }

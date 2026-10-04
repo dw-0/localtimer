@@ -1,4 +1,4 @@
-import { TimeEntry, dayOf, entryGroupKey, groupedByDay } from "./domain";
+import { TimeEntry, entryGroupKey, groupedByDay } from "./domain";
 
 function entry(overrides: Partial<TimeEntry> & { id: number }): TimeEntry {
   return {
@@ -10,13 +10,6 @@ function entry(overrides: Partial<TimeEntry> & { id: number }): TimeEntry {
     ...overrides,
   };
 }
-
-describe("dayOf", () => {
-  it("takes the local date part of the stored ISO 8601 offset time", () => {
-    expect(dayOf("2026-10-02T23:59:00+02:00")).toBe("2026-10-02");
-    expect(dayOf("2026-12-31T00:00:01+01:00")).toBe("2026-12-31");
-  });
-});
 
 describe("entryGroupKey", () => {
   it("is equal for the same description, project, and tag set in any tag order", () => {
