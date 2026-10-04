@@ -10,7 +10,7 @@ import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { EntryGroup } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
-import { EntriesChanged } from "../../core/entries-changed";
+import { TimeStore } from "../../../data/time-store";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { TagPicker } from "../tags/tag-picker.component";
 
@@ -43,7 +43,7 @@ export class EntryGroupEditDialog {
   private readonly ref = inject(BrnDialogRef<void>);
   readonly ctx = injectBrnDialogContext<EntryGroupEditContext>();
   private readonly entries = inject(EntriesService);
-  private readonly changed = inject(EntriesChanged);
+  private readonly store = inject(TimeStore);
 
   readonly desc = signal(this.ctx.group.description);
   readonly tagIds = signal<number[]>([...this.ctx.group.tagIds]);
@@ -63,7 +63,7 @@ export class EntryGroupEditDialog {
         tagIds: this.tagIds(),
       });
     }
-    this.changed.bump();
+    await this.store.refresh();
     this.ref.close();
   }
 
@@ -71,7 +71,7 @@ export class EntryGroupEditDialog {
     for (const e of this.ctx.group.entries) {
       await this.entries.remove(e.id);
     }
-    this.changed.bump();
+    await this.store.refresh();
     this.ref.close();
   }
 }

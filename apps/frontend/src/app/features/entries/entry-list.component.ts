@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from "@angular/core";
+import { Component, computed, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideChevronDown } from "@ng-icons/lucide";
 import {
@@ -15,19 +15,14 @@ import {
 } from "@spartan-ng/helm/empty";
 import {
   EntryGroup,
-  Project,
-  Tag,
   TimeEntry,
   groupedByDay,
   roundSeconds,
 } from "../../../data/domain";
-import { EntriesService } from "../../../data/entries.service";
-import { ProjectsService } from "../../../data/projects.service";
-import { TagsService } from "../../../data/tags.service";
-import { EntriesChanged } from "../../core/entries-changed";
+import { TimeStore } from "../../../data/time-store";
 import { dayLabel, fmtDaySummary, fmtHms } from "../../core/time";
-import { AppSettings } from "../settings/app-settings";
 import { ProjectBadge } from "../projects/project-badge.component";
+import { AppSettings } from "../settings/app-settings";
 import { TagChip } from "../tags/tag-chip.component";
 import { EntryEditDialog } from "./entry-edit-dialog.component";
 import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
@@ -58,17 +53,11 @@ import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
   templateUrl: "./entry-list.component.html",
 })
 export class EntryList {
-  private readonly entries = inject(EntriesService);
-  private readonly tagsService = inject(TagsService);
-  private readonly projectsService = inject(ProjectsService);
-  private readonly changed = inject(EntriesChanged);
+  readonly store = inject(TimeStore);
   private readonly dialog = inject(HlmDialogService);
   private readonly appSettings = inject(AppSettings);
 
-  readonly list = signal<TimeEntry[]>([]);
-  readonly tags = signal<Tag[]>([]);
-  readonly projects = signal<Project[]>([]);
-  readonly days = computed(() => groupedByDay(this.list()));
+  readonly days = computed(() => groupedByDay(this.store.entries()));
   readonly dayLabel = dayLabel;
 
   /**
@@ -86,27 +75,6 @@ export class EntryList {
   /** UI-only group collapse state (not persisted). Multi-entry rows start collapsed. */
   private readonly openState = signal<Record<string, boolean>>({});
   private readonly dayOpenState = signal<Record<string, boolean>>({});
-  private loadId = 0;
-
-  constructor() {
-    effect(() => {
-      this.changed.version();
-      void this.load();
-    });
-  }
-
-  async load(): Promise<void> {
-    const id = ++this.loadId;
-    const [entries, tags, projects] = await Promise.all([
-      this.entries.list(),
-      this.tagsService.list(),
-      this.projectsService.list(),
-    ]);
-    if (id !== this.loadId) return;
-    this.list.set(entries);
-    this.tags.set(tags);
-    this.projects.set(projects);
-  }
 
   openEdit(e: TimeEntry): void {
     this.dialog.open(EntryEditDialog, {
@@ -140,17 +108,5 @@ export class EntryList {
 
   setOpen(key: string, open: boolean): void {
     this.openState.update((m) => ({ ...m, [key]: open }));
-  }
-
-  tagById(id: number): Tag {
-    return (
-      this.tags().find((t) => t.id === id) ?? { id, label: "?", color: null }
-    );
-  }
-
-  projectById(id: number): Project {
-    return (
-      this.projects().find((p) => p.id === id) ?? { id, name: "?", color: null }
-    );
   }
 }

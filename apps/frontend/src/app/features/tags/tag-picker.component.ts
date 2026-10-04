@@ -13,8 +13,8 @@ import { BrnPopover } from "@spartan-ng/brain/popover";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
-import { Tag } from "../../../data/domain";
 import { TagsService } from "../../../data/tags.service";
+import { TimeStore } from "../../../data/time-store";
 import { TagChip } from "./tag-chip.component";
 
 /**
@@ -30,12 +30,9 @@ import { TagChip } from "./tag-chip.component";
   template: `
     <div class="flex min-w-0 flex-wrap items-center gap-1.5">
       @for (id of tagIds(); track id) {
-        @let t = tagById(id);
+        @let t = store.tagById(id);
         @if (t) {
-          <app-tag-chip
-            [tag]="t"
-            [removable]="true"
-            (remove)="remove(id)" />
+          <app-tag-chip [tag]="t" [removable]="true" (remove)="remove(id)" />
         }
       }
       <hlm-popover>
@@ -89,7 +86,7 @@ import { TagChip } from "./tag-chip.component";
             }
             @if (filtered().length === 0 && !showCreate()) {
               <div class="px-2 py-1.5 text-xs text-muted-foreground">
-                @if (all().length === 0) {
+                @if (store.tags().length === 0) {
                   No tags yet — type a name to create one.
                 } @else {
                   No matching tags.
@@ -106,8 +103,8 @@ export class TagPicker {
   readonly tagIds = input.required<number[]>();
   readonly tagIdsChange = output<number[]>();
 
+  readonly store = inject(TimeStore);
   private readonly tagsService = inject(TagsService);
-  readonly all = signal<Tag[]>([]);
   readonly query = signal("");
   /** Class-token query: a string query does not match BrnPopover, which the hlm wrapper applies as a host directive. */
   @ViewChild(BrnPopover, { static: false })
@@ -115,22 +112,16 @@ export class TagPicker {
 
   readonly filtered = computed(() => {
     const q = this.query().trim().toLowerCase();
-    const ts = this.all();
+    const ts = this.store.tags();
     return q === "" ? ts : ts.filter((t) => t.label.toLowerCase().includes(q));
   });
 
   readonly showCreate = computed(() => {
     const q = this.query().trim().toLowerCase();
-    return q !== "" && !this.all().some((t) => t.label.toLowerCase() === q);
+    return (
+      q !== "" && !this.store.tags().some((t) => t.label.toLowerCase() === q)
+    );
   });
-
-  constructor() {
-    void this.tagsService.list().then((tags) => this.all.set(tags));
-  }
-
-  tagById(id: number): Tag | undefined {
-    return this.all().find((t) => t.id === id);
-  }
 
   private emit(next: number[]): void {
     this.tagIdsChange.emit(next);
@@ -153,12 +144,12 @@ export class TagPicker {
     const name = this.query().trim();
     if (!name) return;
     // attach a same-spelling tag instead of hitting the UNIQUE label constraint
-    let tag = this.all().find(
-      (t) => t.label.toLowerCase() === name.toLowerCase(),
-    );
+    let tag = this.store
+      .tags()
+      .find((t) => t.label.toLowerCase() === name.toLowerCase());
     if (!tag) {
       tag = await this.tagsService.create(name);
-      this.all.update((ts) => [...ts, tag!]);
+      await this.store.refresh();
     }
     if (!this.tagIds().includes(tag.id)) {
       this.emit([...this.tagIds(), tag.id]);

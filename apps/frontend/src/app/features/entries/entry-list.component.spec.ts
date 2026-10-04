@@ -7,7 +7,7 @@ import {
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { toLocalIso } from "../../../data/domain";
 import { EXECUTOR } from "../../../data/executor";
-import { EntriesChanged } from "../../core/entries-changed";
+import { TimeStore } from "../../../data/time-store";
 import { endSeconds } from "./entry-edit-dialog.component";
 import { EntryList } from "./entry-list.component";
 
@@ -55,7 +55,7 @@ async function seedEntry(
 }
 
 let exec: NodeSqliteExecutor;
-let changed: EntriesChanged;
+let store: TimeStore;
 
 async function seedProjectEntry(
   exec: NodeSqliteExecutor,
@@ -98,7 +98,7 @@ describe("EntryList", () => {
       imports: [EntryList],
       providers: [{ provide: EXECUTOR, useValue: exec }],
     }).compileComponents();
-    changed = TestBed.inject(EntriesChanged);
+    store = TestBed.inject(TimeStore);
   });
 
   it("shows the empty state when there are no entries", async () => {
@@ -228,7 +228,7 @@ describe("EntryList", () => {
     expect(el.textContent).toContain("No entries yet");
 
     await seedEntry(exec, "late", isoAt(0, "15:00"), 600);
-    changed.bump();
+    await store.refresh();
     await flush();
     fixture.detectChanges();
 
@@ -534,7 +534,7 @@ describe("EntryList", () => {
     expect(rows[0].started_at).toMatch(/T10:00:00[+-]/);
     expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
 
-    // the list picked up the change via EntriesChanged
+    // the list picked up the change via the TimeStore refresh
     expect((fixture.nativeElement as HTMLElement).textContent).toContain(
       "deep work",
     );

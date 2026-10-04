@@ -14,7 +14,7 @@ import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmItem, HlmItemActions, HlmItemContent } from "@spartan-ng/helm/item";
 import { Project } from "../../../data/domain";
 import { ProjectsService } from "../../../data/projects.service";
-import { EntriesChanged } from "../../core/entries-changed";
+import { TimeStore } from "../../../data/time-store";
 
 @Component({
   selector: "app-project-manager-dialog",
@@ -42,12 +42,10 @@ import { EntriesChanged } from "../../core/entries-changed";
 })
 export class ProjectManagerDialog {
   private readonly projectsService = inject(ProjectsService);
-  private readonly changed = inject(EntriesChanged);
-
-  readonly projects = signal<Project[]>([]);
-  private readonly counts = signal<Record<number, number>>({});
+  readonly store = inject(TimeStore);
   readonly newName = signal("");
   readonly error = signal("");
+  private readonly counts = signal<Record<number, number>>({});
   readonly renamingId = signal<number | null>(null);
   readonly renameValue = signal("");
   readonly confirmId = signal<number | null>(null);
@@ -60,12 +58,10 @@ export class ProjectManagerDialog {
     return this.counts()[id] ?? 0;
   }
 
+  /** Reloads the store (reference data for every view) and this dialog's usage counts. */
   async reload(): Promise<void> {
-    const [projects, counts] = await Promise.all([
-      this.projectsService.list(),
-      this.projectsService.usageCounts(),
-    ]);
-    this.projects.set(projects);
+    const counts = await this.projectsService.usageCounts();
+    await this.store.refresh();
     this.counts.set(counts);
   }
 
@@ -89,14 +85,13 @@ export class ProjectManagerDialog {
 
   async commitRename(id: number): Promise<void> {
     const name = this.renameValue().trim();
-    const old = this.projects().find((p) => p.id === id);
+    const old = this.store.projects().find((p) => p.id === id);
     this.renamingId.set(null);
     if (!old || !name || name === old.name) return;
     try {
       await this.projectsService.rename(id, name);
       this.error.set("");
       // rename changes names the entry list renders
-      this.changed.bump();
       await this.reload();
     } catch {
       this.error.set("A project with that name already exists.");
@@ -112,7 +107,6 @@ export class ProjectManagerDialog {
     this.confirmId.set(null);
     this.error.set("");
     // deletion unprojects entries the list renders
-    this.changed.bump();
     await this.reload();
   }
 }

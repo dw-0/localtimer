@@ -1,11 +1,8 @@
 import { Component, ElementRef, inject, viewChild } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideFileDown, lucideFileUp } from "@ng-icons/lucide";
-import { toast } from "@spartan-ng/brain/sonner";
-import { CsvService } from "../../../data/csv.service";
-import { dayKeyOf } from "../../core/time";
-import { EntriesChanged } from "../../core/entries-changed";
 import { BrnDialogRef } from "@spartan-ng/brain/dialog";
+import { toast } from "@spartan-ng/brain/sonner";
 import { HlmButton } from "@spartan-ng/helm/button";
 import {
   HlmDialogFooter,
@@ -14,6 +11,9 @@ import {
 } from "@spartan-ng/helm/dialog";
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmSelectImports } from "@spartan-ng/helm/select";
+import { CsvService } from "../../../data/csv.service";
+import { TimeStore } from "../../../data/time-store";
+import { dayKeyOf } from "../../core/time";
 import {
   ACCENT_OPTIONS,
   AppSettings,
@@ -153,7 +153,7 @@ export class SettingsDialog {
   readonly s = inject(AppSettings);
   private readonly ref = inject(BrnDialogRef<void>);
   private readonly csv = inject(CsvService);
-  private readonly changed = inject(EntriesChanged);
+  private readonly store = inject(TimeStore);
   private readonly importFile =
     viewChild.required<ElementRef<HTMLInputElement>>("importFile");
   readonly ROUNDING_OPTIONS = ROUNDING_OPTIONS;
@@ -210,7 +210,7 @@ export class SettingsDialog {
     if (!file) return;
     try {
       const res = await this.csv.importText(await file.text());
-      this.changed.bump();
+      await this.store.refresh();
       toast.success(
         res.skipped > 0
           ? `Imported ${res.imported} entries, skipped ${res.skipped}`

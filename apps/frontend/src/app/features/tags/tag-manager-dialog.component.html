@@ -21,7 +21,7 @@
   }
 
   <div class="flex-1 overflow-y-auto rounded-lg border">
-    @for (t of tags(); track t.id) {
+    @for (t of store.tags(); track t.id) {
       <div hlmItem class="gap-2 px-2 py-1.5">
         <hlm-item-content class="min-w-0 flex-1">
           @if (renamingId() === t.id) {

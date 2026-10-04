@@ -15,7 +15,7 @@ import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
 import { TimeEntry, toLocalIso } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
-import { EntriesChanged } from "../../core/entries-changed";
+import { TimeStore } from "../../../data/time-store";
 import { dayKeyOf, dayLabel, fmtClock, fmtHms } from "../../core/time";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { TagPicker } from "../tags/tag-picker.component";
@@ -50,7 +50,7 @@ export class EntryEditDialog {
   private readonly ref = inject(BrnDialogRef<void>);
   readonly ctx = injectBrnDialogContext<EntryEditContext>();
   private readonly entries = inject(EntriesService);
-  private readonly changed = inject(EntriesChanged);
+  private readonly store = inject(TimeStore);
 
   private readonly initialHm = timeHm(this.ctx.entry.startedAt);
   readonly desc = signal(this.ctx.entry.description);
@@ -162,13 +162,13 @@ export class EntryEditDialog {
       projectId: this.projectId(),
       tagIds: this.tagIds(),
     });
-    this.changed.bump();
+    await this.store.refresh();
     this.ref.close();
   }
 
   async confirmDelete(): Promise<void> {
     await this.entries.remove(this.ctx.entry.id);
-    this.changed.bump();
+    await this.store.refresh();
     this.ref.close();
   }
 }

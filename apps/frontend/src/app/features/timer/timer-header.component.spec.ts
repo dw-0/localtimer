@@ -2,14 +2,14 @@ import { TestBed } from "@angular/core/testing";
 import { dialogButton, dialogRoot } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { EXECUTOR } from "../../../data/executor";
-import { EntriesChanged } from "../../core/entries-changed";
+import { TimeStore } from "../../../data/time-store";
 import { TimerHeader } from "./timer-header.component";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const p2 = (n: number) => String(n).padStart(2, "0");
 
 let exec: NodeSqliteExecutor;
-let changed: EntriesChanged;
+let store: TimeStore;
 
 async function seedTaggedEntry(tagLabel: string): Promise<void> {
   await exec.execute(
@@ -91,7 +91,7 @@ describe("TimerHeader", () => {
       imports: [TimerHeader],
       providers: [{ provide: EXECUTOR, useValue: exec }],
     }).compileComponents();
-    changed = TestBed.inject(EntriesChanged);
+    store = TestBed.inject(TimeStore);
   });
 
   async function openTagManager(
@@ -256,14 +256,18 @@ describe("TimerHeader", () => {
 
     expect((input as HTMLInputElement).value).toBe("test A");
     expect(el.querySelector('button[aria-label="Stop"]')).toBeTruthy();
-    const pills = [...el.querySelectorAll('app-tag-picker [data-slot="tag-pill"]')];
+    const pills = [
+      ...el.querySelectorAll('app-tag-picker [data-slot="tag-pill"]'),
+    ];
     expect(pills.map((p) => p.textContent?.trim())).toEqual(["abc"]);
 
     // clear tags, retype, pick the two-tag row again: tags must come back
     pills[0].querySelector('button[aria-label^="Remove tag"]')?.click();
     await flush();
     fixture.detectChanges();
-    expect(el.querySelectorAll('app-tag-picker [data-slot="tag-pill"]').length).toBe(0);
+    expect(
+      el.querySelectorAll('app-tag-picker [data-slot="tag-pill"]').length,
+    ).toBe(0);
 
     input.value = "te";
     input.dispatchEvent(new Event("input"));
@@ -695,7 +699,6 @@ describe("TimerHeader", () => {
   it("deleting a project confirms with its usage count, and entries survive project-less", async () => {
     await seedProjectedEntry("ACME");
     await seedProjectedEntry("ACME");
-    const versionBefore = changed.version();
 
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
@@ -721,7 +724,7 @@ describe("TimerHeader", () => {
         "SELECT COUNT(*) AS c FROM time_entries WHERE project_id IS NOT NULL",
       ),
     ).toEqual([{ c: 0 }]);
-    expect(changed.version()).toBeGreaterThan(versionBefore);
+    expect(store.projects()).toHaveLength(0); // the store reloaded with the deletion
   });
 
   it("creates a tag from the manager", async () => {
@@ -748,7 +751,6 @@ describe("TimerHeader", () => {
   it("renaming a tag in place propagates to every referencing entry", async () => {
     await seedTaggedEntry("work");
     await seedTaggedEntry("work");
-    const versionBefore = changed.version();
 
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
@@ -773,13 +775,12 @@ describe("TimerHeader", () => {
     const joins = await exec.select("SELECT COUNT(*) AS c FROM entry_tags");
     expect(joins[0].c).toBe(2); // references never move
     expect(dialogRoot().textContent).toContain("Office");
-    expect(changed.version()).toBeGreaterThan(versionBefore); // entry list must reload
+    expect(store.tags().map((t) => t.label)).toEqual(["Office"]); // entry list reads the renamed tag
   });
 
   it("deleting a tag confirms with its usage count, and entries survive untagged", async () => {
     await seedTaggedEntry("work");
     await seedTaggedEntry("work");
-    const versionBefore = changed.version();
 
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
@@ -801,7 +802,6 @@ describe("TimerHeader", () => {
     expect(await exec.select("SELECT COUNT(*) AS c FROM entry_tags")).toEqual([
       { c: 0 },
     ]);
-    expect(changed.version()).toBeGreaterThan(versionBefore);
+    expect(store.tags()).toHaveLength(0); // the store reloaded with the deletion
   });
-
-})
+});

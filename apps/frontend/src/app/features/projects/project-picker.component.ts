@@ -13,8 +13,8 @@ import { BrnPopover } from "@spartan-ng/brain/popover";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
-import { Project } from "../../../data/domain";
 import { ProjectsService } from "../../../data/projects.service";
+import { TimeStore } from "../../../data/time-store";
 import { ProjectBadge } from "./project-badge.component";
 
 /**
@@ -108,7 +108,7 @@ import { ProjectBadge } from "./project-badge.component";
             }
             @if (filtered().length === 0 && !showCreate()) {
               <div class="px-2 py-1.5 text-xs text-muted-foreground">
-                @if (all().length === 0) {
+                @if (store.projects().length === 0) {
                   No projects yet — type a name to create one.
                 } @else {
                   No matching projects.
@@ -125,8 +125,8 @@ export class ProjectPicker {
   readonly projectId = input<number | null>(null);
   readonly projectIdChange = output<number | null>();
 
+  readonly store = inject(TimeStore);
   private readonly projectsService = inject(ProjectsService);
-  readonly all = signal<Project[]>([]);
   readonly query = signal("");
   /** Class-token query: a string query does not match BrnPopover, which the hlm wrapper applies as a host directive. */
   @ViewChild(BrnPopover, { static: false })
@@ -135,23 +135,21 @@ export class ProjectPicker {
   readonly project = computed(() => {
     const id = this.projectId();
     if (id === null || id === undefined) return undefined;
-    return this.all().find((p) => p.id === id);
+    return this.store.projects().find((p) => p.id === id);
   });
 
   readonly filtered = computed(() => {
     const q = this.query().trim().toLowerCase();
-    const ps = this.all();
+    const ps = this.store.projects();
     return q === "" ? ps : ps.filter((p) => p.name.toLowerCase().includes(q));
   });
 
   readonly showCreate = computed(() => {
     const q = this.query().trim().toLowerCase();
-    return q !== "" && !this.all().some((p) => p.name.toLowerCase() === q);
+    return (
+      q !== "" && !this.store.projects().some((p) => p.name.toLowerCase() === q)
+    );
   });
-
-  constructor() {
-    void this.projectsService.list().then((projects) => this.all.set(projects));
-  }
 
   private emit(next: number | null): void {
     this.projectIdChange.emit(next);
@@ -168,12 +166,12 @@ export class ProjectPicker {
     const name = this.query().trim();
     if (!name) return;
     // attach a same-spelling project instead of hitting the UNIQUE name constraint
-    let project = this.all().find(
-      (p) => p.name.toLowerCase() === name.toLowerCase(),
-    );
+    let project = this.store
+      .projects()
+      .find((p) => p.name.toLowerCase() === name.toLowerCase());
     if (!project) {
       project = await this.projectsService.create(name);
-      this.all.update((ps) => [...ps, project!]);
+      await this.store.refresh();
     }
     this.emit(project.id);
     this.query.set("");

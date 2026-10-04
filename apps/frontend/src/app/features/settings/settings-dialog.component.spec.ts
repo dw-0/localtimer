@@ -1,9 +1,9 @@
 import { TestBed } from "@angular/core/testing";
 import { dialogRoot } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
-import { EXECUTOR } from "../../../data/executor";
 import { parseCsv } from "../../../data/csv";
-import { EntriesChanged } from "../../core/entries-changed";
+import { EXECUTOR } from "../../../data/executor";
+import { TimeStore } from "../../../data/time-store";
 import { TimerHeader } from "../timer/timer-header.component";
 import { AppSettings } from "./app-settings";
 
@@ -235,8 +235,8 @@ describe("SettingsDialog (from the header)", () => {
     expect(dialog.textContent).toContain(
       "Import and export time entries as CSV",
     );
-    const labels = [...dialog.querySelectorAll("button")].map(
-      (b) => b.textContent?.trim(),
+    const labels = [...dialog.querySelectorAll("button")].map((b) =>
+      b.textContent?.trim(),
     );
     expect(labels).toContain("Export");
     expect(labels).toContain("Import");
@@ -252,7 +252,9 @@ describe("SettingsDialog (from the header)", () => {
     await exec.select(
       "INSERT INTO time_entries (description, started_at, duration, project_id) VALUES ('chore | fix, \"docs\"', '2026-10-02T08:30:15+02:00', 5622, 1) RETURNING id",
     );
-    await exec.execute("INSERT INTO entry_tags (entry_id, tag_id) VALUES (1, 1)");
+    await exec.execute(
+      "INSERT INTO entry_tags (entry_id, tag_id) VALUES (1, 1)",
+    );
 
     let captured: Blob | null = null;
     const urlProto = URL as unknown as Record<string, unknown>;
@@ -294,10 +296,11 @@ describe("SettingsDialog (from the header)", () => {
 
   it("import feeds a picked Toggl CSV into the database and bumps the list", async () => {
     const { dialog, fixture } = await openSettings();
-    const changed = TestBed.inject(EntriesChanged);
-    const versionBefore = changed.version();
+    const store = TestBed.inject(TimeStore);
 
-    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement;
+    const input = dialog.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
     expect(input).toBeTruthy();
     const file = new File([TOGGL_SAMPLE], "toggl.csv", {
       type: "text/csv",
@@ -317,7 +320,6 @@ describe("SettingsDialog (from the header)", () => {
         (r) => r.name,
       ),
     ).toEqual(["cloud/ops", "web/frontend"]);
-    expect(changed.version()).toBeGreaterThan(versionBefore);
+    expect(store.entries()).toHaveLength(3); // the store reloaded with the imported entries
   });
 });
-

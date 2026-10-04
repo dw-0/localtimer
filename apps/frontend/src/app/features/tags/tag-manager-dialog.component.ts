@@ -14,7 +14,7 @@ import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmItem, HlmItemActions, HlmItemContent } from "@spartan-ng/helm/item";
 import { Tag } from "../../../data/domain";
 import { TagsService } from "../../../data/tags.service";
-import { EntriesChanged } from "../../core/entries-changed";
+import { TimeStore } from "../../../data/time-store";
 
 @Component({
   selector: "app-tag-manager-dialog",
@@ -42,12 +42,10 @@ import { EntriesChanged } from "../../core/entries-changed";
 })
 export class TagManagerDialog {
   private readonly tagsService = inject(TagsService);
-  private readonly changed = inject(EntriesChanged);
-
-  readonly tags = signal<Tag[]>([]);
-  private readonly counts = signal<Record<number, number>>({});
+  readonly store = inject(TimeStore);
   readonly newLabel = signal("");
   readonly error = signal("");
+  private readonly counts = signal<Record<number, number>>({});
   readonly renamingId = signal<number | null>(null);
   readonly renameValue = signal("");
   readonly confirmId = signal<number | null>(null);
@@ -60,12 +58,10 @@ export class TagManagerDialog {
     return this.counts()[id] ?? 0;
   }
 
+  /** Reloads the store (reference data for every view) and this dialog's usage counts. */
   async reload(): Promise<void> {
-    const [tags, counts] = await Promise.all([
-      this.tagsService.list(),
-      this.tagsService.usageCounts(),
-    ]);
-    this.tags.set(tags);
+    const counts = await this.tagsService.usageCounts();
+    await this.store.refresh();
     this.counts.set(counts);
   }
 
@@ -89,14 +85,13 @@ export class TagManagerDialog {
 
   async commitRename(id: number): Promise<void> {
     const label = this.renameValue().trim();
-    const old = this.tags().find((t) => t.id === id);
+    const old = this.store.tags().find((t) => t.id === id);
     this.renamingId.set(null);
     if (!old || !label || label === old.label) return;
     try {
       await this.tagsService.rename(id, label);
       this.error.set("");
       // rename changes labels the entry list renders
-      this.changed.bump();
       await this.reload();
     } catch {
       this.error.set("A tag with that label already exists.");
@@ -112,7 +107,6 @@ export class TagManagerDialog {
     this.confirmId.set(null);
     this.error.set("");
     // deletion untags entries the list renders
-    this.changed.bump();
     await this.reload();
   }
 }

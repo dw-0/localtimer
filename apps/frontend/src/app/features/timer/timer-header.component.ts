@@ -1,11 +1,4 @@
-import {
-  Component,
-  DestroyRef,
-  computed,
-  effect,
-  inject,
-  signal,
-} from "@angular/core";
+import { Component, DestroyRef, computed, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideFolders,
@@ -17,11 +10,9 @@ import {
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
-import { Project, Tag, TimeEntry, toLocalIso } from "../../../data/domain";
+import { toLocalIso } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
-import { ProjectsService } from "../../../data/projects.service";
-import { TagsService } from "../../../data/tags.service";
-import { EntriesChanged } from "../../core/entries-changed";
+import { TimeStore } from "../../../data/time-store";
 import { fmtHms } from "../../core/time";
 import { ProjectBadge } from "../projects/project-badge.component";
 import { ProjectManagerDialog } from "../projects/project-manager-dialog.component";
@@ -70,13 +61,10 @@ interface Suggestion {
 })
 export class TimerHeader {
   private readonly entries = inject(EntriesService);
-  private readonly tagsService = inject(TagsService);
-  private readonly projectsService = inject(ProjectsService);
-  private readonly changed = inject(EntriesChanged);
+  readonly store = inject(TimeStore);
   private readonly dialog = inject(HlmDialogService);
   private readonly destroyRef = inject(DestroyRef);
   private clock: ReturnType<typeof setInterval> | null = null;
-  private loadId = 0;
 
   readonly running = signal<RunningEntry | null>(null);
   readonly desc = signal("");
@@ -101,10 +89,8 @@ export class TimerHeader {
 
   // Description autocomplete, both idle and running: unique
   // (description, project) pairs matching the query, most recent first
-  // (entries.list() is ordered by started_at DESC).
-  readonly history = signal<TimeEntry[]>([]);
-  readonly tags = signal<Tag[]>([]);
-  readonly projects = signal<Project[]>([]);
+  // (store.entries() is ordered by started_at DESC).
+  readonly history = this.store.entries;
   readonly inputFocused = signal(false);
   readonly activeSuggestion = signal(0);
   /** The description the visible input currently shows. */
@@ -134,21 +120,6 @@ export class TimerHeader {
 
   constructor() {
     this.destroyRef.onDestroy(() => this.stopClock());
-    effect(() => {
-      this.changed.version();
-      const id = ++this.loadId;
-      void Promise.all([
-        this.entries.list(),
-        this.tagsService.list(),
-        this.projectsService.list(),
-      ]).then(([entryRows, tagRows, projectRows]) => {
-        if (id === this.loadId) {
-          this.history.set(entryRows);
-          this.tags.set(tagRows);
-          this.projects.set(projectRows);
-        }
-      });
-    });
   }
 
   openTags(): void {
@@ -161,18 +132,6 @@ export class TimerHeader {
 
   openSettings(): void {
     this.dialog.open(SettingsDialog);
-  }
-
-  tagById(id: number): Tag {
-    return (
-      this.tags().find((t) => t.id === id) ?? { id, label: "?", color: null }
-    );
-  }
-
-  projectById(id: number): Project {
-    return (
-      this.projects().find((p) => p.id === id) ?? { id, name: "?", color: null }
-    );
   }
 
   onDescInput(v: string): void {
@@ -247,7 +206,7 @@ export class TimerHeader {
         projectId: r.projectId,
         tagIds: r.tagIds,
       })
-      .then(() => this.changed.bump())
+      .then(() => this.store.refresh())
       .catch(console.error);
   }
 

@@ -1,5 +1,5 @@
 <div class="h-full overflow-y-auto">
-  @if (list().length === 0) {
+  @if (store.entries().length === 0) {
     <div class="flex justify-center p-8">
       <div hlmEmpty class="max-w-sm border-0 px-0 py-16">
         <hlm-empty-content class="gap-1">
@@ -71,10 +71,10 @@
                       <span class="flex min-w-0 flex-wrap items-center gap-1">
                         @if (g.projectId !== null) {
                           <app-project-badge
-                            [project]="projectById(g.projectId)" />
+                            [project]="store.projectDisplay(g.projectId)" />
                         }
                         @for (id of g.tagIds; track id) {
-                          <app-tag-chip [tag]="tagById(id)" />
+                          <app-tag-chip [tag]="store.tagDisplay(id)" />
                         }
                       </span>
                     </div>
@@ -104,10 +104,10 @@
                             class="flex min-w-0 flex-wrap items-center gap-1">
                             @if (g.projectId !== null) {
                               <app-project-badge
-                                [project]="projectById(g.projectId)" />
+                                [project]="store.projectDisplay(g.projectId)" />
                             }
                             @for (id of g.tagIds; track id) {
-                              <app-tag-chip [tag]="tagById(id)" />
+                              <app-tag-chip [tag]="store.tagDisplay(id)" />
                             }
                           </span>
                         </div>
@@ -136,10 +136,10 @@
                     <span class="flex min-w-0 flex-wrap items-center gap-1">
                       @if (g.projectId !== null) {
                         <app-project-badge
-                          [project]="projectById(g.projectId)" />
+                          [project]="store.projectDisplay(g.projectId)" />
                       }
                       @for (id of g.tagIds; track id) {
-                        <app-tag-chip [tag]="tagById(id)" />
+                        <app-tag-chip [tag]="store.tagDisplay(id)" />
                       }
                     </span>
                   </div>
