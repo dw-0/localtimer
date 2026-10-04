@@ -157,6 +157,18 @@
 }
 
 @layer base {
+  /* Browsers default <button> to cursor: default; the app uses buttons for
+     every interactive element, so make them all show a pointer. */
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+  button:disabled,
+  [data-disabled],
+  [aria-disabled="true"] {
+    cursor: default;
+  }
+
   /* Fluid UI scale: 18px at the default 1200px window, clamped for min/max sizes. */
   html {
     font-size: clamp(13px, 10.8px + 0.6vw, 22px);
