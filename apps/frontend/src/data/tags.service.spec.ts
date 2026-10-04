@@ -44,6 +44,14 @@ describe("TagsService", () => {
     }
   });
 
+  it("sets a tag color", async () => {
+    const tag = await tags.create("Work");
+    await tags.setColor(tag.id, "#6366f1");
+    expect((await tags.list()).find((t) => t.id === tag.id)?.color).toBe(
+      "#6366f1",
+    );
+  });
+
   it("renames a tag", async () => {
     const tag = await tags.create("Old");
     await tags.rename(tag.id, "New");

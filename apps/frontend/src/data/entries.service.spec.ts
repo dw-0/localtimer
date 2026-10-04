@@ -326,8 +326,8 @@ describe("EntriesService", () => {
     exec.execute = realExecute;
 
     await entries.update(b.id, { description: "fixed" });
-    expect(
-      (await entries.list()).find((e) => e.id === b.id)?.description,
-    ).toBe("fixed");
+    expect((await entries.list()).find((e) => e.id === b.id)?.description).toBe(
+      "fixed",
+    );
   });
 });

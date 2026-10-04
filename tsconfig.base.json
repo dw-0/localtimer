@@ -84,6 +84,12 @@
       ],
       "@spartan-ng/helm/sonner": [
         "./libs/frontend/spartan-ui/sonner/src/index.ts"
+      ],
+      "@sim/color-picker": [
+        "./libs/frontend/sim/color-picker/index.ts"
+      ],
+      "@sim/color-picker/*": [
+        "./libs/frontend/sim/color-picker/*"
       ]
     }
   },

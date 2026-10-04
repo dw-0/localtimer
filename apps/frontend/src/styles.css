@@ -180,3 +180,12 @@
     @apply bg-background text-foreground antialiased;
   }
 }
+
+/* keep the sim color picker compact inside the manager dialogs */
+.app-sim-color sim-color-picker {
+  width: 16rem;
+}
+.app-sim-color sim-color-area {
+  width: 10rem;
+  margin-inline: auto;
+}

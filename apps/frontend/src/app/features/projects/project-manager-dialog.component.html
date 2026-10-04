@@ -23,10 +23,11 @@
   <div class="flex-1 overflow-y-auto rounded-lg border">
     @for (p of store.projects(); track p.id) {
       <div hlmItem class="gap-2 px-2 py-1.5">
-        <hlm-item-content class="flex-row! items-center! min-w-0 flex-1 gap-2">
-          <span
-            class="size-2 shrink-0 rounded-full"
-            [style.background]="p.color ?? 'transparent'"></span>
+        <hlm-item-content class="min-w-0 flex-1 flex-row! items-center! gap-2">
+          <app-color-picker
+            [color]="p.color"
+            (colorChange)="setColor(p.id, $event)"
+            [label]="p.name" />
           @if (renamingId() === p.id) {
             <input
               #rename

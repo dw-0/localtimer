@@ -48,6 +48,14 @@ describe("ProjectsService", () => {
     }
   });
 
+  it("sets a project color", async () => {
+    const p = await projects.create("ACME");
+    await projects.setColor(p.id, "#6366f1");
+    expect((await projects.list()).find((x) => x.id === p.id)?.color).toBe(
+      "#6366f1",
+    );
+  });
+
   it("renames a project", async () => {
     const p = await projects.create("Old");
     await projects.rename(p.id, "New");

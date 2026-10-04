@@ -692,9 +692,7 @@ describe("EntryList", () => {
     expect(trigger.textContent?.trim()).toBe("2");
     expect(multi.textContent).toContain("ACME"); // project badge in the group row
 
-    const flat = day.querySelector(
-      '[aria-label="Edit entry"]',
-    ) as HTMLElement;
+    const flat = day.querySelector('[aria-label="Edit entry"]') as HTMLElement;
     expect(flat.textContent).toContain("standup");
     expect(flat.textContent).not.toContain("ACME");
 

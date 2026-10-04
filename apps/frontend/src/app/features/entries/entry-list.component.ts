@@ -16,9 +16,9 @@ import {
 import { EntryGroup, TimeEntry, groupedByDay } from "../../../data/domain";
 import { TimeStore } from "../../../data/time-store";
 import { dayLabel, daySummary, durationHms } from "../../core/time";
-import { Timer } from "../timer/timer";
 import { ProjectBadge } from "../projects/project-badge.component";
 import { TagChip } from "../tags/tag-chip.component";
+import { Timer } from "../timer/timer";
 import { EntryEditDialog } from "./entry-edit-dialog.component";
 import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
 
@@ -53,7 +53,11 @@ export class EntryList {
   private readonly timer = inject(Timer);
 
   /** New tracking run with this entry's exact description/project/tags. */
-  restart(description: string, tagIds: number[], projectId: number | null): void {
+  restart(
+    description: string,
+    tagIds: number[],
+    projectId: number | null,
+  ): void {
     this.timer.start(description, tagIds, projectId);
   }
 
@@ -92,8 +96,7 @@ export class EntryList {
   }
 
   onEntryRowKeydown(e: KeyboardEvent, entry: TimeEntry): void {
-    if (e.key === "Enter" && e.target === e.currentTarget)
-      this.openEdit(entry);
+    if (e.key === "Enter" && e.target === e.currentTarget) this.openEdit(entry);
   }
 
   isOpen(key: string): boolean {

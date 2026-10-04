@@ -2,7 +2,7 @@ import { Injectable, inject } from "@angular/core";
 import { Tag } from "./domain";
 import { EXECUTOR } from "./executor";
 
-/** Cycle for new tags and projects; the UI never picks colors in v0.1. */
+/** Cycle for new tags and projects; also the preset swatches in the color picker. */
 export const PALETTE = [
   "#3b82f6",
   "#8b5cf6",
@@ -12,6 +12,10 @@ export const PALETTE = [
   "#e11d48",
   "#14b8a6",
   "#a3e635",
+  "#6366f1",
+  "#f97316",
+  "#ec4899",
+  "#64748b",
 ];
 
 @Injectable({ providedIn: "root" })
@@ -39,6 +43,13 @@ export class TagsService {
       [label.trim()],
     );
     return existing[0] ?? this.create(label);
+  }
+
+  async setColor(id: number, color: string): Promise<void> {
+    await this.exec.execute("UPDATE tags SET color = ? WHERE id = ?", [
+      color,
+      id,
+    ]);
   }
 
   async rename(id: number, label: string): Promise<void> {

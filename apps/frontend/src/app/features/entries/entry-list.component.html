@@ -83,7 +83,7 @@
                       {{ timeFmt(g.totalSeconds) }}
                     </span>
                     <button
-                      class="flex w-0 shrink-0 items-center justify-center overflow-hidden rounded p-0 text-muted-foreground opacity-0 transition-all hover:text-foreground focus-visible:w-7 focus-visible:opacity-100 focus-visible:outline-1 group-hover:w-7 group-hover:opacity-100"
+                      class="flex w-0 shrink-0 items-center justify-center overflow-hidden rounded p-0 text-muted-foreground opacity-0 transition-all group-hover:w-7 group-hover:opacity-100 hover:text-foreground focus-visible:w-7 focus-visible:opacity-100 focus-visible:outline-1"
                       [attr.aria-label]="'Start timer with entry details'"
                       (click)="
                         $event.stopPropagation();
@@ -128,7 +128,7 @@
                           {{ timeFmt(e.duration) }}
                         </span>
                         <button
-                          class="flex w-0 shrink-0 items-center justify-center overflow-hidden rounded p-0 text-muted-foreground opacity-0 transition-all hover:text-foreground focus-visible:w-7 focus-visible:opacity-100 focus-visible:outline-1 group-hover:w-7 group-hover:opacity-100"
+                          class="flex w-0 shrink-0 items-center justify-center overflow-hidden rounded p-0 text-muted-foreground opacity-0 transition-all group-hover:w-7 group-hover:opacity-100 hover:text-foreground focus-visible:w-7 focus-visible:opacity-100 focus-visible:outline-1"
                           [attr.aria-label]="'Start timer with entry details'"
                           (click)="
                             $event.stopPropagation();
@@ -172,7 +172,7 @@
                     {{ timeFmt(g.entries[0].duration) }}
                   </span>
                   <button
-                    class="flex w-0 shrink-0 items-center justify-center overflow-hidden rounded p-0 text-muted-foreground opacity-0 transition-all hover:text-foreground focus-visible:w-7 focus-visible:opacity-100 focus-visible:outline-1 group-hover:w-7 group-hover:opacity-100"
+                    class="flex w-0 shrink-0 items-center justify-center overflow-hidden rounded p-0 text-muted-foreground opacity-0 transition-all group-hover:w-7 group-hover:opacity-100 hover:text-foreground focus-visible:w-7 focus-visible:opacity-100 focus-visible:outline-1"
                     [attr.aria-label]="'Start timer with entry details'"
                     (click)="
                       $event.stopPropagation();

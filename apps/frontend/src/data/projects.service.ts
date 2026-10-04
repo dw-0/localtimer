@@ -30,6 +30,13 @@ export class ProjectsService {
     return existing[0] ?? this.create(name);
   }
 
+  async setColor(id: number, color: string): Promise<void> {
+    await this.exec.execute("UPDATE projects SET color = ? WHERE id = ?", [
+      color,
+      id,
+    ]);
+  }
+
   async rename(id: number, name: string): Promise<void> {
     await this.exec.execute("UPDATE projects SET name = ? WHERE id = ?", [
       name.trim(),

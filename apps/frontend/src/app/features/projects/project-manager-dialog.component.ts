@@ -15,6 +15,7 @@ import { HlmItem, HlmItemActions, HlmItemContent } from "@spartan-ng/helm/item";
 import { Project } from "../../../data/domain";
 import { ProjectsService } from "../../../data/projects.service";
 import { TimeStore } from "../../../data/time-store";
+import { ColorPicker } from "../../shared/color-picker.component";
 
 @Component({
   selector: "app-project-manager-dialog",
@@ -29,6 +30,7 @@ import { TimeStore } from "../../../data/time-store";
     HlmItem,
     HlmItemActions,
     HlmItemContent,
+    ColorPicker,
   ],
   templateUrl: "./project-manager-dialog.component.html",
 })
@@ -107,6 +109,12 @@ export class ProjectManagerDialog {
 
   askDelete(id: number): void {
     this.confirmId.set(id);
+  }
+
+  async setColor(id: number, color: string | null): Promise<void> {
+    if (!color) return;
+    await this.projectsService.setColor(id, color);
+    await this.reload();
   }
 
   async confirmDelete(id: number): Promise<void> {
