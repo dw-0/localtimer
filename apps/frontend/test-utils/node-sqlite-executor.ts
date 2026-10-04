@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Executor, SqlParam } from "../src/data/executor";
 
@@ -11,7 +13,9 @@ export class NodeSqliteExecutor implements Executor {
 
   constructor(db: DatabaseSync = new DatabaseSync(":memory:")) {
     this.db = db;
-    this.db.exec(SCHEMA_V1);
+    for (const sql of MIGRATIONS) {
+      this.db.exec(sql);
+    }
   }
 
   select<T>(sql: string, params: SqlParam[] = []): Promise<T[]> {
@@ -37,32 +41,10 @@ export class NodeSqliteExecutor implements Executor {
   }
 }
 
-/** Mirrors of the migrations in apps/backend/src/main.rs — the Rust migrations are the source of truth. */
-const SCHEMA_V1 = `
-CREATE TABLE tags (
-  id INTEGER PRIMARY KEY,
-  label TEXT NOT NULL UNIQUE,
-  color TEXT
-);
-CREATE TABLE projects (
-  id INTEGER PRIMARY KEY,
-  name TEXT NOT NULL UNIQUE,
-  color TEXT
-);
-CREATE TABLE time_entries (
-  id INTEGER PRIMARY KEY,
-  description TEXT NOT NULL DEFAULT '',
-  started_at TEXT NOT NULL,
-  duration INTEGER NOT NULL,
-  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL
-);
-CREATE TABLE entry_tags (
-  entry_id INTEGER NOT NULL REFERENCES time_entries(id) ON DELETE CASCADE,
-  tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
-  PRIMARY KEY (entry_id, tag_id)
-);
-CREATE TABLE settings (
-  key TEXT PRIMARY KEY,
-  value TEXT NOT NULL
-);
-`;
+// Shared schema source of truth: the Rust side reads the same migrations/ files
+// (include_str!), so the file-derived test DB stays byte-identical to production.
+const MIGRATIONS_DIR = join(__dirname, "..", "..", "..", "migrations");
+const MIGRATIONS = readdirSync(MIGRATIONS_DIR)
+  .filter((f) => f.endsWith(".sql"))
+  .sort()
+  .map((f) => readFileSync(join(MIGRATIONS_DIR, f), "utf8"));
