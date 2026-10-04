@@ -131,23 +131,6 @@ describe("TimerHeader", () => {
     await flush();
   }
 
-  async function clickMenuRow(
-    dialog: HTMLElement,
-    label: string,
-  ): Promise<void> {
-    const trigger = dialog.querySelector(
-      'button[aria-label^="Actions for"]',
-    ) as HTMLElement;
-    if (!trigger) throw new Error("row action trigger not found");
-    trigger.click();
-    await flush();
-    const item = [
-      ...document.querySelectorAll('[data-slot="dropdown-menu-item"]'),
-    ].find((i) => i.textContent?.trim() === label);
-    if (!item) throw new Error(`menu item "${label}" not found`);
-    (item as HTMLElement).click();
-    await flush();
-  }
 
   it("suggests previously used descriptions matching the query; picking one starts the timer", async () => {
     const tag = await exec.select<{ id: number }>(
@@ -518,7 +501,9 @@ describe("TimerHeader", () => {
 
     expect(dlg.textContent).toContain("Tags");
     expect(dlg.textContent).toContain("work");
-    expect(dlg.textContent).toContain("2 entries");
+    const badge = dlg.querySelector('span[title^="2 entries"]');
+    expect(badge).toBeTruthy();
+    expect(badge?.textContent?.trim()).toBe("2");
   });
 
   it("carries a project picked while idle into the entry on start", async () => {
@@ -645,7 +630,9 @@ describe("TimerHeader", () => {
 
     expect(dlg.textContent).toContain("Projects");
     expect(dlg.textContent).toContain("ACME");
-    expect(dlg.textContent).toContain("2 entries");
+    const badge = dlg.querySelector('span[title^="2 entries"]');
+    expect(badge).toBeTruthy();
+    expect(badge?.textContent?.trim()).toBe("2");
   });
 
   it("creates a project from the manager", async () => {
@@ -676,7 +663,8 @@ describe("TimerHeader", () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
     const dlg = await openProjectManager(el, fixture);
-    await clickMenuRow(dlg, "Delete");
+    clickButton(dlg, "Delete ACME");
+    await flush();
 
     expect(dialogRoot().textContent).toContain('Delete "ACME"?');
     expect(dialogRoot().textContent).toContain(
@@ -728,7 +716,8 @@ describe("TimerHeader", () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
     const dlg = await openTagManager(el, fixture);
-    await clickMenuRow(dlg, "Rename");
+    clickButton(dlg, "Rename work");
+    await flush();
 
     const input = dlg.querySelector(
       "hlm-item-content input",
@@ -758,7 +747,8 @@ describe("TimerHeader", () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
     const dlg = await openTagManager(el, fixture);
-    await clickMenuRow(dlg, "Delete");
+    clickButton(dlg, "Delete work");
+    await flush();
 
     expect(dialogRoot().textContent).toContain('Delete "work"?');
     expect(dialogRoot().textContent).toContain("2 entries will lose this tag");
