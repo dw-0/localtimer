@@ -33,7 +33,7 @@ import { TagsService } from "../../../data/tags.service";
         @if (t) {
           <span
             data-slot="tag-pill"
-            class="inline-flex items-center gap-1 rounded-full border py-0.5 pr-1 pl-2 text-xs"
+            class="inline-flex h-7 items-center gap-1 rounded-full border pr-1 pl-2 text-[0.8rem]"
             [style.background]="t.color ? t.color + '26' : null"
             [style.color]="t.color"
             [style.borderColor]="t.color ? t.color + '40' : null">
