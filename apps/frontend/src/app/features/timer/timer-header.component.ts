@@ -8,14 +8,12 @@ import {
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
-  lucideFolder,
   lucideFolders,
   lucidePlay,
   lucideSettings,
   lucideSquare,
   lucideTags,
 } from "@ng-icons/lucide";
-import { HlmBadge } from "@spartan-ng/helm/badge";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
@@ -25,9 +23,11 @@ import { ProjectsService } from "../../../data/projects.service";
 import { TagsService } from "../../../data/tags.service";
 import { EntriesChanged } from "../../core/entries-changed";
 import { fmtHms } from "../../core/time";
+import { ProjectBadge } from "../projects/project-badge.component";
 import { ProjectManagerDialog } from "../projects/project-manager-dialog.component";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { SettingsDialog } from "../settings/settings-dialog.component";
+import { TagChip } from "../tags/tag-chip.component";
 import { TagManagerDialog } from "../tags/tag-manager-dialog.component";
 import { TagPicker } from "../tags/tag-picker.component";
 
@@ -54,13 +54,13 @@ interface Suggestion {
       lucideSquare,
       lucideTags,
       lucideSettings,
-      lucideFolder,
       lucideFolders,
     }),
   ],
   imports: [
     NgIcon,
-    HlmBadge,
+    ProjectBadge,
+    TagChip,
     HlmButton,
     HlmInput,
     TagPicker,

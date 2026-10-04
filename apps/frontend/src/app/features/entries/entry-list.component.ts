@@ -1,7 +1,6 @@
 import { Component, computed, effect, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideChevronDown, lucideFolder } from "@ng-icons/lucide";
-import { HlmBadge } from "@spartan-ng/helm/badge";
+import { lucideChevronDown } from "@ng-icons/lucide";
 import {
   HlmCollapsible,
   HlmCollapsibleContent,
@@ -28,6 +27,8 @@ import { TagsService } from "../../../data/tags.service";
 import { EntriesChanged } from "../../core/entries-changed";
 import { dayLabel, fmtDaySummary, fmtHms } from "../../core/time";
 import { AppSettings } from "../settings/app-settings";
+import { ProjectBadge } from "../projects/project-badge.component";
+import { TagChip } from "../tags/tag-chip.component";
 import { EntryEditDialog } from "./entry-edit-dialog.component";
 import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
 
@@ -41,10 +42,11 @@ import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
  */
 @Component({
   selector: "app-entry-list",
-  providers: [provideIcons({ lucideChevronDown, lucideFolder })],
+  providers: [provideIcons({ lucideChevronDown })],
   imports: [
     NgIcon,
-    HlmBadge,
+    ProjectBadge,
+    TagChip,
     HlmCollapsible,
     HlmCollapsibleContent,
     HlmCollapsibleTrigger,

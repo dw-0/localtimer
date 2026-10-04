@@ -256,14 +256,14 @@ describe("TimerHeader", () => {
 
     expect((input as HTMLInputElement).value).toBe("test A");
     expect(el.querySelector('button[aria-label="Stop"]')).toBeTruthy();
-    const pills = [...el.querySelectorAll('[data-slot="tag-pill"]')];
+    const pills = [...el.querySelectorAll('app-tag-picker [data-slot="tag-pill"]')];
     expect(pills.map((p) => p.textContent?.trim())).toEqual(["abc"]);
 
     // clear tags, retype, pick the two-tag row again: tags must come back
     pills[0].querySelector('button[aria-label^="Remove tag"]')?.click();
     await flush();
     fixture.detectChanges();
-    expect(el.querySelectorAll('[data-slot="tag-pill"]').length).toBe(0);
+    expect(el.querySelectorAll('app-tag-picker [data-slot="tag-pill"]').length).toBe(0);
 
     input.value = "te";
     input.dispatchEvent(new Event("input"));
@@ -275,8 +275,8 @@ describe("TimerHeader", () => {
     fixture.detectChanges();
     expect((input as HTMLInputElement).value).toBe("Testing B");
     expect(
-      [...el.querySelectorAll('[data-slot="tag-pill"]')].map((p) =>
-        p.textContent?.trim(),
+      [...el.querySelectorAll('app-tag-picker [data-slot="tag-pill"]')].map(
+        (p) => p.textContent?.trim(),
       ),
     ).toEqual(["abc", "def"]);
 
@@ -398,7 +398,9 @@ describe("TimerHeader", () => {
     await flush();
     fixture.detectChanges();
 
-    const pill = el.querySelector('[data-slot="tag-pill"]') as HTMLElement;
+    const pill = el.querySelector(
+      'app-tag-picker [data-slot="tag-pill"]',
+    ) as HTMLElement;
     expect(pill?.textContent).toContain("work");
     expect(pill.style.background).not.toBe(""); // colored, not default gray
     expect(await exec.select("SELECT label FROM tags")).toEqual([
@@ -447,7 +449,9 @@ describe("TimerHeader", () => {
     await flush();
     fixture.detectChanges();
 
-    const pill = el.querySelector('[data-slot="tag-pill"]') as HTMLElement;
+    const pill = el.querySelector(
+      'app-tag-picker [data-slot="tag-pill"]',
+    ) as HTMLElement;
     expect(pill?.textContent).toContain("plan");
 
     clickButton(el, "Stop");
@@ -483,11 +487,15 @@ describe("TimerHeader", () => {
     item.click();
     await flush();
     fixture.detectChanges();
-    expect(el.querySelector('[data-slot="tag-pill"]')).toBeTruthy();
+    expect(
+      el.querySelector('app-tag-picker [data-slot="tag-pill"]'),
+    ).toBeTruthy();
 
     clickButton(el, "Start");
     fixture.detectChanges();
-    expect(el.querySelector('[data-slot="tag-pill"]')).toBeTruthy(); // pill survives start
+    expect(
+      el.querySelector('app-tag-picker [data-slot="tag-pill"]'),
+    ).toBeTruthy(); // pill survives start
     clickButton(el, "Stop");
     fixture.detectChanges();
     await flush();

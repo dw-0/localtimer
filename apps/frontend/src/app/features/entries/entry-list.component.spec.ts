@@ -701,10 +701,10 @@ describe("EntryList", () => {
       (b) => b.textContent?.trim() === "ACME",
     ) as HTMLElement;
     expect(badge).toBeTruthy();
-    expect(badge.getAttribute("style")).toContain(
-      "rgba(59, 130, 246, 0.15)", // #3b82f6 @ 0x26 alpha, jsdom-serialized
-    );
+    // same style as the project picker chip: colored dot + colored text
     expect(badge.getAttribute("style")).toContain("rgb(59, 130, 246)");
+    expect(badge.classList.contains("rounded-md!")).toBe(true);
+    expect(badge.querySelector(".rounded-full")).toBeTruthy();
   });
 
   it("the group dialog shows the group's project; saving it applies it to every child", async () => {
@@ -834,7 +834,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "focus", isoAt(0, "09:00"), 1800, "work");
 
     const el = (await createList()).nativeElement as HTMLElement;
-    const badge = [...el.querySelectorAll('[data-slot="badge"]')].find(
+    const badge = [...el.querySelectorAll('[data-slot="tag-pill"]')].find(
       (b) => b.textContent?.trim() === "work",
     ) as HTMLElement;
     expect(badge).toBeTruthy();

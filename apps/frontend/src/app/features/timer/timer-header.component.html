@@ -61,29 +61,10 @@
                 <span class="min-w-0 flex-1 truncate">{{ s.description }}</span>
                 <span class="flex shrink-0 flex-wrap items-center gap-1">
                   @if (s.projectId !== null) {
-                    @let p = projectById(s.projectId);
-                    <span
-                      hlmBadge
-                      variant="secondary"
-                      class="text-xs"
-                      [style.background]="p.color ? p.color + '26' : null"
-                      [style.color]="p.color"
-                      [style.borderColor]="p.color ? p.color + '40' : null">
-                      <ng-icon name="lucideFolder" class="size-3" />
-                      {{ p.name }}
-                    </span>
+                    <app-project-badge [project]="projectById(s.projectId)" />
                   }
                   @for (id of s.tagIds; track id) {
-                    @let t = tagById(id);
-                    <span
-                      hlmBadge
-                      variant="secondary"
-                      class="text-xs"
-                      [style.background]="t.color ? t.color + '26' : null"
-                      [style.color]="t.color"
-                      [style.borderColor]="t.color ? t.color + '40' : null">
-                      {{ t.label }}
-                    </span>
+                    <app-tag-chip [tag]="tagById(id)" />
                   }
                 </span>
               </button>

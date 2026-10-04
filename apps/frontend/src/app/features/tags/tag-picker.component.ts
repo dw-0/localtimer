@@ -8,13 +8,14 @@ import {
   signal,
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideCheck, lucidePlus, lucideTag, lucideX } from "@ng-icons/lucide";
+import { lucideCheck, lucidePlus, lucideTag } from "@ng-icons/lucide";
 import { BrnPopover } from "@spartan-ng/brain/popover";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
 import { Tag } from "../../../data/domain";
 import { TagsService } from "../../../data/tags.service";
+import { TagChip } from "./tag-chip.component";
 
 /**
  * Tag picker: selected tags as colored pills (× removes), plus a + button
@@ -24,27 +25,17 @@ import { TagsService } from "../../../data/tags.service";
  */
 @Component({
   selector: "app-tag-picker",
-  providers: [provideIcons({ lucideCheck, lucidePlus, lucideTag, lucideX })],
-  imports: [NgIcon, HlmButton, HlmInput, HlmPopoverImports],
+  providers: [provideIcons({ lucideCheck, lucidePlus, lucideTag })],
+  imports: [NgIcon, HlmButton, HlmInput, HlmPopoverImports, TagChip],
   template: `
     <div class="flex min-w-0 flex-wrap items-center gap-1.5">
       @for (id of tagIds(); track id) {
         @let t = tagById(id);
         @if (t) {
-          <span
-            data-slot="tag-pill"
-            class="inline-flex h-7 items-center gap-1 rounded-md border pr-1 pl-2 text-[0.8rem] motion-safe:animate-tag-pill-in"
-            [style.background]="t.color ? t.color + '26' : null"
-            [style.color]="t.color"
-            [style.borderColor]="t.color ? t.color + '40' : null">
-            {{ t.label }}
-            <button
-              class="-mr-0.5 inline-flex size-4 items-center justify-center rounded-full transition-colors hover:bg-foreground/10"
-              [attr.aria-label]="'Remove tag ' + t.label"
-              (click)="remove(id)">
-              <ng-icon name="lucideX" class="size-3" />
-            </button>
-          </span>
+          <app-tag-chip
+            [tag]="t"
+            [removable]="true"
+            (remove)="remove(id)" />
         }
       }
       <hlm-popover>

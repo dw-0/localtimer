@@ -15,6 +15,7 @@ import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
 import { Project } from "../../../data/domain";
 import { ProjectsService } from "../../../data/projects.service";
+import { ProjectBadge } from "./project-badge.component";
 
 /**
  * Project picker: the one optional project per entry. With none selected,
@@ -26,28 +27,27 @@ import { ProjectsService } from "../../../data/projects.service";
 @Component({
   selector: "app-project-picker",
   providers: [provideIcons({ lucideFolder, lucidePlus })],
-  imports: [NgIcon, HlmButton, HlmInput, HlmPopoverImports],
+  imports: [NgIcon, HlmButton, HlmInput, HlmPopoverImports, ProjectBadge],
   template: `
     <div class="flex min-w-0 items-center gap-1.5">
       <hlm-popover>
-        <button
-          hlmPopoverTrigger
-          hlmBtn
-          variant="outline"
-          [size]="project() ? 'sm' : 'icon-sm'"
-          [class.max-w-40]="project()"
-          [class.rounded-md]="project()"
-          [style.color]="project()?.color ?? null"
-          [attr.aria-label]="project() ? 'Change project' : 'Add project'">
-          @if (project(); as p) {
-            <span
-              class="size-2 shrink-0 rounded-full"
-              [style.background]="p.color"></span>
-            <span class="max-w-32 truncate">{{ p.name }}</span>
-          } @else {
+        @if (project(); as p) {
+          <button
+            hlmPopoverTrigger
+            class="inline-flex rounded-md focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+            [attr.aria-label]="'Change project'">
+            <app-project-badge [project]="p" />
+          </button>
+        } @else {
+          <button
+            hlmPopoverTrigger
+            hlmBtn
+            variant="outline"
+            size="icon-sm"
+            [attr.aria-label]="'Add project'">
             <ng-icon name="lucideFolder" class="shrink-0" />
-          }
-        </button>
+          </button>
+        }
         <hlm-popover-content
           *hlmPopoverPortal
           sideOffset="4"

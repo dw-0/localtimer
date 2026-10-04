@@ -70,32 +70,11 @@
                       </span>
                       <span class="flex min-w-0 flex-wrap items-center gap-1">
                         @if (g.projectId !== null) {
-                          @let p = projectById(g.projectId);
-                          <span
-                            hlmBadge
-                            variant="secondary"
-                            class="text-xs"
-                            [style.background]="p.color ? p.color + '26' : null"
-                            [style.color]="p.color"
-                            [style.borderColor]="
-                              p.color ? p.color + '40' : null
-                            ">
-                            <ng-icon name="lucideFolder" class="size-3" />
-                            {{ p.name }}
-                          </span>
+                          <app-project-badge
+                            [project]="projectById(g.projectId)" />
                         }
                         @for (id of g.tagIds; track id) {
-                          @let t = tagById(id);
-                          <span
-                            hlmBadge
-                            variant="secondary"
-                            [style.background]="t.color ? t.color + '26' : null"
-                            [style.color]="t.color"
-                            [style.borderColor]="
-                              t.color ? t.color + '40' : null
-                            ">
-                            {{ t.label }}
-                          </span>
+                          <app-tag-chip [tag]="tagById(id)" />
                         }
                       </span>
                     </div>
@@ -124,36 +103,11 @@
                           <span
                             class="flex min-w-0 flex-wrap items-center gap-1">
                             @if (g.projectId !== null) {
-                              @let p = projectById(g.projectId);
-                              <span
-                                hlmBadge
-                                variant="secondary"
-                                class="text-xs"
-                                [style.background]="
-                                  p.color ? p.color + '26' : null
-                                "
-                                [style.color]="p.color"
-                                [style.borderColor]="
-                                  p.color ? p.color + '40' : null
-                                ">
-                                <ng-icon name="lucideFolder" class="size-3" />
-                                {{ p.name }}
-                              </span>
+                              <app-project-badge
+                                [project]="projectById(g.projectId)" />
                             }
                             @for (id of g.tagIds; track id) {
-                              @let t = tagById(id);
-                              <span
-                                hlmBadge
-                                variant="secondary"
-                                [style.background]="
-                                  t.color ? t.color + '26' : null
-                                "
-                                [style.color]="t.color"
-                                [style.borderColor]="
-                                  t.color ? t.color + '40' : null
-                                ">
-                                {{ t.label }}
-                              </span>
+                              <app-tag-chip [tag]="tagById(id)" />
                             }
                           </span>
                         </div>
@@ -181,28 +135,11 @@
                     </span>
                     <span class="flex min-w-0 flex-wrap items-center gap-1">
                       @if (g.projectId !== null) {
-                        @let p = projectById(g.projectId);
-                        <span
-                          hlmBadge
-                          variant="secondary"
-                          class="text-xs"
-                          [style.background]="p.color ? p.color + '26' : null"
-                          [style.color]="p.color"
-                          [style.borderColor]="p.color ? p.color + '40' : null">
-                          <ng-icon name="lucideFolder" class="size-3" />
-                          {{ p.name }}
-                        </span>
+                        <app-project-badge
+                          [project]="projectById(g.projectId)" />
                       }
                       @for (id of g.tagIds; track id) {
-                        @let t = tagById(id);
-                        <span
-                          hlmBadge
-                          variant="secondary"
-                          [style.background]="t.color ? t.color + '26' : null"
-                          [style.color]="t.color"
-                          [style.borderColor]="t.color ? t.color + '40' : null">
-                          {{ t.label }}
-                        </span>
+                        <app-tag-chip [tag]="tagById(id)" />
                       }
                     </span>
                   </div>
