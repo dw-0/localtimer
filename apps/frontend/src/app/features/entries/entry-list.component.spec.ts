@@ -844,17 +844,4 @@ describe("EntryList", () => {
     expect(badge.getAttribute("style")).toContain("rgb(59, 130, 246)");
     expect(badge.getAttribute("style")).toContain("border-color");
   });
-
-  it("displays durations rounded to the settings step; storage stays exact", async () => {
-    await exec.execute(
-      "INSERT INTO settings (key, value) VALUES ('rounding', '3600')",
-    );
-    await seedEntry(exec, "focus", isoAt(0, "09:00"), 1800);
-
-    const el = (await createList()).nativeElement as HTMLElement;
-    expect(el.textContent).toContain("01:00:00"); // 30m rounds to 1h for display
-    expect(el.textContent).not.toContain("00:30:00");
-    const rows = await exec.select("SELECT duration FROM time_entries");
-    expect(rows).toEqual([{ duration: 1800 }]); // storage stays exact
-  });
 });

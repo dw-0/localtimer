@@ -1,15 +1,10 @@
 import {
-  ROUNDING_15_MIN,
-  ROUNDING_1_H,
-  ROUNDING_OFF,
-  ROUNDING_OPTIONS,
   clock,
   dateTime,
   dayLabel,
   dayOf,
   daySummary,
   durationHms,
-  parseRounding,
   toLocalIso,
 } from "./time";
 
@@ -26,41 +21,12 @@ describe("durationHms", () => {
   it("never formats a negative duration", () => {
     expect(durationHms(-5)).toBe("00:00:00");
   });
-
-  it("leaves stored seconds exact when rounding is off", () => {
-    expect(durationHms(61, ROUNDING_OFF)).toBe("00:01:01");
-    expect(durationHms(7509, 0)).toBe("02:05:09");
-  });
-
-  it("rounds the total to the 15 min step (nearest, half rounds up)", () => {
-    expect(durationHms(800, ROUNDING_15_MIN)).toBe("00:15:00");
-    expect(durationHms(480, ROUNDING_15_MIN)).toBe("00:15:00");
-    expect(durationHms(420, ROUNDING_15_MIN)).toBe("00:00:00");
-    expect(durationHms(1440, ROUNDING_15_MIN)).toBe("00:30:00");
-  });
-
-  it("rounds the total to the 1 h step (nearest, half rounds up)", () => {
-    expect(durationHms(5400, ROUNDING_1_H)).toBe("02:00:00");
-    expect(durationHms(2700, ROUNDING_1_H)).toBe("01:00:00");
-    expect(durationHms(1800, ROUNDING_1_H)).toBe("01:00:00");
-    expect(durationHms(1799, ROUNDING_1_H)).toBe("00:00:00");
-  });
-
-  it("rounds the sum, not the sum of rounded parts", () => {
-    // three 8-minute entries: each rounded alone is 15m (45m),
-    // but the 1440 s sum rounds to 30m
-    expect(durationHms(480 + 480 + 480, ROUNDING_15_MIN)).toBe("00:30:00");
-  });
 });
 
 describe("daySummary", () => {
   it("drops seconds", () => {
     expect(daySummary(5045)).toBe("1 h 24 min");
     expect(daySummary(59)).toBe("0 h 00 min");
-  });
-
-  it("rounds the sum, not the sum of rounded parts", () => {
-    expect(daySummary(480 + 480 + 480, ROUNDING_15_MIN)).toBe("0 h 30 min");
   });
 });
 
@@ -114,22 +80,5 @@ describe("toLocalIso", () => {
   it("round-trips to the same instant", () => {
     const d = new Date(2026, 0, 15, 10, 30, 45);
     expect(new Date(toLocalIso(d)).getTime()).toBe(d.getTime());
-  });
-});
-
-describe("rounding steps", () => {
-  it("offers off, 15 min, and 1 h", () => {
-    expect(ROUNDING_OPTIONS.map((o) => o.value)).toEqual([
-      ROUNDING_OFF,
-      ROUNDING_15_MIN,
-      ROUNDING_1_H,
-    ]);
-  });
-
-  it("parses the stored setting", () => {
-    expect(parseRounding("off")).toBe(ROUNDING_OFF);
-    expect(parseRounding("900")).toBe(ROUNDING_15_MIN);
-    expect(parseRounding("3600")).toBe(ROUNDING_1_H);
-    expect(parseRounding("garbage")).toBe(ROUNDING_OFF);
   });
 });

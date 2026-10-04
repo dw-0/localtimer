@@ -16,23 +16,23 @@ describe("SettingsService", () => {
   });
 
   it("returns null for unset keys (defaults live with the reader)", async () => {
-    expect(await settings.get("rounding")).toBeNull();
+    expect(await settings.get("accent")).toBeNull();
     expect(await settings.get("theme")).toBeNull();
   });
 
   it("stores and returns values", async () => {
-    await settings.set("rounding", "900");
-    expect(await settings.get("rounding")).toBe("900");
+    await settings.set("accent", "moss");
+    expect(await settings.get("accent")).toBe("moss");
     await settings.set("theme", "dark");
     expect(await settings.get("theme")).toBe("dark");
   });
 
   it("overwrites on repeated set", async () => {
-    await settings.set("rounding", "off");
-    await settings.set("rounding", "3600");
-    expect(await settings.get("rounding")).toBe("3600");
+    await settings.set("accent", "sky");
+    await settings.set("accent", "slate");
+    expect(await settings.get("accent")).toBe("slate");
     const rows = await exec.select<{ key: string }>(
-      "SELECT key FROM settings WHERE key = 'rounding'",
+      "SELECT key FROM settings WHERE key = 'accent'",
     );
     expect(rows).toHaveLength(1);
   });

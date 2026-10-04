@@ -48,7 +48,7 @@ export class Timer {
   stop(): void {
     const r = this.running();
     if (!r) return;
-    // stored exact; display rounding is the settings feature's job
+    // stored in exact whole seconds
     const duration = Math.max(0, Math.round((this.now() - r.startedAt) / 1000));
     this.running.set(null);
     this.elapsed.set(0);

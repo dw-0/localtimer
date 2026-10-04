@@ -165,12 +165,11 @@ describe("SettingsDialog (from the header)", () => {
     delete document.documentElement.dataset["accent"];
   });
 
-  it("opens with the current settings (off / system by default)", async () => {
+  it("opens with the current settings (system by default)", async () => {
     const { dialog, fixture } = await openSettings();
     await flush();
     fixture.detectChanges();
-    expect(trigger(dialog, 0).textContent).toContain("Off");
-    expect(trigger(dialog, 1).textContent).toContain("System");
+    expect(trigger(dialog, 0).textContent).toContain("System");
   });
 
   it("picks a theme, persists it, and applies it", async () => {
@@ -178,34 +177,17 @@ describe("SettingsDialog (from the header)", () => {
     await flush();
     fixture.detectChanges();
 
-    trigger(dialog, 1).click();
+    trigger(dialog, 0).click();
     await flush();
     fixture.detectChanges();
     await pickOption("Dark");
     fixture.detectChanges();
 
-    expect(trigger(dialog, 1).textContent).toContain("Dark");
+    expect(trigger(dialog, 0).textContent).toContain("Dark");
     expect(document.documentElement.classList).toContain("dark");
     expect(
       await exec.select("SELECT value FROM settings WHERE key = 'theme'"),
     ).toEqual([{ value: "dark" }]);
-  });
-
-  it("picks a rounding step and persists it", async () => {
-    const { dialog, fixture } = await openSettings();
-    await flush();
-    fixture.detectChanges();
-
-    trigger(dialog, 0).click();
-    await flush();
-    fixture.detectChanges();
-    await pickOption("15 min");
-    fixture.detectChanges();
-
-    expect(trigger(dialog, 0).textContent).toContain("15 min");
-    expect(
-      await exec.select("SELECT value FROM settings WHERE key = 'rounding'"),
-    ).toEqual([{ value: "900" }]);
   });
 
   it("picks an accent, applies it to the root, and persists it", async () => {

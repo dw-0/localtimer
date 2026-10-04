@@ -5,7 +5,7 @@ import { EXECUTOR } from "./executor";
 export class SettingsService {
   private readonly exec = inject(EXECUTOR);
 
-  /** null = unset; readers apply defaults (rounding off, theme system). */
+  /** null = unset; readers apply defaults (theme system, accent ember). */
   async get(key: string): Promise<string | null> {
     const rows = await this.exec.select<{ value: string }>(
       "SELECT value FROM settings WHERE key = ?",

@@ -13,7 +13,7 @@ import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmSelectImports } from "@spartan-ng/helm/select";
 import { CsvService } from "../../../data/csv.service";
 import { TimeStore } from "../../../data/time-store";
-import { ROUNDING_OPTIONS, dayOf } from "../../core/time";
+import { dayOf } from "../../core/time";
 import {
   ACCENT_OPTIONS,
   AppSettings,
@@ -44,24 +44,6 @@ export const THEME_OPTIONS: { value: Theme; label: string }[] = [
       <hlm-dialog-header>
         <div hlmDialogTitle>Settings</div>
       </hlm-dialog-header>
-
-      <div class="flex flex-col gap-1.5 text-sm">
-        <span hlmLabel>Display rounding</span>
-        <div
-          hlmSelect
-          [value]="s.rounding()"
-          [itemToString]="roundingLabel"
-          (valueChange)="onRounding($event)">
-          <hlm-select-trigger class="w-full">
-            <hlm-select-value />
-          </hlm-select-trigger>
-          <hlm-select-content *hlmSelectPortal>
-            @for (o of ROUNDING_OPTIONS; track o.value) {
-              <hlm-select-item [value]="o.value">{{ o.label }}</hlm-select-item>
-            }
-          </hlm-select-content>
-        </div>
-      </div>
 
       <div class="flex flex-col gap-1.5 text-sm">
         <span hlmLabel>Theme</span>
@@ -150,19 +132,11 @@ export class SettingsDialog {
   private readonly store = inject(TimeStore);
   private readonly importFile =
     viewChild.required<ElementRef<HTMLInputElement>>("importFile");
-  readonly ROUNDING_OPTIONS = ROUNDING_OPTIONS;
   readonly THEME_OPTIONS = THEME_OPTIONS;
   readonly ACCENT_OPTIONS = ACCENT_OPTIONS;
 
-  readonly roundingLabel = (v: unknown): string =>
-    ROUNDING_OPTIONS.find((o) => o.value === Number(v))?.label ?? String(v);
-
   readonly themeLabel = (v: unknown): string =>
     THEME_OPTIONS.find((o) => o.value === v)?.label ?? String(v);
-
-  onRounding(v: number | null | undefined): void {
-    if (typeof v === "number") this.s.setRounding(v);
-  }
 
   onTheme(v: Theme | null | undefined): void {
     if (v === "system" || v === "light" || v === "dark") this.s.setTheme(v);

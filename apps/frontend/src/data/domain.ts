@@ -33,7 +33,7 @@ export interface EntryGroup {
   projectId: number | null;
   tagIds: number[];
   entries: TimeEntry[];
-  /** Sum of exact seconds; display rounding happens only in the time module. */
+  /** Sum of exact seconds. */
   totalSeconds: number;
 }
 

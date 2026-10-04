@@ -1,6 +1,5 @@
 import { Injectable, inject, signal } from "@angular/core";
 import { SettingsService } from "../../../data/settings.service";
-import { ROUNDING_OFF, parseRounding } from "../../core/time";
 
 export type Theme = "system" | "light" | "dark";
 export type Accent = "ember" | "moss" | "sky" | "slate";
@@ -21,30 +20,20 @@ const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 /**
  * Reactive view over the `settings` table: loaded at startup, persisted
- * on change. Constructed on first inject (entry list renders at
- * bootstrap), so the persisted theme applies on every launch.
+ * on change. Constructed at bootstrap (AppComponent), so the persisted
+ * theme applies on every launch.
  */
 @Injectable({ providedIn: "root" })
 export class AppSettings {
   private readonly settings = inject(SettingsService);
   private readonly media = window.matchMedia(DARK_QUERY);
 
-  /** Display rounding step in seconds: 0 (off) | 900 | 3600. */
-  readonly rounding = signal<number>(ROUNDING_OFF);
   readonly theme = signal<Theme>("system");
   readonly accent = signal<Accent>("ember");
 
   constructor() {
     this.media.addEventListener("change", () => this.applyTheme());
     void this.load();
-  }
-
-  setRounding(step: number): void {
-    this.rounding.set(step);
-    void this.settings.set(
-      "rounding",
-      step === ROUNDING_OFF ? "off" : String(step),
-    );
   }
 
   setTheme(theme: Theme): void {
@@ -60,12 +49,10 @@ export class AppSettings {
   }
 
   private async load(): Promise<void> {
-    const [rounding, theme, accent] = await Promise.all([
-      this.settings.get("rounding"),
+    const [theme, accent] = await Promise.all([
       this.settings.get("theme"),
       this.settings.get("accent"),
     ]);
-    if (rounding !== null) this.rounding.set(parseRounding(rounding));
     if (theme !== null) this.theme.set(theme as Theme);
     if (accent !== null && ACCENT_OPTIONS.some((a) => a.value === accent)) {
       this.accent.set(accent as Accent);

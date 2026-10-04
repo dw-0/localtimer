@@ -17,7 +17,6 @@ import { EntryGroup, TimeEntry, groupedByDay } from "../../../data/domain";
 import { TimeStore } from "../../../data/time-store";
 import { dayLabel, daySummary, durationHms } from "../../core/time";
 import { ProjectBadge } from "../projects/project-badge.component";
-import { AppSettings } from "../settings/app-settings";
 import { TagChip } from "../tags/tag-chip.component";
 import { EntryEditDialog } from "./entry-edit-dialog.component";
 import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
@@ -50,22 +49,18 @@ import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
 export class EntryList {
   readonly store = inject(TimeStore);
   private readonly dialog = inject(HlmDialogService);
-  private readonly appSettings = inject(AppSettings);
 
   readonly days = computed(() => groupedByDay(this.store.entries()));
   readonly dayLabel = dayLabel;
 
-  /**
-   * Timer-style 00:00:00 for entries and group totals. Display rounding is a
-   * live setting; the signal read keeps the template reactive.
-   */
+  /** Timer-style 00:00:00 for entries and group totals. */
   timeFmt(seconds: number): string {
-    return durationHms(seconds, this.appSettings.rounding());
+    return durationHms(seconds);
   }
 
   /** Per-day summary: "1 h 30 min". */
   dayTotalFmt(seconds: number): string {
-    return daySummary(seconds, this.appSettings.rounding());
+    return daySummary(seconds);
   }
   /** UI-only group collapse state (not persisted). Multi-entry rows start collapsed. */
   private readonly openState = signal<Record<string, boolean>>({});
