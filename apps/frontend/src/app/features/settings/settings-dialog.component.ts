@@ -1,4 +1,10 @@
-import { Component, inject } from "@angular/core";
+import { Component, ElementRef, inject, viewChild } from "@angular/core";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideFileDown, lucideFileUp } from "@ng-icons/lucide";
+import { toast } from "@spartan-ng/brain/sonner";
+import { CsvService } from "../../../data/csv.service";
+import { dayKeyOf } from "../../core/time";
+import { EntriesChanged } from "../../core/entries-changed";
 import { BrnDialogRef } from "@spartan-ng/brain/dialog";
 import { HlmButton } from "@spartan-ng/helm/button";
 import {
@@ -29,7 +35,9 @@ export const THEME_OPTIONS: { value: Theme; label: string }[] = [
 
 @Component({
   selector: "app-settings-dialog",
+  providers: [provideIcons({ lucideFileDown, lucideFileUp })],
   imports: [
+    NgIcon,
     HlmButton,
     HlmDialogFooter,
     HlmDialogHeader,
@@ -98,16 +106,56 @@ export const THEME_OPTIONS: { value: Theme; label: string }[] = [
         </div>
       </div>
 
+      <hr class="my-1 border-border" />
+
+      <div class="flex flex-col gap-1.5 text-sm">
+        <span hlmLabel>Import / Export</span>
+        <p class="text-muted-foreground">
+          Import and export time entries as CSV
+        </p>
+        <div class="flex items-center gap-2 pt-1">
+          <button
+            hlmBtn
+            variant="secondary"
+            size="sm"
+            class="flex-1"
+            (click)="exportCsv()">
+            <ng-icon name="lucideFileDown" />
+            Export
+          </button>
+          <button
+            hlmBtn
+            variant="secondary"
+            size="sm"
+            class="flex-1"
+            (click)="openImport()">
+            <ng-icon name="lucideFileUp" />
+            Import
+          </button>
+        </div>
+      </div>
+
       <hlm-dialog-footer>
         <div class="flex-1"></div>
         <button hlmBtn size="sm" (click)="close()">Done</button>
       </hlm-dialog-footer>
+
+      <input
+        #importFile
+        type="file"
+        accept=".csv,text/csv"
+        class="hidden"
+        (change)="onImportFile($event)" />
     </div>
   `,
 })
 export class SettingsDialog {
   readonly s = inject(AppSettings);
   private readonly ref = inject(BrnDialogRef<void>);
+  private readonly csv = inject(CsvService);
+  private readonly changed = inject(EntriesChanged);
+  private readonly importFile =
+    viewChild.required<ElementRef<HTMLInputElement>>("importFile");
   readonly ROUNDING_OPTIONS = ROUNDING_OPTIONS;
   readonly THEME_OPTIONS = THEME_OPTIONS;
   readonly ACCENT_OPTIONS = ACCENT_OPTIONS;
@@ -128,6 +176,50 @@ export class SettingsDialog {
 
   onAccent(a: Accent): void {
     this.s.setAccent(a);
+  }
+
+  exportCsv(): void {
+    void this.csv
+      .exportText()
+      .then((text) => {
+        const name = `localtime-${dayKeyOf(new Date())}.csv`;
+        const url = URL.createObjectURL(
+          new Blob([text], { type: "text/csv;charset=utf-8" }),
+        );
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        a.click();
+        URL.revokeObjectURL(url);
+        toast.success(`Exported ${name}`);
+      })
+      .catch((err) => {
+        console.error(err);
+        toast.error("Export failed");
+      });
+  }
+
+  openImport(): void {
+    this.importFile().nativeElement.click();
+  }
+
+  async onImportFile(e: Event): Promise<void> {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    try {
+      const res = await this.csv.importText(await file.text());
+      this.changed.bump();
+      toast.success(
+        res.skipped > 0
+          ? `Imported ${res.imported} entries, skipped ${res.skipped}`
+          : `Imported ${res.imported} entries`,
+      );
+    } catch (err) {
+      console.error(err);
+      toast.error(err instanceof Error ? err.message : "Import failed");
+    }
   }
 
   close(): void {

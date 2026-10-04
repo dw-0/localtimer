@@ -30,6 +30,21 @@ elProto.scrollIntoView ??= () => {
     },
     dispatchEvent: () => false,
   }) as unknown as MediaQueryList;
+// jsdom's Blob lacks .text(); CSV import reads picked files via file.text()
+if (typeof Blob.prototype.text !== "function") {
+  Object.defineProperty(Blob.prototype, "text", {
+    value(this: Blob) {
+      return new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () =>
+          resolve(new TextDecoder().decode(reader.result as ArrayBuffer));
+        reader.onerror = () =>
+          reject(reader.error ?? new Error("File read failed"));
+        reader.readAsArrayBuffer(this);
+      });
+    },
+  });
+}
 
 setupZonelessTestEnv({
   errorOnUnknownElements: true,

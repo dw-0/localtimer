@@ -32,6 +32,15 @@ export class TagsService {
     return rows[0];
   }
 
+  /** Existing tag by label, or a new one — CSV import upserts. */
+  async ensure(label: string): Promise<Tag> {
+    const existing = await this.exec.select<Tag>(
+      "SELECT id, label, color FROM tags WHERE label = ?",
+      [label.trim()],
+    );
+    return existing[0] ?? this.create(label);
+  }
+
   async rename(id: number, label: string): Promise<void> {
     await this.exec.execute("UPDATE tags SET label = ? WHERE id = ?", [
       label.trim(),

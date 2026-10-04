@@ -21,6 +21,15 @@ export class ProjectsService {
     return rows[0];
   }
 
+  /** Existing project by name, or a new one — CSV import upserts. */
+  async ensure(name: string): Promise<Project> {
+    const existing = await this.exec.select<Project>(
+      "SELECT id, name, color FROM projects WHERE name = ?",
+      [name.trim()],
+    );
+    return existing[0] ?? this.create(name);
+  }
+
   async rename(id: number, name: string): Promise<void> {
     await this.exec.execute("UPDATE projects SET name = ? WHERE id = ?", [
       name.trim(),

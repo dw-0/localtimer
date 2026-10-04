@@ -81,6 +81,9 @@
       ],
       "@spartan-ng/helm/utils": [
         "./libs/frontend/spartan-ui/utils/src/index.ts"
+      ],
+      "@spartan-ng/helm/sonner": [
+        "./libs/frontend/spartan-ui/sonner/src/index.ts"
       ]
     }
   },

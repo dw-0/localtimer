@@ -2,6 +2,8 @@ import { TestBed } from "@angular/core/testing";
 import { dialogRoot } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { EXECUTOR } from "../../../data/executor";
+import { parseCsv } from "../../../data/csv";
+import { EntriesChanged } from "../../core/entries-changed";
 import { TimerHeader } from "../timer/timer-header.component";
 import { AppSettings } from "./app-settings";
 
@@ -119,6 +121,10 @@ describe("AppSettings (accent)", () => {
 
 describe("SettingsDialog (from the header)", () => {
   let exec: NodeSqliteExecutor;
+  const TOGGL_SAMPLE = `Email,Client,Project,Task,Description,Billable,Start date,Start time,End date,End time,Duration,Tags
+"test@example.com","","web/frontend","","chore | fix, docs, review","No","2026-09-28","07:00:50","2026-09-28","08:30:13","01:29:23",""
+"test@example.com","","cloud/ops","","setup laptop","No","2026-10-01","13:49:41","2026-10-01","14:04:41","00:15:00",""
+"test@example.com","","","","","No","2026-10-03","17:20:33","2026-10-03","17:20:35","00:00:02",""`;
 
   async function openSettings() {
     await TestBed.configureTestingModule({
@@ -222,4 +228,96 @@ describe("SettingsDialog (from the header)", () => {
       await exec.select("SELECT value FROM settings WHERE key = 'accent'"),
     ).toEqual([{ value: "sky" }]);
   });
+
+  it("shows the Import / Export row with description and both buttons", async () => {
+    const { dialog } = await openSettings();
+    expect(dialog.textContent).toContain("Import / Export");
+    expect(dialog.textContent).toContain(
+      "Import and export time entries as CSV",
+    );
+    const labels = [...dialog.querySelectorAll("button")].map(
+      (b) => b.textContent?.trim(),
+    );
+    expect(labels).toContain("Export");
+    expect(labels).toContain("Import");
+  });
+
+  it("export triggers a CSV download with the Localtime format", async () => {
+    await exec.execute(
+      "INSERT INTO projects (name, color) VALUES ('web/frontend', '#3b82f6')",
+    );
+    await exec.execute(
+      "INSERT INTO tags (label, color) VALUES ('billing', '#8b5cf6')",
+    );
+    await exec.select(
+      "INSERT INTO time_entries (description, started_at, duration, project_id) VALUES ('chore | fix, \"docs\"', '2026-10-02T08:30:15+02:00', 5622, 1) RETURNING id",
+    );
+    await exec.execute("INSERT INTO entry_tags (entry_id, tag_id) VALUES (1, 1)");
+
+    let captured: Blob | null = null;
+    const urlProto = URL as unknown as Record<string, unknown>;
+    urlProto.createObjectURL = (b: Blob) => {
+      captured = b;
+      return "blob:mock";
+    };
+    urlProto.revokeObjectURL = () => {
+      return;
+    };
+    const clickSpy = jest
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {
+        return;
+      });
+
+    const { dialog, fixture } = await openSettings();
+    const exportBtn = [...dialog.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Export",
+    ) as HTMLElement;
+    exportBtn.click();
+    await flush();
+    fixture.detectChanges();
+    await flush();
+
+    expect(captured).not.toBeNull();
+    const text = await captured!.text();
+    const rows = parseCsv(text);
+    expect(rows[0].join(",")).toBe(
+      "id,description,project,start,end,duration,tags",
+    );
+    expect(rows[1][1]).toBe('chore | fix, "docs"');
+    expect(rows[1][2]).toBe("web/frontend");
+    expect(rows[1][3]).toBe("2026-10-02T08:30:15+02:00");
+    expect(rows[1][5]).toBe("5622");
+    expect(rows[1][6]).toBe("billing");
+    clickSpy.mockRestore();
+  });
+
+  it("import feeds a picked Toggl CSV into the database and bumps the list", async () => {
+    const { dialog, fixture } = await openSettings();
+    const changed = TestBed.inject(EntriesChanged);
+    const versionBefore = changed.version();
+
+    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(input).toBeTruthy();
+    const file = new File([TOGGL_SAMPLE], "toggl.csv", {
+      type: "text/csv",
+    });
+    Object.defineProperty(input, "files", { value: [file] });
+    input.dispatchEvent(new Event("change"));
+    await flush();
+    await flush();
+    fixture.detectChanges();
+    await flush();
+
+    expect(await exec.select("SELECT COUNT(*) AS c FROM time_entries")).toEqual(
+      [{ c: 3 }],
+    );
+    expect(
+      (await exec.select("SELECT name FROM projects ORDER BY name")).map(
+        (r) => r.name,
+      ),
+    ).toEqual(["cloud/ops", "web/frontend"]);
+    expect(changed.version()).toBeGreaterThan(versionBefore);
+  });
 });
+

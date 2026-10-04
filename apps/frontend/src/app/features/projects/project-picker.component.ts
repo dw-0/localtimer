@@ -42,8 +42,7 @@ import { ProjectsService } from "../../../data/projects.service";
           @if (project(); as p) {
             <span
               class="size-2 shrink-0 rounded-full"
-              [style.background]="p.color"
-            ></span>
+              [style.background]="p.color"></span>
             <span class="max-w-32 truncate">{{ p.name }}</span>
           } @else {
             <ng-icon name="lucideFolder" class="shrink-0" />

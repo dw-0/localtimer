@@ -58,7 +58,14 @@ interface Suggestion {
       lucideFolders,
     }),
   ],
-  imports: [NgIcon, HlmBadge, HlmButton, HlmInput, TagPicker, ProjectPicker],
+  imports: [
+    NgIcon,
+    HlmBadge,
+    HlmButton,
+    HlmInput,
+    TagPicker,
+    ProjectPicker,
+  ],
   templateUrl: "./timer-header.component.html",
 })
 export class TimerHeader {

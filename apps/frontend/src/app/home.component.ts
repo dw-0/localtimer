@@ -1,10 +1,11 @@
 import { Component } from "@angular/core";
+import { HlmToasterImports } from "@spartan-ng/helm/sonner";
 import { EntryList } from "./features/entries/entry-list.component";
 import { TimerHeader } from "./features/timer/timer-header.component";
 
 @Component({
   selector: "app-home",
-  imports: [TimerHeader, EntryList],
+  imports: [TimerHeader, EntryList, HlmToasterImports],
   template: `
     <div class="flex h-screen flex-col bg-background text-foreground">
       <header class="shrink-0 border-b">
@@ -15,6 +16,7 @@ import { TimerHeader } from "./features/timer/timer-header.component";
           <app-entry-list />
         </div>
       </main>
+      <hlm-toaster />
     </div>
   `,
 })

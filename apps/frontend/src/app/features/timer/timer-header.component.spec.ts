@@ -795,4 +795,5 @@ describe("TimerHeader", () => {
     ]);
     expect(changed.version()).toBeGreaterThan(versionBefore);
   });
-});
+
+})
