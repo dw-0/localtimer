@@ -4,6 +4,7 @@
     "ignoreDeprecations": "6.0",
     "outDir": "../../dist/out-tsc",
     "target": "es2016",
+    "esModuleInterop": true,
     "types": ["jest", "node"]
   },
   "files": ["src/test-setup.ts"],
