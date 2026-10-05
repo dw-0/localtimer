@@ -131,7 +131,6 @@ describe("TimerHeader", () => {
     await flush();
   }
 
-
   it("suggests previously used descriptions matching the query; picking one starts the timer", async () => {
     const tag = await exec.select<{ id: number }>(
       "INSERT INTO tags (label, color) VALUES ('tag1', '#3b82f6') RETURNING id",
@@ -172,7 +171,7 @@ describe("TimerHeader", () => {
     expect(
       (
         el.querySelector(
-          'input[placeholder="(no description)"]',
+          'input[placeholder="no description ..."]',
         ) as HTMLInputElement
       ).value,
     ).toBe("Testing B");
@@ -217,7 +216,7 @@ describe("TimerHeader", () => {
     fixture.detectChanges();
 
     const input = el.querySelector(
-      'input[placeholder="(no description)"]',
+      'input[placeholder="no description ..."]',
     ) as HTMLInputElement;
     input.value = "te";
     input.dispatchEvent(new Event("focus"));
@@ -309,7 +308,7 @@ describe("TimerHeader", () => {
     expect(el.querySelector('button[aria-label="Stop"]')).toBeTruthy();
     expect(el.querySelector(".tabular-nums")?.textContent).toContain("0:00");
     const descInput = el.querySelector(
-      'input[placeholder="(no description)"]',
+      'input[placeholder="no description ..."]',
     ) as HTMLInputElement;
     expect(descInput.value).toBe("focus");
   });
@@ -322,7 +321,7 @@ describe("TimerHeader", () => {
     clickButton(el, "Start");
     fixture.detectChanges();
 
-    await type(el, 'input[placeholder="(no description)"]', "new");
+    await type(el, 'input[placeholder="no description ..."]', "new");
     fixture.detectChanges();
     clickButton(el, "Stop");
     fixture.detectChanges();
@@ -344,7 +343,7 @@ describe("TimerHeader", () => {
     fixture.detectChanges();
 
     const descInput = el.querySelector(
-      'input[placeholder="(no description)"]',
+      'input[placeholder="no description ..."]',
     ) as HTMLInputElement;
     expect(descInput.value).toBe("");
 

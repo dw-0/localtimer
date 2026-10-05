@@ -27,6 +27,14 @@ describe("SettingsService", () => {
     expect(await settings.get("theme")).toBe("dark");
   });
 
+  it("delete removes the row", async () => {
+    await settings.set("accent", "moss");
+    await settings.delete("accent");
+    expect(await settings.get("accent")).toBeNull();
+    // deleting an unset key is a no-op
+    await expect(settings.delete("accent")).resolves;
+  });
+
   it("overwrites on repeated set", async () => {
     await settings.set("accent", "sky");
     await settings.set("accent", "slate");

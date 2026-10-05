@@ -1,6 +1,68 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use tauri::{
+    image::Image,
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+    AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
+    WindowEvent,
+};
+
+// One window creation path: called from setup() and from the tray "open" item.
+// The label must stay "main" — capabilities/default.json is scoped to it.
+fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window("main") {
+        window.set_focus()?; // guard against a double "Open"
+        return Ok(());
+    }
+    let url = if cfg!(debug_assertions) {
+        WebviewUrl::External("http://localhost:1420".parse().unwrap())
+    } else {
+        WebviewUrl::App("index.html".into())
+    };
+    let window = WebviewWindowBuilder::new(app, "main", url)
+        .title("LocaltimeR")
+        .inner_size(1200.0, 800.0)
+        .min_inner_size(360.0, 480.0)
+        .build()?;
+    let handle = window.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            // destroy, never hide: a hidden (surviving) window hits a
+            // GTK3/KWin Wayland decoration hit-testing bug on re-show
+            api.prevent_close();
+            if let Err(e) = handle.destroy() {
+                eprintln!("failed to destroy window: {e}");
+            }
+        }
+    });
+    Ok(())
+}
+
+fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
+    let icon = Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
+    let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &quit])?;
+    TrayIconBuilder::new()
+        .icon(icon)
+        .menu(&menu)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            | "open" => {
+                let _ = create_main_window(app);
+            },
+            | "quit" => {
+                // app.exit(0) -> ExitRequested with code: Some(0), which
+                // passes the exit guard in main(); implicit exit is None
+                app.exit(0);
+            },
+            | _ => {},
+        })
+        .build(app)?;
+    Ok(())
+}
+
 fn main() {
     #[cfg(target_os = "linux")]
     unsafe {
@@ -9,21 +71,35 @@ fn main() {
         std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
     }
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(
             tauri_plugin_sql::Builder::new()
                 .add_migrations(
                     "sqlite:app.db",
                     vec![tauri_plugin_sql::Migration {
-                        version:     1,
+                        version: 1,
                         description: "init schema v1",
                         // v1 DDL is shared with the test adapter via migrations/ — one schema source of truth.
-                        sql:         include_str!("../../../migrations/0001_init.sql"),
-                        kind:        tauri_plugin_sql::MigrationKind::Up,
+                        sql: include_str!("../../../migrations/0001_init.sql"),
+                        kind: tauri_plugin_sql::MigrationKind::Up,
                     }],
                 )
                 .build(),
         )
-        .run(tauri::generate_context!())
+        .setup(|app| {
+            create_main_window(app.handle())?;
+            setup_tray(app.handle())?;
+            Ok(())
+        })
+        .build(tauri::generate_context!())
         .expect("error while running Localtimer");
+    // Implicit exit (last window destroyed) must not kill the app — it
+    // lives in the tray; only programmatic app.exit() quits.
+    app.run(|_app, event| {
+        if let RunEvent::ExitRequested { api, code, .. } = event {
+            if code.is_none() {
+                api.prevent_exit();
+            }
+        }
+    });
 }

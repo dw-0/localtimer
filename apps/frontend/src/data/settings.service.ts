@@ -20,4 +20,8 @@ export class SettingsService {
       [key, value],
     );
   }
+
+  async delete(key: string): Promise<void> {
+    await this.exec.execute("DELETE FROM settings WHERE key = ?", [key]);
+  }
 }

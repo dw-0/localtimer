@@ -102,6 +102,90 @@ describe("Timer (the running-entry machine)", () => {
     });
   });
 
+  const runningRow = async (exec: NodeSqliteExecutor): Promise<string | null> =>
+    (
+      await exec.select<{ value: string }>(
+        "SELECT value FROM settings WHERE key = 'running'",
+      )
+    )[0]?.value ?? null;
+
+  it("start: running entry persisted as JSON in settings; setProject updates the row", async () => {
+    const { exec, timer } = await setup();
+    timer.start("focus", [1], 2);
+
+    expect(JSON.parse(await runningRow(exec))).toEqual(timer.running());
+
+    timer.setProject(5);
+    expect(JSON.parse(await runningRow(exec))?.projectId).toBe(5);
+
+    timer.stop();
+    await flush();
+  });
+
+  it("stop: entry lands and the settings row is cleared", async () => {
+    const { exec, timer } = await setup();
+    timer.start("focus", [], null);
+    timer.stop();
+    await flush();
+
+    expect(await exec.select("SELECT COUNT(*) AS c FROM time_entries")).toEqual(
+      [{ c: 1 }],
+    );
+    expect(
+      await exec.select(
+        "SELECT COUNT(*) AS c FROM settings WHERE key = 'running'",
+      ),
+    ).toEqual([{ c: 0 }]);
+  });
+
+  it("restore: reseeds the running entry from the settings row and resumes the clock", async () => {
+    let t = Date.parse("2026-02-01T09:00:00+00:00");
+    const { exec, timer } = await setup(() => t);
+    const entry = {
+      description: "resumed",
+      startedAt: t - 60_000,
+      projectId: null,
+      tagIds: [],
+    };
+    await exec.execute(
+      "INSERT INTO settings (key, value) VALUES ('running', ?)",
+      [JSON.stringify(entry)],
+    );
+
+    await timer.restore();
+    expect(timer.running()).toEqual(entry);
+
+    t += 30_000;
+    timer.tick();
+    expect(timer.elapsed()).toBe(90_000); // 60 s before + 30 s after restore
+
+    timer.stop();
+    await flush();
+  });
+
+  it("restore: corrupt JSON is dropped, nothing runs, no throw", async () => {
+    const { exec, timer } = await setup();
+    await exec.execute(
+      "INSERT INTO settings (key, value) VALUES ('running', 'not json {')",
+    );
+
+    await expect(timer.restore()).resolves;
+    await flush(); // let the deletion's microtasks settle
+    expect(timer.running()).toBeNull();
+    expect(await runningRow(exec)).toBeNull();
+  });
+
+  it("restore: no-op while already running", async () => {
+    const { timer } = await setup();
+    timer.start("live", [], null);
+
+    await timer.restore();
+    expect(timer.running()?.description).toBe("live");
+
+    timer.stop();
+    await flush();
+  });
+
   it("describeSuggestions: filter, dedupe (description, project), most recent first, top 10", () => {
     const e = (description: string, projectId: number | null): TimeEntry => ({
       id: 0,
