@@ -90,6 +90,15 @@
       ],
       "@sim/color-picker/*": [
         "./libs/frontend/sim/color-picker/*"
+      ],
+      "@spartan-ng/helm/button-group": [
+        "./libs/frontend/spartan-ui/button-group/src/index.ts"
+      ],
+      "@spartan-ng/helm/field": [
+        "./libs/frontend/spartan-ui/field/src/index.ts"
+      ],
+      "@spartan-ng/helm/native-select": [
+        "./libs/frontend/spartan-ui/native-select/src/index.ts"
       ]
     }
   },

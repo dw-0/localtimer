@@ -14,6 +14,10 @@ const ignoreDirs = [
   "**/out-tsc",
   "**/target",
   "**/node_modules/**",
+  "**/.angular/**",
+  "**/.scratch/**",
+  // Vendored Helm code: ui-helm's lint target is nx:noop by design.
+  "libs/frontend/spartan-ui/**",
 ];
 
 export default [
@@ -34,6 +38,8 @@ export default [
         },
       },
     },
+    // prefer-optional-chain needs type info, only available for project TS files.
+    rules: { "@typescript-eslint/prefer-optional-chain": "warn" },
   },
 
   // @see — https://typescript-eslint.io/users/configs#recommended-type-checked
@@ -87,7 +93,6 @@ export default [
       ],
 
       "@typescript-eslint/no-non-null-assertion": "off",
-      "@typescript-eslint/prefer-optional-chain": "warn",
       "@typescript-eslint/no-unused-vars": [
         "warn",
         {

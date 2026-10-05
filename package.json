@@ -4,6 +4,8 @@
   "private": true,
   "packageManager": "pnpm@11.20.0",
   "scripts": {
+    "lint": "nx run-many -t lint",
+    "test": "nx run-many -t test",
     "frontend:spartan:health": "npx nx g @spartan-ng/cli:healthcheck",
     "frontend:spartan:migrate": "npx nx g @spartan-ng/cli:migrate-helm-libraries",
     "frontend:format:check": "prettier --check \"apps/frontend/**/*.{ts,tsx,html,css,scss,json}\" \"libs/frontend/**/*.{ts,tsx,html,css,scss,json}\"",
