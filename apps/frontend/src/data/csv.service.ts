@@ -5,7 +5,7 @@ import { EntriesService } from "./entries.service";
 import { ProjectsService } from "./projects.service";
 import { TagsService } from "./tags.service";
 
-/** Localtime export header — the shape the application stores (project since the domain grew it). */
+/** Localtimer export header — the shape the application stores (project since the domain grew it). */
 export const OURS_COLUMNS = [
   "id",
   "description",
@@ -29,7 +29,7 @@ export class CsvService {
   private readonly tags = inject(TagsService);
   private readonly projects = inject(ProjectsService);
 
-  /** Full history in the Localtime format, sorted by start (spec). */
+  /** Full history in the Localtimer format, sorted by start (spec). */
   async exportText(): Promise<string> {
     const [rows, tagRows, projectRows] = await Promise.all([
       this.entries.list(),
@@ -68,7 +68,7 @@ export class CsvService {
     if (first === "id") return this.importOurs(rows, header);
     if (first === "email") return this.importToggl(rows, header);
     throw new Error(
-      "Unrecognized CSV — expected a Localtime export or a Toggl Time Logs export",
+      "Unrecognized CSV — expected a Localtimer export or a Toggl Time Logs export",
     );
   }
 
@@ -81,7 +81,7 @@ export class CsvService {
     const iStart = col("start");
     const iDuration = col("duration");
     if ([iDesc, iStart, iDuration].some((i) => i < 0)) {
-      throw new Error("Not a Localtime export (missing columns)");
+      throw new Error("Not a Localtimer export (missing columns)");
     }
     const iProject = col("project");
     const iTags = col("tags");

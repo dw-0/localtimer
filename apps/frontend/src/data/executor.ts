@@ -13,7 +13,7 @@ export interface Executor {
   execute(sql: string, params?: SqlParam[]): Promise<void>;
 }
 
-export const EXECUTOR = new InjectionToken<Executor>("Localtime Executor");
+export const EXECUTOR = new InjectionToken<Executor>("Localtimer Executor");
 
 /**
  * Production executor over plugin-sql. The Rust side preloads

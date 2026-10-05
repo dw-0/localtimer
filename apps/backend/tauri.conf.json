@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Localtime",
+  "productName": "Localtimer",
   "version": "0.1.0",
-  "identifier": "localtime",
+  "identifier": "localtimer",
   "build": {
     "beforeDevCommand": "pnpm exec nx run frontend:serve",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Localtime",
+        "title": "LocaltimeR",
         "width": 1200,
         "height": 800,
         "minWidth": 360,

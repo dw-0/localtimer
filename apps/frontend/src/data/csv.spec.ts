@@ -76,7 +76,7 @@ describe("CsvService", () => {
     });
   }
 
-  it("exports the Localtime format: header, sorted by start, exact values", async () => {
+  it("exports the Localtimer format: header, sorted by start, exact values", async () => {
     await seed();
     const text = await csv.exportText();
     const rows = parseCsv(text);

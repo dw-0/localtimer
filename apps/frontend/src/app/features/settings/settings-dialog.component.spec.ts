@@ -224,7 +224,7 @@ describe("SettingsDialog (from the header)", () => {
     expect(labels).toContain("Import");
   });
 
-  it("export triggers a CSV download with the Localtime format", async () => {
+  it("export triggers a CSV download with the Localtimer format", async () => {
     await exec.execute(
       "INSERT INTO projects (name, color) VALUES ('web/frontend', '#3b82f6')",
     );

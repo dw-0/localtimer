@@ -150,7 +150,7 @@ export class SettingsDialog {
     void this.csv
       .exportText()
       .then((text) => {
-        const name = `localtime-${dayOf(new Date())}.csv`;
+        const name = `localtimer-${dayOf(new Date())}.csv`;
         const url = URL.createObjectURL(
           new Blob([text], { type: "text/csv;charset=utf-8" }),
         );

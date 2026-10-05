@@ -1,5 +1,5 @@
 module.exports = {
-  displayName: 'localtime',
+  displayName: 'localtimer',
   preset: '../../jest.preset.js',
   setupFilesAfterEnv: ['<rootDir>/src/test-setup.ts'],
   coverageDirectory: '../../coverage/apps/frontend',

@@ -1,6 +1,6 @@
-# Localtime — Design Spec
+# Localtimer — Design Spec
 
-Design source of truth for the Localtime time-tracker UI. The app's tokens live
+Design source of truth for the Localtimer time-tracker UI. The app's tokens live
 in `apps/frontend/src/styles.css` (oklch CSS vars, `.dark` on `<html>`); this
 document describes the intent.
 
@@ -28,15 +28,15 @@ switchable in settings). No open questions.
    No card grids, no sidebars, no empty KPI space.
 3. **Quiet chrome, loud numbers.** UI text is muted; times and durations are
    where contrast and weight go.
-4. **Localtime is a small tool.** Every feature must earn its pixels: one
+4. **Localtimer is a small tool.** Every feature must earn its pixels: one
    primary action (Start/Stop), everything else ghost.
 
 ## Brand
 
-- **Name:** Localtime (works fine in Spanish: it is the "local" counter-part to
+- **Name:** Localtimer (works fine in Spanish: it is the "local" counter-part to
   Toggl, and it matches the repo name).
 - **No logo.** Identity is typographic: a small accent dot + the word
-  `Localtime` in semibold at the top-left of the header.
+  `Localtimer` in semibold at the top-left of the header.
 
 ## Color
 
@@ -102,7 +102,7 @@ switchable in settings). No open questions.
 - Content column: **`max-w-3xl` centered**. The header rows and the list share
   this column — an app-wide max-width, not per-component.
 - **Header (elevated, `border-b`)** is a short, strong block:
-  - **Row 1** — wordmark left (accent dot + `Localtime`); **Tags** (ghost sm,
+  - **Row 1** — wordmark left (accent dot + `Localtimer`); **Tags** (ghost sm,
     icon + label) and **Settings** (ghost icon-sm) right.
   - **Row 2 — the timer row, always the hero:**
     - *Idle:* description input (grows, `h-10`), muted `tabular-nums` time,

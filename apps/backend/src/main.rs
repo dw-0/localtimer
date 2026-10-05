@@ -25,5 +25,5 @@ fn main() {
                 .build(),
         )
         .run(tauri::generate_context!())
-        .expect("error while running Localtime");
+        .expect("error while running Localtimer");
 }
