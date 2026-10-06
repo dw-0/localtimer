@@ -178,6 +178,33 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
+    /* Ambient corner lights (from the liquid-glass prototype): top-left tinted
+       by the active accent, bottom-right a fixed soft violet. vmin keeps them
+       proportional as the window resizes. */
+    background-image:
+      radial-gradient(
+        60vmin 60vmin at 0% 0%,
+        color-mix(in oklab, var(--primary) 9%, transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        52vmin 52vmin at 100% 100%,
+        oklch(0.6 0.19 295 / 9%),
+        transparent 65%
+      );
+  }
+  :root.dark body {
+    background-image:
+      radial-gradient(
+        60vmin 60vmin at 0% 0%,
+        color-mix(in oklab, var(--primary) 14%, transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        52vmin 52vmin at 100% 100%,
+        oklch(0.6 0.19 295 / 15%),
+        transparent 65%
+      );
   }
 }
 

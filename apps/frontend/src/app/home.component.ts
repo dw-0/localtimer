@@ -7,7 +7,7 @@ import { TimerHeader } from "./features/timer/timer-header.component";
   selector: "app-home",
   imports: [TimerHeader, EntryList, HlmToasterImports],
   template: `
-    <div class="flex h-screen flex-col bg-background text-foreground">
+    <div class="flex h-screen flex-col text-foreground">
       <header class="shrink-0 border-b">
         <app-timer-header />
       </header>
