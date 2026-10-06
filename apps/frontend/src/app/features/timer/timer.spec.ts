@@ -160,27 +160,39 @@ describe("Timer (the running-entry machine)", () => {
     ]);
   });
 
-  const runningRow = async (exec: NodeSqliteExecutor): Promise<string | null> =>
+  const sessionRow = async (
+    exec: NodeSqliteExecutor,
+  ): Promise<{
+    description: string;
+    tag_ids: string;
+    project_id: number | null;
+    started_at: number;
+  } | null> =>
     (
-      await exec.select<{ value: string }>(
-        "SELECT value FROM settings WHERE key = 'running'",
+      await exec.select(
+        "SELECT description, tag_ids, project_id, started_at FROM running_session",
       )
-    )[0]?.value ?? null;
+    )[0] ?? null;
 
-  it("start: running entry persisted as JSON in settings; setProject updates the row", async () => {
+  it("start: running entry written to the session table; setProject updates the row", async () => {
     const { exec, timer } = await setup();
-    timer.start("focus", [1], 2);
+    timer.start("focus", [1, 2], 3);
 
-    expect(JSON.parse(await runningRow(exec))).toEqual(timer.running());
+    expect(await sessionRow(exec)).toEqual({
+      description: "focus",
+      tag_ids: "[1,2]",
+      project_id: 3,
+      started_at: timer.running()!.startedAt,
+    });
 
     timer.setProject(5);
-    expect(JSON.parse(await runningRow(exec))?.projectId).toBe(5);
+    expect((await sessionRow(exec))!.project_id).toBe(5);
 
     timer.stop();
     await flush();
   });
 
-  it("stop: entry lands and the settings row is cleared", async () => {
+  it("stop: entry lands and the session row is cleared", async () => {
     const { exec, timer } = await setup();
     timer.start("focus", [], null);
     timer.stop();
@@ -190,28 +202,25 @@ describe("Timer (the running-entry machine)", () => {
       [{ c: 1 }],
     );
     expect(
-      await exec.select(
-        "SELECT COUNT(*) AS c FROM settings WHERE key = 'running'",
-      ),
+      await exec.select("SELECT COUNT(*) AS c FROM running_session"),
     ).toEqual([{ c: 0 }]);
   });
 
-  it("restore: reseeds the running entry from the settings row and resumes the clock", async () => {
+  it("restore: reseeds the running entry from the session row and resumes the clock", async () => {
     let t = Date.parse("2026-02-01T09:00:00+00:00");
     const { exec, timer } = await setup(() => t);
-    const entry = {
+    await exec.execute(
+      "INSERT INTO running_session (singleton, description, tag_ids, project_id, started_at) VALUES (1, 'resumed', '[]', NULL, ?)",
+      [t - 60_000],
+    );
+
+    await timer.restore();
+    expect(timer.running()).toEqual({
       description: "resumed",
       startedAt: t - 60_000,
       projectId: null,
       tagIds: [],
-    };
-    await exec.execute(
-      "INSERT INTO settings (key, value) VALUES ('running', ?)",
-      [JSON.stringify(entry)],
-    );
-
-    await timer.restore();
-    expect(timer.running()).toEqual(entry);
+    });
 
     t += 30_000;
     timer.tick();
@@ -221,16 +230,15 @@ describe("Timer (the running-entry machine)", () => {
     await flush();
   });
 
-  it("restore: corrupt JSON is dropped, nothing runs, no throw", async () => {
+  it("restore: corrupt row shape is dropped, nothing runs, no throw", async () => {
     const { exec, timer } = await setup();
     await exec.execute(
-      "INSERT INTO settings (key, value) VALUES ('running', 'not json {')",
+      "INSERT INTO running_session (singleton, description, tag_ids, project_id, started_at) VALUES (1, 'resumed', 'not json {', NULL, 0)",
     );
 
     await expect(timer.restore()).resolves;
-    await flush(); // let the deletion's microtasks settle
     expect(timer.running()).toBeNull();
-    expect(await runningRow(exec)).toBeNull();
+    expect(await sessionRow(exec)).toBeNull(); // the row was dropped, not just ignored
   });
 
   it("restore: no-op while already running", async () => {

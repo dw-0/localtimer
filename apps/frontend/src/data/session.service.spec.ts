@@ -1,0 +1,112 @@
+import { TestBed } from "@angular/core/testing";
+import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
+import { EXECUTOR, type SqlParam } from "./executor";
+import { SessionService } from "./session.service";
+
+async function setup() {
+  const exec = new NodeSqliteExecutor();
+  await TestBed.configureTestingModule({
+    providers: [{ provide: EXECUTOR, useValue: exec }],
+  }).compileComponents();
+  return { exec, session: TestBed.inject(SessionService) };
+}
+
+describe("SessionService (the running session's home)", () => {
+  it("save→get round-trip: all fields incl. null projectId and empty tags; overwrite on second save", async () => {
+    const { exec, session } = await setup();
+    expect(await session.get()).toBeNull();
+
+    await session.save({
+      description: "focus",
+      startedAt: 1700000000000,
+      projectId: null,
+      tagIds: [],
+    });
+    expect(await session.get()).toEqual({
+      description: "focus",
+      startedAt: 1700000000000,
+      projectId: null,
+      tagIds: [],
+    });
+
+    await session.save({
+      description: "edited",
+      startedAt: 1700000060000,
+      projectId: 7,
+      tagIds: [1, 2],
+    });
+    expect(await session.get()).toEqual({
+      description: "edited",
+      startedAt: 1700000060000,
+      projectId: 7,
+      tagIds: [1, 2],
+    });
+    // still one row: the singleton is overwritten, never appended
+    expect(
+      await exec.select("SELECT COUNT(*) AS c FROM running_session"),
+    ).toEqual([{ c: 1 }]);
+  });
+
+  it("clear: row gone, get null, idempotent", async () => {
+    const { exec, session } = await setup();
+    await session.save({
+      description: "x",
+      startedAt: 1,
+      projectId: null,
+      tagIds: [],
+    });
+    await session.clear();
+    expect(await session.get()).toBeNull();
+    await session.clear(); // idempotent
+    expect(
+      await exec.select("SELECT COUNT(*) AS c FROM running_session"),
+    ).toEqual([{ c: 0 }]);
+  });
+
+  const seed = async (params: (string | number | null | Uint8Array)[]) => {
+    const { exec, session } = await setup();
+    await exec.execute(
+      "INSERT INTO running_session (singleton, description, tag_ids, project_id, started_at) VALUES (1, ?, ?, ?, ?)",
+      params as unknown as SqlParam[],
+    );
+    const entry = await session.get();
+    const rows = await exec.select("SELECT COUNT(*) AS c FROM running_session");
+    return { entry, rowCount: (rows[0] as { c: number }).c };
+  };
+
+  it("malformed tag_ids (unparseable) → null, row dropped", async () => {
+    const { entry, rowCount } = await seed(["d", "broken json {", 1, 42]);
+    expect(entry).toBeNull();
+    expect(rowCount).toBe(0);
+  });
+
+  it("malformed tag_ids (non-integer element) → null, row dropped", async () => {
+    const { entry, rowCount } = await seed(["d", '[1, "x"]', 1, 42]);
+    expect(entry).toBeNull();
+    expect(rowCount).toBe(0);
+  });
+
+  it("non-integer started_at → null, row dropped", async () => {
+    const { entry, rowCount } = await seed(["d", "[1]", null, "12.5"]);
+    expect(entry).toBeNull();
+    expect(rowCount).toBe(0);
+  });
+
+  it("non-string description → null, row dropped", async () => {
+    // a BLOB survives the TEXT affinity (a number would be coerced to "5")
+    const { entry, rowCount } = await seed([
+      new Uint8Array([5]),
+      "[1]",
+      null,
+      42,
+    ]);
+    expect(entry).toBeNull();
+    expect(rowCount).toBe(0);
+  });
+
+  it("non-integer project_id → null, row dropped", async () => {
+    const { entry, rowCount } = await seed(["d", "[]", "p", 42]);
+    expect(entry).toBeNull();
+    expect(rowCount).toBe(0);
+  });
+});

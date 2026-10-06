@@ -25,3 +25,10 @@ CREATE TABLE settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE running_session (
+  singleton INTEGER NOT NULL CHECK (singleton = 1) PRIMARY KEY,
+  description TEXT NOT NULL,
+  tag_ids TEXT NOT NULL,
+  project_id INTEGER,
+  started_at INTEGER NOT NULL
+);
