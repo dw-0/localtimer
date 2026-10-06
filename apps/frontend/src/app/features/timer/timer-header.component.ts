@@ -12,12 +12,11 @@ import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
 import { TimeStore } from "../../../data/time-store";
 import { durationHms } from "../../core/time";
+import { ReferenceManagerDialog } from "../../shared/reference-manager-dialog.component";
 import { ProjectBadge } from "../projects/project-badge.component";
-import { ProjectManagerDialog } from "../projects/project-manager-dialog.component";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { SettingsDialog } from "../settings/settings-dialog.component";
 import { TagChip } from "../tags/tag-chip.component";
-import { TagManagerDialog } from "../tags/tag-manager-dialog.component";
 import { TagPicker } from "../tags/tag-picker.component";
 import {
   describeSuggestions,
@@ -71,11 +70,13 @@ export class TimerHeader {
   );
 
   openTags(): void {
-    this.dialog.open(TagManagerDialog);
+    this.dialog.open(ReferenceManagerDialog, { context: { kind: "tags" } });
   }
 
   openProjects(): void {
-    this.dialog.open(ProjectManagerDialog);
+    this.dialog.open(ReferenceManagerDialog, {
+      context: { kind: "projects" },
+    });
   }
 
   openSettings(): void {

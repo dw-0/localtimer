@@ -3,7 +3,7 @@ import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
 import { EntriesService } from "./entries.service";
 import { EXECUTOR } from "./executor";
 import { ProjectsService } from "./projects.service";
-import { PALETTE } from "./tags.service";
+import { PALETTE } from "./reference-table";
 
 describe("ProjectsService", () => {
   let exec: NodeSqliteExecutor;

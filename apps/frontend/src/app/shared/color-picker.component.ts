@@ -11,7 +11,7 @@ import { ColorAreaComponent } from "@sim/color-picker/color-area.component";
 import { ColorPickerComponent } from "@sim/color-picker/color-picker.component";
 import { ColorPresetsComponent } from "@sim/color-picker/color-presets.component";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
-import { PALETTE } from "../../data/tags.service";
+import { PALETTE } from "../../data/reference-table";
 
 /**
  * Square color swatch trigger; opens the simui color picker (area +

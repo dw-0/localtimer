@@ -1,17 +1,17 @@
 <div class="flex max-h-105 min-h-80 flex-col gap-3">
   <hlm-dialog-header>
-    <div hlmDialogTitle>Projects</div>
+    <div hlmDialogTitle>{{ cfg.title }}</div>
   </hlm-dialog-header>
 
   <div class="flex items-center gap-2">
     <input
       hlmInput
       class="h-8 flex-1"
-      placeholder="New project"
-      [value]="newName()"
-      (input)="newName.set($any($event.target).value)"
+      [attr.placeholder]="cfg.placeholder"
+      [value]="newLabel()"
+      (input)="newLabel.set($any($event.target).value)"
       (keydown.enter)="create()" />
-    <button hlmBtn size="sm" [disabled]="!newName().trim()" (click)="create()">
+    <button hlmBtn size="sm" [disabled]="!newLabel().trim()" (click)="create()">
       <ng-icon name="lucidePlus" />
       Create
     </button>
@@ -21,35 +21,35 @@
   }
 
   <div class="flex-1 overflow-y-auto rounded-lg border">
-    @for (p of store.projects(); track p.id) {
+    @for (item of items(); track item.id) {
       <div hlmItem class="gap-2 px-2 py-1.5">
         <hlm-item-content class="min-w-0 flex-1 flex-row! items-center! gap-2">
           <app-color-picker
-            [color]="p.color"
-            (colorChange)="setColor(p.id, $event)"
-            [label]="p.name" />
-          @if (renamingId() === p.id) {
+            [color]="item.color"
+            (colorChange)="setColor(item.id, $event)"
+            [label]="displayName(item)" />
+          @if (renamingId() === item.id) {
             <input
               #rename
               hlmInput
               class="h-7 w-full"
               [value]="renameValue()"
               (input)="renameValue.set($any($event.target).value)"
-              (keydown.enter)="commitRename(p.id)"
+              (keydown.enter)="commitRename(item.id)"
               (keydown.escape)="cancelRename()"
-              (blur)="commitRename(p.id)" />
-          } @else if (confirmId() === p.id) {
+              (blur)="commitRename(item.id)" />
+          } @else if (confirmId() === item.id) {
             <span class="min-w-0 truncate text-sm text-destructive">
-              Delete "{{ p.name }}"? {{ usage(p.id) }}
-              {{ usage(p.id) === 1 ? "entry" : "entries" }} will lose this
-              project.
+              Delete "{{ displayName(item) }}"? {{ usage(item.id) }}
+              {{ usage(item.id) === 1 ? "entry" : "entries" }} will lose this
+              {{ cfg.noun }}.
             </span>
           } @else {
             <button
               class="min-w-0 flex-1 truncate text-left text-sm hover:underline"
-              [attr.aria-label]="'Rename ' + p.name"
-              (click)="startRename(p)">
-              {{ p.name }}
+              [attr.aria-label]="'Rename ' + displayName(item)"
+              (click)="startRename(item)">
+              {{ displayName(item) }}
             </button>
           }
         </hlm-item-content>
@@ -57,11 +57,11 @@
           hlmBadge
           variant="secondary"
           class="shrink-0 text-xs tabular-nums"
-          [title]="countLabel(p.id)">
-          {{ usage(p.id) }}
+          [title]="countLabel(item.id)">
+          {{ usage(item.id) }}
         </span>
         <hlm-item-actions class="shrink-0">
-          @if (confirmId() === p.id) {
+          @if (confirmId() === item.id) {
             <button
               hlmBtn
               variant="outline"
@@ -73,7 +73,7 @@
               hlmBtn
               variant="destructive"
               size="sm"
-              (click)="confirmDelete(p.id)">
+              (click)="confirmDelete(item.id)">
               <ng-icon name="lucideTrash2" />
               Delete
             </button>
@@ -83,17 +83,15 @@
               variant="ghost"
               size="icon-sm"
               class="text-destructive hover:text-destructive"
-              [attr.aria-label]="'Delete ' + p.name"
-              (click)="askDelete(p.id)">
+              [attr.aria-label]="'Delete ' + displayName(item)"
+              (click)="askDelete(item.id)">
               <ng-icon name="lucideTrash2" />
             </button>
           }
         </hlm-item-actions>
       </div>
     } @empty {
-      <div class="p-3 text-sm text-muted-foreground">
-        No projects yet — create one above.
-      </div>
+      <div class="p-3 text-sm text-muted-foreground">{{ cfg.empty }}</div>
     }
   </div>
 </div>
