@@ -30,11 +30,9 @@
         [class.border-l-2]="running()"
         [class.border-l-primary]="running()"
         [placeholder]="
-          running()
-            ? 'no description ...'
-            : 'What are you working on?'
+          running() ? 'no description ...' : 'What are you working on?'
         "
-        [value]="activeDesc()"
+        [value]="timer.description()"
         (input)="onDescInput($any($event.target).value)"
         (keydown)="onDescKeydown($event)"
         (keydown.enter)="start()"
@@ -76,12 +74,12 @@
     </div>
     <app-project-picker
       class="shrink-0"
-      [projectId]="pickerProjectId()"
-      (projectIdChange)="setPickerProject($event)" />
+      [projectId]="timer.projectId()"
+      (projectIdChange)="timer.setProject($event)" />
     <app-tag-picker
       class="shrink-0"
-      [tagIds]="pickerTagIds()"
-      (tagIdsChange)="setPickerTags($event)" />
+      [tagIds]="timer.tagIds()"
+      (tagIdsChange)="timer.setTags($event)" />
     @if (running()) {
       <span class="flex shrink-0 items-center gap-2">
         <span

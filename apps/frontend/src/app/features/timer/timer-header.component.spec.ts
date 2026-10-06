@@ -336,26 +336,6 @@ describe("TimerHeader", () => {
     ]);
   });
 
-  it("starts with an empty description and persists it as ''", async () => {
-    const fixture = await createHeader();
-    const el = fixture.nativeElement as HTMLElement;
-    clickButton(el, "Start");
-    fixture.detectChanges();
-
-    const descInput = el.querySelector(
-      'input[placeholder="no description ..."]',
-    ) as HTMLInputElement;
-    expect(descInput.value).toBe("");
-
-    clickButton(el, "Stop");
-    fixture.detectChanges();
-    await flush();
-
-    const rows = await entryRows();
-    expect(rows).toHaveLength(1);
-    expect(rows[0].description).toBe("");
-  });
-
   it("adds a new tag to the running entry while it runs", async () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
@@ -447,49 +427,6 @@ describe("TimerHeader", () => {
     ]);
   });
 
-  it("carries a tag picked while idle into the entry on start", async () => {
-    await exec.execute(
-      "INSERT INTO tags (label, color) VALUES ('plan', '#3b82f6')",
-    );
-    const fixture = await createHeader();
-    const el = fixture.nativeElement as HTMLElement;
-
-    clickButton(el, "Add tag"); // picker is visible before starting
-    await flush();
-    fixture.detectChanges();
-
-    const search = document.querySelector(
-      'input[placeholder="Search or create…"]',
-    ) as HTMLInputElement;
-    search.value = "plan";
-    search.dispatchEvent(new Event("input"));
-    await flush();
-    fixture.detectChanges();
-    const item = [...document.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "plan",
-    ) as HTMLElement;
-    expect(item).toBeTruthy();
-    item.click();
-    await flush();
-    fixture.detectChanges();
-    expect(
-      el.querySelector('app-tag-picker [data-slot="tag-pill"]'),
-    ).toBeTruthy();
-
-    clickButton(el, "Start");
-    fixture.detectChanges();
-    expect(
-      el.querySelector('app-tag-picker [data-slot="tag-pill"]'),
-    ).toBeTruthy(); // pill survives start
-    clickButton(el, "Stop");
-    fixture.detectChanges();
-    await flush();
-
-    expect(await exec.select("SELECT tag_id FROM entry_tags")).toEqual([
-      { tag_id: 1 },
-    ]);
-  });
-
   it("the Tags button opens the tag manager with usage counts", async () => {
     await seedTaggedEntry("work");
     await seedTaggedEntry("work");
@@ -503,37 +440,6 @@ describe("TimerHeader", () => {
     const badge = dlg.querySelector('span[title^="2 entries"]');
     expect(badge).toBeTruthy();
     expect(badge?.textContent?.trim()).toBe("2");
-  });
-
-  it("carries a project picked while idle into the entry on start", async () => {
-    await exec.execute("INSERT INTO projects (name) VALUES ('ACME')");
-    const fixture = await createHeader();
-    const el = fixture.nativeElement as HTMLElement;
-
-    clickButton(el, "Add project"); // picker is visible before starting
-    await flush();
-    fixture.detectChanges();
-    await pickProjectRow("ACME");
-    fixture.detectChanges();
-    const pill = el.querySelector(
-      'button[aria-label="Change project"]',
-    ) as HTMLElement;
-    expect(pill?.textContent).toContain("ACME"); // pill replaces the icon button
-
-    clickButton(el, "Start");
-    fixture.detectChanges();
-    expect(
-      (el.querySelector('button[aria-label="Change project"]') as HTMLElement)
-        ?.textContent,
-    ).toContain("ACME"); // pill survives start
-    clickButton(el, "Stop");
-    fixture.detectChanges();
-    await flush();
-
-    const rows = await exec.select(
-      "SELECT p.name FROM time_entries e LEFT JOIN projects p ON p.id = e.project_id ORDER BY e.id",
-    );
-    expect(rows).toEqual([{ name: "ACME" }]);
   });
 
   it("switches the project while running; 'No project' clears it", async () => {

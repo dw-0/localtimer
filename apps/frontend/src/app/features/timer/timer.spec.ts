@@ -102,6 +102,64 @@ describe("Timer (the running-entry machine)", () => {
     });
   });
 
+  it("idle setters write the draft; start() with no args promotes it (trimmed) and resets it", async () => {
+    let t = Date.parse("2026-03-01T08:00:00+00:00");
+    const { exec, timer } = await setup(() => t);
+    const tags = await exec.select<{ id: number }>(
+      "INSERT INTO tags (label, color) VALUES ('a', NULL), ('b', NULL) RETURNING id",
+    );
+    const project = (
+      await exec.select<{ id: number }>(
+        "INSERT INTO projects (name) VALUES ('p') RETURNING id",
+      )
+    )[0];
+
+    timer.setDescription("  focus  ");
+    timer.setTags(tags.map((x) => x.id));
+    timer.setProject(project.id);
+    expect(timer.description()).toBe("  focus  "); // untrimmed until start
+    expect(timer.tagIds()).toEqual(tags.map((x) => x.id));
+    expect(timer.projectId()).toBe(project.id);
+
+    t += 1000;
+    timer.start(); // no args: promotes the draft
+    expect(timer.running()).toEqual({
+      description: "focus",
+      startedAt: t,
+      projectId: project.id,
+      tagIds: tags.map((x) => x.id),
+    });
+
+    timer.setDescription("running edit"); // routes to the running entry, not the draft
+    expect(timer.description()).toBe("running edit");
+    timer.stop();
+    await flush();
+
+    expect(timer.description()).toBe(""); // start() reset the draft
+    expect(timer.tagIds()).toEqual([]);
+    expect(timer.projectId()).toBe(null);
+
+    const rows = await exec.select<{
+      description: string;
+      project_id: number | null;
+    }>("SELECT description, project_id FROM time_entries");
+    expect(rows).toEqual([
+      { description: "running edit", project_id: project.id },
+    ]);
+    expect(await exec.select("SELECT tag_id FROM entry_tags")).toEqual(
+      tags.map((x) => ({ tag_id: x.id })),
+    );
+
+    // an empty draft still starts and persists an empty description
+    timer.start();
+    timer.stop();
+    await flush();
+    expect(await exec.select("SELECT description FROM time_entries")).toEqual([
+      { description: "running edit" },
+      { description: "" },
+    ]);
+  });
+
   const runningRow = async (exec: NodeSqliteExecutor): Promise<string | null> =>
     (
       await exec.select<{ value: string }>(
