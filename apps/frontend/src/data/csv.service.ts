@@ -95,6 +95,7 @@ export class CsvService {
         Number.isNaN(Date.parse(startedAt)) ||
         !durationRaw ||
         !Number.isFinite(duration) ||
+        !Number.isInteger(duration) ||
         duration < 0
       ) {
         result.skipped++;
