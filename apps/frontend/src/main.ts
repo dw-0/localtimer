@@ -9,9 +9,20 @@ const browserStub: Executor = {
 };
 
 async function bootstrap(): Promise<void> {
-  // Tauri's plugin-sql rejects in a plain browser; fall back to an empty
-  // executor so `pnpm frontend:web:dev` boots (dataless) outside Tauri.
-  const executor = await createTauriExecutor().catch(() => browserStub);
+  // The stub keeps `pnpm frontend:web:dev` booting (dataless) outside
+  // Tauri, where plugin-sql always rejects. The log distinguishes a failure
+  // inside Tauri (corrupt app.db / plugin failure) from that expected
+  // dev-mode rejection, so a dataless prod boot stays distinguishable.
+  const inTauri = "__TAURI_INTERNALS__" in window;
+  const executor = await createTauriExecutor().catch((err: unknown) => {
+    console.error(
+      inTauri
+        ? "Tauri executor failed inside the packaged app; falling back to a dataless stub"
+        : "Tauri executor rejected (expected in browser dev); dataless stub",
+      err,
+    );
+    return browserStub;
+  });
   await bootstrapApplication(AppComponent, {
     ...appConfig,
     providers: [

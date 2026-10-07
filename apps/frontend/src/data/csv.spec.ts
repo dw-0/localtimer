@@ -143,9 +143,9 @@ describe("CsvService", () => {
 
   it("our-format import skips rows whose duration is fractional (SQLite would truncate)", async () => {
     const res = await csv.importText(
-      "id,description,project,start,end,duration,tags\n"
-        + "1,frac,,2026-10-02T08:30:15+02:00,,1.5,\n"
-        + "2,ok,,2026-10-02T08:30:15+02:00,,60,\n",
+      "id,description,project,start,end,duration,tags\n" +
+        "1,frac,,2026-10-02T08:30:15+02:00,,1.5,\n" +
+        "2,ok,,2026-10-02T08:30:15+02:00,,60,\n",
     );
     expect(res).toEqual({ imported: 1, skipped: 1 });
     expect((await entries.list()).map((e) => e.description)).toEqual(["ok"]);
@@ -164,9 +164,9 @@ describe("CsvService", () => {
 
   it("our-format import skips rows whose start time does not parse", async () => {
     const res = await csv.importText(
-      "id,description,project,start,end,duration,tags\n"
-        + "1,ok,,2026-10-02T08:30:15+02:00,,60,\n"
-        + "2,bad,,not-a-date,,60,\n",
+      "id,description,project,start,end,duration,tags\n" +
+        "1,ok,,2026-10-02T08:30:15+02:00,,60,\n" +
+        "2,bad,,not-a-date,,60,\n",
     );
     expect(res).toEqual({ imported: 1, skipped: 1 });
     expect((await entries.list()).map((e) => e.description)).toEqual(["ok"]);

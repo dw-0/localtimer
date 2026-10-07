@@ -287,6 +287,71 @@ describe("Timer (the running-entry machine)", () => {
     await flush();
   });
 
+  it("persist failure is logged with context, not a bare error", async () => {
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const fakeSession = {
+      get: () => Promise.resolve(null),
+      save: () => Promise.reject(new Error("disk full")),
+      clear: () => Promise.resolve(),
+    };
+    const exec = new NodeSqliteExecutor();
+    await TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      providers: [
+        { provide: EXECUTOR, useValue: exec },
+        { provide: SessionService, useValue: fakeSession },
+      ],
+    }).compileComponents();
+    const timer = TestBed.inject(Timer);
+
+    timer.start("focus", [], null); // persist() fires fire-and-forget
+    await flush();
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("session"),
+      expect.any(Error),
+    );
+
+    timer.stop(); // clears the running clock; real exec, so it lands
+    await flush();
+  });
+
+  it("stop failure is logged with context, not a bare error", async () => {
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const real = new NodeSqliteExecutor();
+    await TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: EXECUTOR,
+          useValue: {
+            select: real.select.bind(real),
+            // every write fails: entries.create dies in the tag writes
+            execute: () => Promise.reject(new Error("disk full")),
+          },
+        },
+        {
+          provide: SessionService,
+          useValue: {
+            get: () => Promise.resolve(null),
+            save: () => Promise.resolve(),
+            clear: () => Promise.resolve(),
+          },
+        },
+      ],
+    }).compileComponents();
+    const timer = TestBed.inject(Timer);
+
+    timer.start("focus", [], null);
+    timer.stop(); // entries.create rejects → the chain's catch runs
+    await flush();
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("entry"),
+      expect.any(Error),
+    );
+  });
+
   it("describeSuggestions: filter, dedupe (description, project), most recent first, top 10", () => {
     const e = (description: string, projectId: number | null): TimeEntry => ({
       id: 0,

@@ -117,7 +117,12 @@ export class Timer {
         await this.session.clear();
         await this.store.refresh();
       })
-      .catch(console.error);
+      .catch((err: unknown) =>
+        console.error(
+          "Failed to save the stopped entry; the session row was kept, so a restart can retry",
+          err,
+        ),
+      );
   }
 
   /**
@@ -182,6 +187,13 @@ export class Timer {
   }
 
   private persist(entry: RunningEntry): void {
-    void this.session.save(entry).catch(console.error);
+    void this.session
+      .save(entry)
+      .catch((err: unknown) =>
+        console.error(
+          "Failed to save the running session; a restart will not restore it",
+          err,
+        ),
+      );
   }
 }
