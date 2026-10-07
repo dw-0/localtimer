@@ -35,7 +35,7 @@ export function dayLabel(day: string): string {
   if (day === dayOf(now)) return "Today";
   if (day === dayOf(yesterday)) return "Yesterday";
   const [yy, mm, dd] = day.split("-").map(Number);
-  return new Date(yy, mm - 1, dd).toLocaleDateString(undefined, {
+  return new Date(yy, mm - 1, dd).toLocaleDateString("en-US", {
     weekday: "short",
     month: "short",
     day: "numeric",
