@@ -18,6 +18,9 @@ export const ACCENT_OPTIONS: {
 /** OS dark-mode query; `system` follows it, light/dark override it. */
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
+const isTheme = (v: unknown): v is Theme =>
+  v === "dark" || v === "light" || v === "system";
+
 /**
  * Reactive view over the `settings` table: loaded at startup, persisted
  * on change. Constructed at bootstrap (AppComponent), so the persisted
@@ -53,7 +56,7 @@ export class AppSettings {
       this.settings.get("theme"),
       this.settings.get("accent"),
     ]);
-    if (theme !== null) this.theme.set(theme as Theme);
+    if (isTheme(theme)) this.theme.set(theme);
     if (accent !== null && ACCENT_OPTIONS.some((a) => a.value === accent)) {
       this.accent.set(accent as Accent);
     }
