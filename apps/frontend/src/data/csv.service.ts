@@ -92,6 +92,7 @@ export class CsvService {
       const duration = Number(durationRaw);
       if (
         !startedAt ||
+        Number.isNaN(Date.parse(startedAt)) ||
         !durationRaw ||
         !Number.isFinite(duration) ||
         duration < 0

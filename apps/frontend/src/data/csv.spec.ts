@@ -144,6 +144,16 @@ describe("CsvService", () => {
     expect(new Set(all.map((e) => e.id)).size).toBe(4); // fresh rows, no dedupe
   });
 
+  it("our-format import skips rows whose start time does not parse", async () => {
+    const res = await csv.importText(
+      "id,description,project,start,end,duration,tags\n"
+        + "1,ok,,2026-10-02T08:30:15+02:00,,60,\n"
+        + "2,bad,,not-a-date,,60,\n",
+    );
+    expect(res).toEqual({ imported: 1, skipped: 1 });
+    expect((await entries.list()).map((e) => e.description)).toEqual(["ok"]);
+  });
+
   const TOGGL_HEADER =
     "Email,Client,Project,Task,Description,Billable,Start date,Start time,End date,End time,Duration,Tags";
   const TOGGL_SAMPLE = `${TOGGL_HEADER}
