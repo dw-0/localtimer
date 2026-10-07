@@ -375,7 +375,13 @@ describe("Timer (the running-entry machine)", () => {
       ["test A\u00001", "test A\u00000", "Testing B\u00000"],
     );
 
+    // the function normalizes the query itself; call sites pass it raw
+    expect(describeSuggestions("  TEST ", entries).map((x) => x.description)).toEqual(
+      ["test A", "test A", "Testing B"],
+    );
+
     expect(describeSuggestions("", entries)).toEqual([]);
+    expect(describeSuggestions("   ", entries)).toEqual([]);
 
     const many: TimeEntry[] = Array.from({ length: 12 }, (_, i) =>
       e(`work ${i}`, null),

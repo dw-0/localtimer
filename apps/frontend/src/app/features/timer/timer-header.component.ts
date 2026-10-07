@@ -60,10 +60,7 @@ export class TimerHeader {
   readonly inputFocused = signal(false);
   readonly activeSuggestion = signal(0);
   readonly suggestions = computed(() =>
-    describeSuggestions(
-      this.timer.description().trim().toLowerCase(),
-      this.history(),
-    ),
+    describeSuggestions(this.timer.description(), this.history()),
   );
   readonly showSuggestions = computed(
     () => this.inputFocused() && this.suggestions().length > 0,
