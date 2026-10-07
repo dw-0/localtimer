@@ -49,6 +49,7 @@ export class EntriesService {
       ],
     );
     const row = rows[0];
+    if (!row) throw new Error("insert returned no row");
     const tagIds = [...new Set(input.tagIds ?? [])];
     await this.setTags(row.id, tagIds);
     return {

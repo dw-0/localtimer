@@ -11,6 +11,25 @@ describe("EntriesService", () => {
   let tags: TagsService;
   let projects: ProjectsService;
 
+  it("create fails loudly when the RETURNING clause comes back empty", async () => {
+    const emptyExec = {
+      select: async <T>(): Promise<T[]> => [],
+      execute: async (): Promise<void> => {},
+    };
+    await TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      providers: [{ provide: EXECUTOR, useValue: emptyExec }],
+    }).compileComponents();
+    const svc = TestBed.inject(EntriesService);
+    await expect(
+      svc.create({
+        description: "x",
+        startedAt: "2026-10-02T09:00:00+02:00",
+        duration: 60,
+      }),
+    ).rejects.toThrow("insert returned no row");
+  });
+
   beforeEach(async () => {
     exec = new NodeSqliteExecutor();
     await TestBed.configureTestingModule({
