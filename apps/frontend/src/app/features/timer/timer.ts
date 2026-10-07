@@ -127,7 +127,9 @@ export class Timer {
   async restore(): Promise<void> {
     if (this.running()) return;
     const entry = await this.session.get();
-    if (!entry) return;
+    // Re-check after the await: a timer started while the session read was
+    // in flight must not be overwritten by the stale row.
+    if (!entry || this.running()) return;
     this.running.set(entry);
     this.startClock();
     this.tick(); // catch the display up immediately, not on the next tick

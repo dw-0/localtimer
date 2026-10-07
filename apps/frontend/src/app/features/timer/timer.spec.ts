@@ -2,6 +2,7 @@ import { TestBed } from "@angular/core/testing";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { TimeEntry } from "../../../data/domain";
 import { EXECUTOR } from "../../../data/executor";
+import { RunningEntry, SessionService } from "../../../data/session.service";
 import { TimeStore } from "../../../data/time-store";
 import { describeSuggestions } from "./description-suggestions";
 import { TIMER_CLOCK, Timer } from "./timer";
@@ -247,6 +248,40 @@ describe("Timer (the running-entry machine)", () => {
 
     await timer.restore();
     expect(timer.running()?.description).toBe("live");
+
+    timer.stop();
+    await flush();
+  });
+
+  it("restore: a timer started while the session read is in flight wins over the stale row", async () => {
+    let resolveGet!: (entry: RunningEntry | null) => void;
+    const fakeSession = {
+      get: () =>
+        new Promise<RunningEntry | null>((resolve) => (resolveGet = resolve)),
+      save: () => Promise.resolve(),
+      clear: () => Promise.resolve(),
+    };
+    const exec = new NodeSqliteExecutor();
+    await TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      providers: [
+        { provide: EXECUTOR, useValue: exec },
+        { provide: SessionService, useValue: fakeSession },
+      ],
+    }).compileComponents();
+    const timer = TestBed.inject(Timer);
+
+    const restored = timer.restore(); // in flight…
+    timer.start("fresh", [], null); // …user starts before the read resolves
+    resolveGet({
+      description: "stale",
+      startedAt: Date.now(),
+      projectId: null,
+      tagIds: [],
+    });
+    await restored;
+
+    expect(timer.running()?.description).toBe("fresh");
 
     timer.stop();
     await flush();
