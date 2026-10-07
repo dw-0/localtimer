@@ -59,6 +59,9 @@ export function parseCsv(text: string): string[][] {
 /** Toggl duration "HH:MM:SS" to exact seconds; null when malformed. */
 export function parseHms(value: string): number | null {
   const m = /^(\d+):(\d{1,2}):(\d{1,2})$/.exec(value.trim());
-  if (!m) return null;
+  // Range check: "99:99:99" matches the shape but is nonsense seconds.
+  if (!m || Number(m[2]) > 59 || Number(m[3]) > 59 || Number(m[1]) > 23 * 100) {
+    return null;
+  }
   return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
 }

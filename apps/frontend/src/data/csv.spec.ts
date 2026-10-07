@@ -41,6 +41,16 @@ describe("csv (pure)", () => {
     expect(parseHms("nope")).toBeNull();
     expect(parseHms("")).toBeNull();
   });
+
+  it("parseHms rejects out-of-range fields (99:99:99 is nonsense seconds)", () => {
+    expect(parseHms("25:61:99")).toBeNull();
+    expect(parseHms("99:99:99")).toBeNull();
+    expect(parseHms("00:60:00")).toBeNull();
+    expect(parseHms("00:00:60")).toBeNull();
+    expect(parseHms("2301:00:00")).toBeNull();
+    expect(parseHms("99:59:59")).toBe(359999);
+    expect(parseHms("23:59:59")).toBe(86399);
+  });
 });
 
 describe("CsvService", () => {
