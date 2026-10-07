@@ -44,20 +44,21 @@ export class SessionService {
     } catch {
       tagIds = null;
     }
-    const valid =
-      typeof row.description === "string" &&
-      Number.isInteger(row.started_at) &&
-      (row.project_id === null || Number.isInteger(row.project_id)) &&
-      tagIds !== null;
-    if (!valid) {
+    const { description, started_at, project_id } = row;
+    if (
+      typeof description !== "string" ||
+      !Number.isInteger(started_at) ||
+      (project_id !== null && !Number.isInteger(project_id)) ||
+      !tagIds
+    ) {
       console.error("running session row failed shape validation; dropping");
       await this.clear();
       return null;
     }
     return {
-      description: row.description as string,
-      startedAt: row.started_at as number,
-      projectId: row.project_id as number | null,
+      description,
+      startedAt: started_at as number,
+      projectId: project_id as number | null,
       tagIds,
     };
   }
