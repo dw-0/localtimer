@@ -27,6 +27,14 @@ describe("csv (pure)", () => {
     expect(parseCsv(crlf + "\r\n")).toEqual(rows); // trailing newline
   });
 
+  it("parseCsv: a stray mid-field quote is a literal, not a state-machine desync", () => {
+    const rows = parseCsv('a,he said "hi\r\nb,c\n');
+    expect(rows).toEqual([
+      ["a", 'he said "hi'],
+      ["b", "c"],
+    ]);
+  });
+
   it("parseHms reads Toggl durations; malformed -> null", () => {
     expect(parseHms("01:29:23")).toBe(5363);
     expect(parseHms(" 00:30:00 ")).toBe(1800);

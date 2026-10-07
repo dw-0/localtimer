@@ -32,7 +32,9 @@ export function parseCsv(text: string): string[][] {
       } else {
         field += c;
       }
-    } else if (c === '"') {
+    } else if (c === '"' && field === "") {
+      // Field-start check: a mid-field quote in a hand-edited export is a
+      // literal, so one stray quote can't desync the parser.
       inQuotes = true;
     } else if (c === ",") {
       row.push(field);
