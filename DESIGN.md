@@ -1,187 +1,178 @@
-# Localtimer — Design Spec
+# LocaltimeR — Design Doc
 
-Design source of truth for the Localtimer time-tracker UI. The app's tokens live
-in `apps/frontend/src/styles.css` (oklch CSS vars, `.dark` on `<html>`); this
-document describes the intent.
+This document describes the app **as shipped**. Update it when features land;
+aspirations that are not yet built live in the [Not yet done](#not-yet-done)
+section, not inline with the shipped behavior.
 
-**Decided and pinned:** the **Ledger** list layout (description-first, identical
-entries collapsed into one expandable row) and the **Ember** accent (default;
-switchable in settings). No open questions.
+**Locked decisions:** the **Ledger** list layout (description-first, identical
+entries grouped into one expandable row) and the **Ember** accent (default;
+switchable in settings).
 
 ## Stack
 
-- Angular 22 (standalone, signals) in an Nx workspace, **Tauri 2 desktop** app.
-- Tailwind v4 (CSS-first, no `tailwind.config.js`).
-- **spartan/ui** = `@spartan-ng/brain` (headless, via `@spartan-ng/brain/*`) +
-  the workspace's local Helm in `libs/frontend/spartan-ui` (imported as
-  `@spartan-ng/helm/*`). Components: `hlmBtn`, `hlmInput`, `hlmBadge`,
-  `hlmCollapsible*`, `hlm-dialog`, `hlm-combobox*`.
+- Angular 22 (standalone, signals) in an Nx workspace; **Tauri 2** desktop app
+  (`apps/backend`, SQLite `app.db` via `tauri-plugin-sql`, one shared migration
+  file read by both Rust and the node:sqlite test executor).
+- Tailwind v4 (CSS-first); design tokens live in `apps/frontend/src/styles.css`
+  (oklch CSS vars, `.dark` on `<html>`).
+- **spartan/ui** = `@spartan-ng/brain` (headless) + the workspace Helm in
+  `libs/frontend/spartan-ui` (`@spartan-ng/helm/*`). Components in use:
+  `hlmBtn`, `hlmInput`, `hlmSelect*`, `hlmCollapsible*`, `hlm-dialog`,
+  `hlm-calendar`, `hlm-empty`, sonner toaster.
 - Icons: `@ng-icons/lucide` via `provideIcons` / `<ng-icon>`.
 - Helper libs: `cva`, `clsx`, `tailwind-merge` (see `hlm-button.ts` for the
   pattern).
 
 ## Principles
 
-1. **The running entry is the app.** Open it, and the running entry is the
-   biggest thing on screen — a live clock in the accent, nothing competing.
-2. **One column, one screen.** A time tracker is a daily ledger, not a dashboard.
-   No card grids, no sidebars, no empty KPI space.
-3. **Quiet chrome, loud numbers.** UI text is muted; times and durations are
-   where contrast and weight go.
-4. **Localtimer is a small tool.** Every feature must earn its pixels: one
-   primary action (Start/Stop), everything else ghost.
+1. **The running entry is the app.** The timer row is the hero: accent pulse
+   dot + live clock, nothing competing.
+2. **One column, one screen.** A time tracker is a daily ledger, not a
+   dashboard. No card grids, no sidebars.
+3. **Quiet chrome, loud numbers.** UI text is muted; times and durations get
+   the contrast and the `tabular-nums`.
+4. **A small tool.** One primary action (Start, then Stop); everything else
+   ghost.
 
 ## Brand
 
-- **Name:** Localtimer (works fine in Spanish: it is the "local" counter-part to
-  Toggl, and it matches the repo name).
-- **No logo.** Identity is typographic: a small accent dot + the word
-  `Localtimer` in semibold at the top-left of the header.
+- **Name:** `LocaltimeR` — the wordmark in the header and the window title.
+- **No logo.** Identity is typographic: a small accent dot + the name in
+  semibold, top-left of the header.
+
+## Layout
+
+Full-bleed single column, no max width (see *Not yet done*). Header is a short
+elevated block (`border-b`); the ledger fills the rest and scrolls on its own.
+
+**Header row 1** — wordmark left; **Projects**, **Tags**, **Settings** ghost
+buttons right.
+
+**Header row 2 — the timer, always the hero:**
+
+- Description input (`h-10`); while running it carries a 2px accent left
+  border (the entry is "live"). Enter starts the timer. While focused, past
+  (description, project) pairs matching the query drop down as suggestions,
+  each showing its project badge + tag chips; choosing one fills description,
+  project, and tags.
+- **Project picker** (combobox with inline create; "No project" option).
+- **Tag picker** — shared with the edit dialogs: colored pills with × to
+  remove, a **+** button opens a search popover (click to add, stays open;
+  "Create \"x\"" row when the query has no exact match).
+- The elapsed clock, large (`text-[1.75rem]`, `tabular-nums`): muted while
+  idle, accent with a pulse dot while running.
+- Circular Start (accent-filled) / Stop (`bg-destructive`) icon button.
+
+The pickers stay put across start/stop, so the tag row is not a separate
+running-only line.
+
+**The ledger** (scrollable, below the header):
+
+- A **week total** row above the list (`Week total: hh:mm:ss`).
+- **Days:** one collapsible section per day, **open by default**, newest
+  first. The day header is a slim bar: label left ("Today" / "Yesterday" /
+  "Wed, Oct 2"), day total right (`1 h 05 min`), chevron.
+- **Groups:** inside a day, identical entries (same description + project +
+  tag set, order-insensitive tags) collapse into one row: description, then a
+  meta line of project badge + tag chips, total duration right
+  (`hh:mm:ss`).
+  - A group of multiple entries shows a **count box**; the count box toggles
+    expansion, the individual entries appear indented below, each repeating
+    description + meta + its own duration.
+  - Clicking the row opens the **group edit dialog** (multi-entry groups) or
+    the **entry edit dialog** (single-entry groups).
+  - Hovering a row reveals a **play** button: start the timer with that
+    entry's exact description, project, and tags.
+- Rows are keyboard-reachable (`role="button"`, arrow/enter handling); the
+  expanded entry area is a plain indented list, so the mental model is
+  *expand → edit*.
+- **Empty state** is `hlmEmpty`, centered, muted.
+
+## Projects & tags
+
+- Two parallel reference systems, same shape: colored names, create/rename/
+  delete, next palette color assigned on create.
+- Management (create/rename/delete) happens in the **Projects** and **Tags**
+  dialogs (shared reference-manager dialog); delete is a two-step confirm
+  that shows how many entries still use the ref. Entries reference them by
+  id, so renames propagate everywhere and deletions leave entries in place,
+  project-less/untagged.
+- Colors: chip = tag/project-color text on a 15%-alpha tint with a 25%-alpha
+  border; the same component (`app-tag-chip`, `app-project-badge`) renders
+  everywhere a ref is shown, so colors are identical in the list, the pickers,
+  and the dialogs.
+
+## Dialogs
+
+- **Settings** — theme (System/Light/Dark select) and accent (four swatches),
+  both persisted in the `settings` table and applied via `data-*` on
+  `<html>`; plus **Import / Export** for the local CSV format and Toggl
+  exports.
+- **Projects / Tags** — the shared reference manager (search, create, rename,
+  delete with usage counts).
+- **Entry edit** — description, start date (calendar, future days disabled),
+  start time, end time (or duration — editing one updates the other), project
+  picker, tag picker; the end-of-entry ("Today · 12:35") is displayed.
+- **Group edit** — description, project, tags, applied to every entry of the
+  group.
 
 ## Color
 
-### Neutrals — layered, tinted, never pure
-
-- **No pure `#000`/`#fff`.** A near-black background with flat white text is what
-  made the current UI feel dead.
-- Every surface is lifted and **tinted**, so the background is never dead
-  black/white even in monochrome mode.
-- **Dark (default):** graphite/charcoal with a faint blue-green tint
-  (`oklch(0.16 0.012 250)`), layered: `background` (page) → `card`/`popover`
-  (raised) → `secondary`/`muted` (input, hover) → `border` (a visibly lighter
-  line, not 10% invisible).
-- **Light:** warm paper, not clinical white
-  (`oklch(0.97 0.006 85)`), with the same layering.
-- `muted-foreground` must clear WCAG AA (4.5:1) on `background` — the old
-  0.62-luminance gray on 0.16 did not.
-- Full token set (theme-dependent): `background, foreground, card, card-foreground,
-  popover, popover-foreground, primary, primary-foreground, secondary,
+- **No pure `#000`/`#fff`.** Every surface is lifted and tinted: light is warm
+  paper (`oklch(0.98 0.002 260)`), dark is graphite (`oklch(0.17 0.005
+  260)`), layered `background` → `card`/`popover` → `secondary`/`muted` →
+  `border`.
+- `muted-foreground` clears WCAG AA on `background` in both themes.
+- Token set: `background, foreground, card, card-foreground, popover,
+  popover-foreground, primary, primary-foreground, secondary,
   secondary-foreground, muted, muted-foreground, accent, accent-foreground,
-  destructive, destructive-foreground, border, input, ring, focus`.
+  destructive, border, input, ring`, plus `chart-*`/`sidebar-*` spartan
+  defaults.
 
-### Accent — Ember, with four switchable schemes
+**Accents** — functional, not decorative: running clock, Start button, focus
+ring, wordmark dot. Switched via `data-accent` on `<html>` (persisted like
+theme); Ember equals the base palette, the others are `[data-accent=…]`
+override blocks:
 
-- The accent is **functional, not decorative**: the running clock, the Start
-  button, the active focus ring, the wordmark dot, "create" actions.
-- **Ember** (amber) is the default — it reads as "live / active" and pops on
-  both dark graphite and light paper.
-- The **settings dialog offers all four** via an `data-accent` attribute on
-  `<html>` (persisted like theme); Ember equals the base `:root` palette, the
-  other three are `[data-accent=…]` override blocks in `styles.css`:
+| Key | Feel | dark `--primary` | light `--primary` |
+| --- | --- | --- | --- |
+| `ember` (default) | live, energetic | `oklch(0.78 0.15 60)` | `oklch(0.66 0.16 55)` |
+| `moss` | calm, "good" | `oklch(0.78 0.14 155)` | `oklch(0.60 0.13 155)` |
+| `sky` | professional | `oklch(0.75 0.13 245)` | `oklch(0.58 0.14 245)` |
+| `slate` | monochrome escape hatch | `oklch(0.92 0 0)` | `oklch(0.25 0 0)` |
 
-| Key | Hue | dark `--primary` | light `--primary` | Feel |
-| --- | --- | --- | --- | --- |
-| `ember` (default) | amber ~60° | `oklch(0.78 0.15 60)` | `oklch(0.66 0.16 55)` | live, energetic |
-| `moss` | green ~155° | `oklch(0.78 0.14 155)` | `oklch(0.60 0.13 155)` | calm, "good" |
-| `sky` | blue ~245° | `oklch(0.75 0.13 245)` | `oklch(0.58 0.14 245)` | professional |
-| `slate` | neutral | `oklch(0.92 0 0)` | `oklch(0.25 0 0)` | monochrome fallback |
-
-- A near-monochrome `slate` scheme is the accessibility escape hatch (and
-  proves the design doesn't depend on the accent).
-- All `--ring` mirror `--primary`.
+`--ring` mirrors `--primary` in every scheme.
 
 ## Typography
 
-- **System font stack** (native app; zero load time, no identity mismatch).
-- Real hierarchy — the current UI caps at 14px and has none:
+- **System font stack** (native app; zero load time).
+- `tabular-nums` on every time, so a ticking clock doesn't jitter.
+- The running/idle clock is the one large display number
+  (`text-[1.75rem]` semibold). Day headers and the week total are `text-sm
+  font-semibold`; everything else is regular, 12–14px.
 
-| Role | Size / weight |
-| --- | --- |
-| Running clock | `text-[1.75rem]` (28px) semibold, `tabular-nums`, accent |
-| Idle timer | 14px `tabular-nums` muted |
-| List group row | 14px, `font-medium` on the description only |
-| Day separator | 12px `font-semibold`, muted |
-| Entry rows, meta, counts | 12px `tabular-nums`, muted |
+## Durations & labels
 
-- **`tabular-nums` on every time** so a ticking clock doesn't jitter.
-- The only `font-semibold` in the app are: the wordmark, the running clock,
-  and the day separators. Everything else stays regular.
-
-## Spacing & Layout
-
-- Content column: **`max-w-3xl` centered**. The header rows and the list share
-  this column — an app-wide max-width, not per-component.
-- **Header (elevated, `border-b`)** is a short, strong block:
-  - **Row 1** — wordmark left (accent dot + `Localtimer`); **Tags** (ghost sm,
-    icon + label) and **Settings** (ghost icon-sm) right.
-  - **Row 2 — the timer row, always the hero:**
-    - *Idle:* description input (grows, `h-10`), muted `tabular-nums` time,
-      **accent-filled circular Start**.
-    - *Running:* description input with a 2px accent left border (the entry is
-      "live"), **pulse dot + live clock in accent**, **red-filled circular
-      Stop** (`bg-destructive`) — one warm, one alarm, no ambiguity.
-  - **Row 3 (running only):** the running entry's **tag row** — the shared tag
-    picker (colored pills + a **+** button that opens the search/create
-    popover), on its own line below the description input. Compact and
-    left-aligned: with no tags it is just a small + button, not a crowd.
-- **List** fills the rest; scrolls on its own; rows are calm until hover.
-
-## UX & Composition
-
-- **Running state** = accent pulse dot, big accent clock, red Stop, and the
-  tag row. Nothing else on screen may be louder than the clock.
-- **Ledger (the list):**
-  - A flat single-column ledger, **description first**. Identical entries
-    (same description + same tag set) are **collapsed into one row** — e.g.
-    `Refactor billing  [api][backend]  3 × · 6m 57s`; clicking the row expands
-    the individual entries (time range + duration), each with a pencil on
-    hover; clicking one opens the existing edit dialog.
-  - **Description is the first column** — it is the user's own text and the
-    primary key of a time ledger; tags are attached metadata, not the headline.
-  - **Days:** a slim separator row (label left, day total right) — a divider,
-    not a card. The ledger is a continuous stream; day boundaries are labeled
-    lines, and nothing collapses a day (that was the old UI's worst
-    interaction). Newest day first.
-  - Rows are keyboard-reachable buttons; the expanded entry area is a plain
-    indented list, so the mental model is *expand → edit*, not "the whole
-    group is a button containing buttons".
-  - **Tag workflow:** running entry → tag row under the description; a stored
-    entry → its edit dialog (the same picker); all-tag management
-    (create/rename/delete) → the Tags dialog. No per-row tag editing in the
-    list.
-- **Tag picker (shared by the running row and the edit dialog):** the selected
-  tags render as **colored pills** (tag-color text on a 15%-alpha tint, 25%
-  border — the list badge recipe) each with an × to remove; a small outline
-  **+** button opens a popover with a search field, the tag list (color dot +
-  label, click to add, stays open for multiple adds) and a `Create "x"` row
-  when the query has no exact match (creating closes the popover). One
-  component, so tag colors are identical in every place tags are touched.
-- **List order:** newest day first; within a day, latest total descending.
-- **Empty states** use `hlmEmpty`, centered, muted — not a wall of dashes.
-- **One primary action per screen** (Start, then Stop). Settings/Tags are
-  ghost, bottom-right of the header.
-- **Dark mode** = `.dark` on `<html>` (system by default, override persisted
-  in settings), exactly the existing mechanism. Accent = `data-accent` on
-  `<html>`, same mechanism, persisted the same way.
-
-## Components
-
-- **Buttons** follow existing `hlmBtn` sizes/variants; the timer uses circular
-  icon buttons (`size-10 rounded-full`): accent-filled Start,
-  `bg-destructive` Stop.
-- **Inputs:** `hlmInput` `h-10`, rounded, on the `input` token; the running
-  description input carries the accent left border.
-- **Tags (list & pills):** small 12px pill badge, 1px border, `color + 26` (15% alpha)
-  background, `color + 40` border, tag-color text, `max-w-[10rem] truncate`.
-- **Tag row (header, running):** the shared tag picker — colored pills with ×
-  plus a **+** button that opens the search/create popover. No permanently
-  visible tag input.
-- **Dialogs** (`hlm-dialog`): Settings (rounding + theme + accent swatches),
-  Tags manager, Entry edit — unchanged except Settings gains the accent row.
-- **Collapsible** (`hlmCollapsible*`): group rows only. Chevron rotates
-  right→down; content is an indented plain list.
+- Every duration renders in **timer format** `hh:mm:ss`
+  (`durationHms`); only per-day totals use the summary form `1 h 05 min`
+  (`daySummary`).
+- Day labels are English-localized: "Today" / "Yesterday" / "Wed, Oct 2".
 
 ## Accessibility
 
-- Icon-only buttons carry `aria-label`s: `Start`, `Stop`, `Settings`.
-- Focus: visible `ring-2` in the accent (mirrors `--primary`).
-- Contrast: muted text ≥ 4.5:1 on background in both themes; group meta is
-  small *and* muted, so it sits below the description in both size and weight.
-- Semantic states: start = accent, stop = `destructive` (red), the running
-  pulse dot is a non-text affordance paired with the ticking clock.
+- Icon-only buttons carry `aria-label`s (`Start`, `Stop`, count-box toggles,
+  play buttons, picker actions).
+- Visible focus ring in the accent (`--ring` mirrors `--primary`).
+- Start = accent, Stop = `destructive` (red); the pulse dot is a non-text
+  affordance paired with the ticking clock.
 
-## Icons
+## Not yet done
 
-- `lucide` via `@ng-icons` (already installed): `lucidePlay`, `lucideSquare`,
-  `lucideTags`, `lucideSettings`, `lucideChevronDown`, `lucidePencil`,
-  `lucideX`. Consistent stroke weight across the app.
+These were the Phase-1 design intents and are deliberately **not** in the
+shipped app:
+
+- **`max-w-3xl` content column.** The ledger stretches edge-to-edge on wide
+  screens.
+- **Quiet idle timer.** The idle elapsed clock is the same size and treatment
+  as the running one, minus the accent; the spec called for a small muted
+  number so the running state is the only loud thing on screen.
