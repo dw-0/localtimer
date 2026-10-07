@@ -58,7 +58,7 @@ export class SessionService {
       description: row.description as string,
       startedAt: row.started_at as number,
       projectId: row.project_id as number | null,
-      tagIds: tagIds!,
+      tagIds,
     };
   }
 
