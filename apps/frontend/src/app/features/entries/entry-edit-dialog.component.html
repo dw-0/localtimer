@@ -51,6 +51,7 @@
           <hlm-calendar
             class="rounded-md"
             [date]="datePart()"
+            [max]="maxDate"
             (dateChange)="onDatePick($event)" />
         </hlm-popover-content>
       </hlm-popover>
@@ -81,6 +82,7 @@
           <hlm-calendar
             class="rounded-md"
             [date]="endDay()"
+            [max]="maxDate"
             (dateChange)="onEndDatePick($event)" />
         </hlm-popover-content>
       </hlm-popover>

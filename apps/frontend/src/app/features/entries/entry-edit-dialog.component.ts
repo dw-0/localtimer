@@ -68,6 +68,8 @@ export class EntryEditDialog {
     () => new Date(this.start().getTime() + this.durSecs() * 1000),
   );
   readonly endClock = computed(() => clock(this.end()));
+  /** Future days are disabled in both calendars; today stays selectable. */
+  readonly maxDate = new Date();
   readonly endDay = computed(
     () =>
       new Date(
