@@ -11,6 +11,9 @@
       </div>
     </div>
   } @else {
+    <div class="pl-6 pr-4 pt-3 pb-1 text-sm font-semibold tabular-nums text-muted-foreground">
+      Week total: {{ timeFmt(weekTotal()) }}
+    </div>
     @for (day of days(); track day.day) {
       <section class="px-4 py-2">
         <div
