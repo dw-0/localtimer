@@ -1,4 +1,6 @@
 import { TestBed } from "@angular/core/testing";
+import { save } from "@tauri-apps/plugin-dialog";
+import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { dialogRoot } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { parseCsv } from "../../../data/csv";
@@ -6,6 +8,11 @@ import { EXECUTOR } from "../../../data/executor";
 import { TimeStore } from "../../../data/time-store";
 import { TimerHeader } from "../timer/timer-header.component";
 import { AppSettings } from "./app-settings";
+
+jest.mock("@tauri-apps/plugin-dialog", () => ({ save: jest.fn() }));
+jest.mock("@tauri-apps/plugin-fs", () => ({
+  writeTextFile: jest.fn(),
+}));
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -167,6 +174,11 @@ describe("SettingsDialog (from the header)", () => {
     delete document.documentElement.dataset["accent"];
   });
 
+  afterEach(() => {
+    delete (window as Record<string, unknown>).__TAURI_INTERNALS__;
+    localStorage.removeItem("localtimer.lastExportDir");
+  });
+
   it("opens with the current settings (system by default)", async () => {
     const { dialog, fixture } = await openSettings();
     await flush();
@@ -273,6 +285,45 @@ describe("SettingsDialog (from the header)", () => {
     expect(rows[1][5]).toBe("5622");
     expect(rows[1][6]).toBe("billing");
     clickSpy.mockRestore();
+  });
+
+  it("in Tauri, export opens a save dialog, writes the CSV, and remembers the directory", async () => {
+    (window as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    localStorage.setItem("localtimer.lastExportDir", "/exports");
+    (save as jest.Mock).mockImplementation(
+      ({ defaultPath }: { defaultPath: string }) =>
+        Promise.resolve(defaultPath),
+    );
+
+    const { dialog, fixture } = await openSettings();
+    const exportBtn = [...dialog.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Export",
+    ) as HTMLElement;
+    exportBtn.click();
+
+    const t0 = Date.now();
+    while ((writeTextFile as jest.Mock).mock.calls.length === 0) {
+      if (Date.now() - t0 > 2000) {
+        throw new Error("writeTextFile never called");
+      }
+      await flush();
+    }
+    fixture.detectChanges();
+
+    const defaultPath = (save as jest.Mock).mock.calls[0][0]
+      .defaultPath as string;
+    expect(defaultPath).toMatch(
+      /^\/exports\/localtimer-\d{4}-\d{2}-\d{2}-\d{6}\.csv$/,
+    );
+    const [writtenPath, text] = (writeTextFile as jest.Mock).mock.calls[0] as [
+      string,
+      string,
+    ];
+    expect(writtenPath).toBe(defaultPath);
+    expect(parseCsv(text)[0].join(",")).toBe(
+      "id,description,project,start,end,duration,tags",
+    );
+    expect(localStorage.getItem("localtimer.lastExportDir")).toBe("/exports");
   });
 
   it("import feeds a picked Toggl CSV into the database and bumps the list", async () => {

@@ -26,6 +26,17 @@ export const THEME_OPTIONS: { value: Theme; label: string }[] = [
   { value: "dark", label: "Dark" },
 ];
 
+/** Directory picked in the last save dialog, offered as the next default. */
+const LAST_EXPORT_DIR_KEY = "localtimer.lastExportDir";
+
+/** `localtimer-YYYY-MM-DD-HHMMSS.csv`, local time. */
+function exportFileName(now = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `localtimer-${dayOf(now)}-${p(now.getHours())}${p(
+    now.getMinutes(),
+  )}${p(now.getSeconds())}.csv`;
+}
+
 @Component({
   selector: "app-settings-dialog",
   providers: [provideIcons({ lucideCheck, lucideFileDown, lucideFileUp })],
@@ -151,22 +162,49 @@ export class SettingsDialog {
   exportCsv(): void {
     void this.csv
       .exportText()
-      .then((text) => {
-        const name = `localtimer-${dayOf(new Date())}.csv`;
-        const url = URL.createObjectURL(
-          new Blob([text], { type: "text/csv;charset=utf-8" }),
-        );
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = name;
-        a.click();
-        URL.revokeObjectURL(url);
-        toast.success(`Exported ${name}`);
-      })
+      .then((text) =>
+        "__TAURI_INTERNALS__" in window
+          ? this.nativeExport(text)
+          : this.browserExport(text),
+      )
       .catch((err) => {
         console.error(err);
         toast.error("Export failed");
       });
+  }
+
+  private async nativeExport(text: string): Promise<void> {
+    const name = exportFileName();
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const { writeTextFile } = await import("@tauri-apps/plugin-fs");
+    const lastDir = localStorage.getItem(LAST_EXPORT_DIR_KEY);
+    const path = await save({
+      defaultPath: lastDir ? `${lastDir}/${name}` : name,
+    });
+    if (!path) {
+      toast.info("Export cancelled");
+      return;
+    }
+    await writeTextFile(path, text);
+    // Forward slashes: rfd accepts them on Windows too.
+    const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+    if (cut > 0) {
+      localStorage.setItem(LAST_EXPORT_DIR_KEY, path.slice(0, cut));
+    }
+    toast.success(`Exported ${path}`);
+  }
+
+  private browserExport(text: string): void {
+    const name = exportFileName();
+    const url = URL.createObjectURL(
+      new Blob([text], { type: "text/csv;charset=utf-8" }),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${name}`);
   }
 
   openImport(): void {
