@@ -5,7 +5,7 @@ use tauri::{
     image::Image,
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Manager, RunEvent, Theme, WebviewUrl, WebviewWindowBuilder,
     WindowEvent,
 };
 
@@ -52,7 +52,18 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
-    let icon = Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
+    // Two-tone tray: white mark on dark surfaces, black on light. The window
+    // has no explicit theme, so theme() resolves to the system default.
+    let is_dark = app
+        .get_webview_window("main")
+        .and_then(|w| w.theme().ok())
+        .is_some_and(|t| t == Theme::Dark);
+    let icon_bytes: &[u8] = if is_dark {
+        include_bytes!("../icons/tray-32x32-dark.png")
+    } else {
+        include_bytes!("../icons/tray-32x32-light.png")
+    };
+    let icon = Image::from_bytes(icon_bytes)?;
     let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
