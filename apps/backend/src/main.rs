@@ -9,10 +9,13 @@ use tauri::{
     WindowEvent,
 };
 
-// One window creation path: called from setup() and from the tray "open" item.
-// The label must stay "main" — capabilities/default.json is scoped to it.
+// One window creation path: called from setup(), the tray "open" item,
+// and RunEvent::Reopen (macOS dock click). The label must stay "main" —
+// capabilities/default.json is scoped to it.
 fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window("main") {
+        // show() is a no-op unless we hid the window on macOS close.
+        window.show()?;
         window.set_focus()?; // guard against a double "Open"
         return Ok(());
     }
@@ -29,11 +32,19 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
     let handle = window.clone();
     window.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event {
-            // destroy, never hide: a hidden (surviving) window hits a
-            // GTK3/KWin Wayland decoration hit-testing bug on re-show
             api.prevent_close();
-            if let Err(e) = handle.destroy() {
-                eprintln!("failed to destroy window: {e}");
+            if cfg!(target_os = "macos") {
+                // macOS: hide — re-showing a hidden window is safe, and the
+                // live webview preserves in-memory state across close/reopen.
+                if let Err(e) = handle.hide() {
+                    eprintln!("failed to hide window: {e}");
+                }
+            } else {
+                // Linux/Windows: destroy — a hidden (surviving) window hits
+                // a GTK3/KWin Wayland decoration hit-testing bug on re-show.
+                if let Err(e) = handle.destroy() {
+                    eprintln!("failed to destroy window: {e}");
+                }
             }
         }
     });
@@ -93,13 +104,22 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("error while running Localtimer");
-    // Implicit exit (last window destroyed) must not kill the app — it
-    // lives in the tray; only programmatic app.exit() quits.
-    app.run(|_app, event| {
-        if let RunEvent::ExitRequested { api, code, .. } = event {
-            if code.is_none() {
-                api.prevent_exit();
+    app.run(|_app, event| match event {
+        // Dock click with no visible window (we hid it on close)
+        // → show/focus it, restoring standard macOS dock semantics.
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => {
+            if let Err(e) = create_main_window(_app) {
+                eprintln!("failed to reopen window: {e}");
             }
         }
+        RunEvent::ExitRequested { api, code, .. }
+            if code.is_none() =>
+        {
+            // Implicit exit (last window destroyed) must not kill the app —
+            // it lives in the tray; only programmatic app.exit() quits.
+            api.prevent_exit();
+        }
+        _ => {},
     });
 }
