@@ -104,10 +104,11 @@ running-only line.
 
 ## Dialogs
 
-- **Settings** — theme (System/Light/Dark select) and accent (four swatches),
-  both persisted in the `settings` table and applied via `data-*` on
-  `<html>`; plus **Import / Export** for the local CSV format and Toggl
-  exports.
+- **Settings** — structured form: theme as a 3-way segmented control
+  (System/Light/Dark), accent as a 2×2 grid of named cards (swatch, label,
+  check on the active one), and a **Data** section with CSV
+  **Export**/**Import**. Theme and accent persist in the `settings` table and
+  apply via `data-*` on `<html>`.
 - **Projects / Tags** — the shared reference manager (search, create, rename,
   delete with usage counts).
 - **Entry edit** — description, start date (calendar, future days disabled),

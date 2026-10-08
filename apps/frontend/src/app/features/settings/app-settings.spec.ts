@@ -5,7 +5,10 @@ import { AppSettings } from "./app-settings";
 /** Stub executor answering SettingsService's `SELECT value FROM settings`. */
 function makeExec(rows: Record<string, string>) {
   return {
-    select: async <T>(_sql: string, params?: (string | number | boolean | null)[]) => {
+    select: async <T>(
+      _sql: string,
+      params?: (string | number | boolean | null)[],
+    ) => {
       const value = rows[String(params?.[0])];
       return (value === undefined ? [] : [{ value }]) as T[];
     },

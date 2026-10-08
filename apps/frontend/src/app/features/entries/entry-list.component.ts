@@ -72,13 +72,15 @@ export class EntryList {
     const sunday = new Date(monday);
     sunday.setDate(sunday.getDate() + 6);
     const end = dayOf(sunday);
-    return this.store.entries().reduce(
-      (sum, e) =>
-        dayOf(e.startedAt) >= start && dayOf(e.startedAt) <= end
-          ? sum + e.duration
-          : sum,
-      0,
-    );
+    return this.store
+      .entries()
+      .reduce(
+        (sum, e) =>
+          dayOf(e.startedAt) >= start && dayOf(e.startedAt) <= end
+            ? sum + e.duration
+            : sum,
+        0,
+      );
   });
 
   /** Timer-style 00:00:00 for entries and group totals. */

@@ -144,19 +144,21 @@ describe("SettingsDialog (from the header)", () => {
     return { el, fixture, dialog: dialogRoot() };
   }
 
-  function trigger(dialog: HTMLElement, index: number): HTMLElement {
-    const t = dialog.querySelectorAll('[data-slot="select-trigger"]')[index];
-    if (!t) throw new Error(`select trigger ${index} not found`);
-    return t as HTMLElement;
+  function themeRadio(dialog: HTMLElement, label: string): HTMLElement {
+    const b = [...dialog.querySelectorAll('[role="radio"]')].find(
+      (r) => r.textContent?.trim() === label,
+    );
+    if (!b) throw new Error(`theme radio "${label}" not found`);
+    return b as HTMLElement;
   }
 
-  async function pickOption(label: string): Promise<void> {
-    const item = [
-      ...document.querySelectorAll('[data-slot="select-item"]'),
-    ].find((i) => i.textContent?.trim() === label);
-    if (!item) throw new Error(`select item "${label}" not found`);
-    (item as HTMLElement).click();
-    await flush();
+  function accentCard(dialog: HTMLElement, label: string): HTMLElement {
+    const b = [...dialog.querySelectorAll("button")].find((x) => {
+      const t = x.textContent?.trim();
+      return t === label || t === `${label} `;
+    });
+    if (!b) throw new Error(`accent card "${label}" not found`);
+    return b as HTMLElement;
   }
 
   beforeEach(async () => {
@@ -169,7 +171,9 @@ describe("SettingsDialog (from the header)", () => {
     const { dialog, fixture } = await openSettings();
     await flush();
     fixture.detectChanges();
-    expect(trigger(dialog, 0).textContent).toContain("System");
+    expect(themeRadio(dialog, "System").getAttribute("aria-checked")).toBe(
+      "true",
+    );
   });
 
   it("picks a theme, persists it, and applies it", async () => {
@@ -177,13 +181,13 @@ describe("SettingsDialog (from the header)", () => {
     await flush();
     fixture.detectChanges();
 
-    trigger(dialog, 0).click();
+    themeRadio(dialog, "Dark").click();
     await flush();
     fixture.detectChanges();
-    await pickOption("Dark");
-    fixture.detectChanges();
 
-    expect(trigger(dialog, 0).textContent).toContain("Dark");
+    expect(themeRadio(dialog, "Dark").getAttribute("aria-checked")).toBe(
+      "true",
+    );
     expect(document.documentElement.classList).toContain("dark");
     expect(
       await exec.select("SELECT value FROM settings WHERE key = 'theme'"),
@@ -195,28 +199,23 @@ describe("SettingsDialog (from the header)", () => {
     await flush();
     fixture.detectChanges();
 
-    const swatch = [
-      ...dialog.querySelectorAll('button[aria-label^="Accent:"]'),
-    ].find(
-      (b) => b.getAttribute("aria-label") === "Accent: Sky",
-    ) as HTMLElement;
-    expect(swatch).toBeTruthy();
-    swatch.click();
+    const card = accentCard(dialog, "Sky");
+    expect(card.getAttribute("aria-pressed")).toBe("false");
+    card.click();
     await flush();
     fixture.detectChanges();
 
     expect(document.documentElement.dataset["accent"]).toBe("sky");
+    expect(accentCard(dialog, "Sky").getAttribute("aria-pressed")).toBe("true");
     expect(
       await exec.select("SELECT value FROM settings WHERE key = 'accent'"),
     ).toEqual([{ value: "sky" }]);
   });
 
-  it("shows the Import / Export row with description and both buttons", async () => {
+  it("shows the Data section with caption and both buttons", async () => {
     const { dialog } = await openSettings();
-    expect(dialog.textContent).toContain("Import / Export");
-    expect(dialog.textContent).toContain(
-      "Import and export time entries as CSV",
-    );
+    expect(dialog.textContent).toContain("Data");
+    expect(dialog.textContent).toContain("CSV in and out of your time entries");
     const labels = [...dialog.querySelectorAll("button")].map((b) =>
       b.textContent?.trim(),
     );

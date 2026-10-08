@@ -376,9 +376,9 @@ describe("Timer (the running-entry machine)", () => {
     );
 
     // the function normalizes the query itself; call sites pass it raw
-    expect(describeSuggestions("  TEST ", entries).map((x) => x.description)).toEqual(
-      ["test A", "test A", "Testing B"],
-    );
+    expect(
+      describeSuggestions("  TEST ", entries).map((x) => x.description),
+    ).toEqual(["test A", "test A", "Testing B"]);
 
     expect(describeSuggestions("", entries)).toEqual([]);
     expect(describeSuggestions("   ", entries)).toEqual([]);

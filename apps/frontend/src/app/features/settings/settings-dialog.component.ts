@@ -1,6 +1,6 @@
 import { Component, ElementRef, inject, viewChild } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideFileDown, lucideFileUp } from "@ng-icons/lucide";
+import { lucideCheck, lucideFileDown, lucideFileUp } from "@ng-icons/lucide";
 import { BrnDialogRef } from "@spartan-ng/brain/dialog";
 import { toast } from "@spartan-ng/brain/sonner";
 import { HlmButton } from "@spartan-ng/helm/button";
@@ -10,7 +10,6 @@ import {
   HlmDialogTitle,
 } from "@spartan-ng/helm/dialog";
 import { HlmLabel } from "@spartan-ng/helm/label";
-import { HlmSelectImports } from "@spartan-ng/helm/select";
 import { CsvService } from "../../../data/csv.service";
 import { TimeStore } from "../../../data/time-store";
 import { dayOf } from "../../core/time";
@@ -29,7 +28,7 @@ export const THEME_OPTIONS: { value: Theme; label: string }[] = [
 
 @Component({
   selector: "app-settings-dialog",
-  providers: [provideIcons({ lucideFileDown, lucideFileUp })],
+  providers: [provideIcons({ lucideCheck, lucideFileDown, lucideFileUp })],
   imports: [
     NgIcon,
     HlmButton,
@@ -37,67 +36,74 @@ export const THEME_OPTIONS: { value: Theme; label: string }[] = [
     HlmDialogHeader,
     HlmDialogTitle,
     HlmLabel,
-    HlmSelectImports,
   ],
   template: `
-    <div class="flex w-72 flex-col gap-4">
+    <div class="flex w-80 flex-col gap-5">
       <hlm-dialog-header>
         <div hlmDialogTitle>Settings</div>
       </hlm-dialog-header>
 
-      <div class="flex flex-col gap-1.5 text-sm">
+      <div class="flex flex-col gap-2">
         <span hlmLabel>Theme</span>
         <div
-          hlmSelect
-          [value]="s.theme()"
-          [itemToString]="themeLabel"
-          (valueChange)="onTheme($event)">
-          <hlm-select-trigger class="w-full">
-            <hlm-select-value />
-          </hlm-select-trigger>
-          <hlm-select-content *hlmSelectPortal>
-            @for (o of THEME_OPTIONS; track o.value) {
-              <hlm-select-item [value]="o.value">{{ o.label }}</hlm-select-item>
-            }
-          </hlm-select-content>
-        </div>
-      </div>
-
-      <div class="flex flex-col gap-1.5 text-sm">
-        <span hlmLabel>Accent</span>
-        <div class="flex items-center gap-2">
-          @for (a of ACCENT_OPTIONS; track a.value) {
+          class="grid grid-cols-3 gap-0.5 rounded-md bg-muted p-0.5"
+          role="radiogroup"
+          aria-label="Theme">
+          @for (o of themeOptions; track o.value) {
             <button
-              class="size-8 rounded-full transition-transform hover:scale-110"
-              [style.background]="a.swatch"
+              role="radio"
+              [attr.aria-checked]="s.theme() === o.value"
+              class="rounded-[5px] px-2 py-1.5 text-sm transition-colors"
               [class]="
-                s.accent() === a.value
-                  ? 'ring-2 ring-foreground ring-offset-2 ring-offset-popover'
-                  : ''
+                s.theme() === o.value
+                  ? 'bg-background font-medium text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
               "
-              [title]="a.label"
-              [attr.aria-label]="'Accent: ' + a.label"
-              (click)="onAccent(a.value)"></button>
+              (click)="onTheme(o.value)">
+              {{ o.label }}
+            </button>
           }
         </div>
       </div>
 
-      <hr class="my-1 border-border" />
+      <div class="flex flex-col gap-2">
+        <span hlmLabel>Accent</span>
+        <div class="grid grid-cols-2 gap-1.5">
+          @for (a of accentOptions; track a.value) {
+            <button
+              class="flex items-center gap-2 rounded-md border p-2 text-sm transition-colors"
+              [class]="
+                s.accent() === a.value
+                  ? 'border-primary bg-primary/5'
+                  : 'hover:bg-muted'
+              "
+              [attr.aria-pressed]="s.accent() === a.value"
+              (click)="onAccent(a.value)">
+              <span
+                class="size-4 shrink-0 rounded-full"
+                [style.background]="a.swatch"></span>
+              <span class="flex-1 text-left">{{ a.label }}</span>
+              @if (s.accent() === a.value) {
+                <ng-icon name="lucideCheck" class="size-3.5" />
+              }
+            </button>
+          }
+        </div>
+      </div>
 
-      <div class="flex flex-col gap-1.5 text-sm">
-        <span hlmLabel>Import / Export</span>
-        <p class="text-muted-foreground">
-          Import and export time entries as CSV
+      <div class="flex flex-col gap-2">
+        <span hlmLabel>Data</span>
+        <p class="-mt-1 text-xs text-muted-foreground">
+          CSV in and out of your time entries
         </p>
-        <div class="flex items-center gap-2 pt-1">
+        <div class="flex gap-2">
           <button
             hlmBtn
             variant="secondary"
             size="sm"
             class="flex-1"
             (click)="exportCsv()">
-            <ng-icon name="lucideFileDown" />
-            Export
+            <ng-icon name="lucideFileDown" /> Export
           </button>
           <button
             hlmBtn
@@ -105,8 +111,7 @@ export const THEME_OPTIONS: { value: Theme; label: string }[] = [
             size="sm"
             class="flex-1"
             (click)="openImport()">
-            <ng-icon name="lucideFileUp" />
-            Import
+            <ng-icon name="lucideFileUp" /> Import
           </button>
         </div>
       </div>
@@ -132,14 +137,11 @@ export class SettingsDialog {
   private readonly store = inject(TimeStore);
   private readonly importFile =
     viewChild.required<ElementRef<HTMLInputElement>>("importFile");
-  readonly THEME_OPTIONS = THEME_OPTIONS;
-  readonly ACCENT_OPTIONS = ACCENT_OPTIONS;
+  readonly themeOptions = THEME_OPTIONS;
+  readonly accentOptions = ACCENT_OPTIONS;
 
-  readonly themeLabel = (v: unknown): string =>
-    THEME_OPTIONS.find((o) => o.value === v)?.label ?? String(v);
-
-  onTheme(v: Theme | null | undefined): void {
-    if (v === "system" || v === "light" || v === "dark") this.s.setTheme(v);
+  onTheme(v: Theme): void {
+    this.s.setTheme(v);
   }
 
   onAccent(a: Accent): void {
