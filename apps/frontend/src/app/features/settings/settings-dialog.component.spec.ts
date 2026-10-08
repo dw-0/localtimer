@@ -151,6 +151,28 @@ describe("SettingsDialog (from the header)", () => {
     return { el, fixture, dialog: dialogRoot() };
   }
 
+  function exportBtnFrom(dialog: HTMLElement): HTMLButtonElement {
+    const b = [...dialog.querySelectorAll("button")].find(
+      (x) => x.textContent?.trim() === "Export",
+    );
+    if (!b) throw new Error("export button not found");
+    return b as HTMLButtonElement;
+  }
+
+  async function expectExportEnabled(
+    dialog: HTMLElement,
+    fixture: unknown,
+  ): Promise<void> {
+    const t0 = Date.now();
+    while (exportBtnFrom(dialog).disabled) {
+      if (Date.now() - t0 > 2000) {
+        throw new Error("export button never enabled");
+      }
+      await flush();
+      (fixture as { detectChanges(): void }).detectChanges();
+    }
+  }
+
   function themeRadio(dialog: HTMLElement, label: string): HTMLElement {
     const b = [...dialog.querySelectorAll('[role="radio"]')].find(
       (r) => r.textContent?.trim() === label,
@@ -265,10 +287,9 @@ describe("SettingsDialog (from the header)", () => {
       });
 
     const { dialog, fixture } = await openSettings();
-    const exportBtn = [...dialog.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "Export",
-    ) as HTMLElement;
-    exportBtn.click();
+    await expectExportEnabled(dialog, fixture);
+
+    exportBtnFrom(dialog).click();
     await flush();
     fixture.detectChanges();
     await flush();
@@ -295,11 +316,14 @@ describe("SettingsDialog (from the header)", () => {
         Promise.resolve(defaultPath),
     );
 
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('worked', '2026-10-02T08:30:15+02:00', 60)",
+    );
+
     const { dialog, fixture } = await openSettings();
-    const exportBtn = [...dialog.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "Export",
-    ) as HTMLElement;
-    exportBtn.click();
+    await expectExportEnabled(dialog, fixture);
+
+    exportBtnFrom(dialog).click();
 
     const t0 = Date.now();
     while ((writeTextFile as jest.Mock).mock.calls.length === 0) {
@@ -324,6 +348,23 @@ describe("SettingsDialog (from the header)", () => {
       "id,description,project,start,end,duration,tags",
     );
     expect(localStorage.getItem("localtimer.lastExportDir")).toBe("/exports");
+  });
+
+  it("disables Export while the database is empty, and enables it once entries exist", async () => {
+    const { dialog, fixture } = await openSettings();
+    const store = TestBed.inject(TimeStore);
+    await store.refresh();
+    await flush();
+    fixture.detectChanges();
+    expect(exportBtnFrom(dialog).disabled).toBe(true);
+
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('worked', '2026-10-02T08:30:15+02:00', 60)",
+    );
+    await store.refresh();
+    await flush();
+    fixture.detectChanges();
+    expect(exportBtnFrom(dialog).disabled).toBe(false);
   });
 
   it("import feeds a picked Toggl CSV into the database and bumps the list", async () => {

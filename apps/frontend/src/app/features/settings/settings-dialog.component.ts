@@ -1,4 +1,10 @@
-import { Component, ElementRef, inject, viewChild } from "@angular/core";
+import {
+  Component,
+  ElementRef,
+  computed,
+  inject,
+  viewChild,
+} from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideCheck, lucideFileDown, lucideFileUp } from "@ng-icons/lucide";
 import { BrnDialogRef } from "@spartan-ng/brain/dialog";
@@ -113,6 +119,7 @@ function exportFileName(now = new Date()): string {
             variant="secondary"
             size="sm"
             class="flex-1"
+            [disabled]="!hasEntries()"
             (click)="exportCsv()">
             <ng-icon name="lucideFileDown" /> Export
           </button>
@@ -150,6 +157,7 @@ export class SettingsDialog {
     viewChild.required<ElementRef<HTMLInputElement>>("importFile");
   readonly themeOptions = THEME_OPTIONS;
   readonly accentOptions = ACCENT_OPTIONS;
+  readonly hasEntries = computed(() => this.store.entries().length > 0);
 
   onTheme(v: Theme): void {
     this.s.setTheme(v);
