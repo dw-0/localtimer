@@ -59,6 +59,24 @@ function clickButton(el: HTMLElement, label: string): void {
   btn.click();
 }
 
+/** Select a reference-manager row so the inspector shows it. */
+function selectRow(el: HTMLElement, name: string): void {
+  const row = el.querySelector(
+    `[aria-label="Select ${name}"]`,
+  ) as HTMLButtonElement | null;
+  if (!row) throw new Error(`row "${name}" not found`);
+  row.click();
+}
+
+/** The inspector's rename input, next to the Save button. */
+function renameInput(el: HTMLElement): HTMLInputElement {
+  const save = el.querySelector(
+    '[aria-label="Save name"]',
+  ) as HTMLButtonElement;
+  const row = save.closest("div") as HTMLElement;
+  return row.querySelector("input") as HTMLInputElement;
+}
+
 async function type(
   el: HTMLElement,
   selector: string,
@@ -436,10 +454,10 @@ describe("TimerHeader", () => {
     const dlg = await openTagManager(el, fixture);
 
     expect(dlg.textContent).toContain("Tags");
-    expect(dlg.textContent).toContain("work");
-    const badge = dlg.querySelector('span[title^="2 entries"]');
-    expect(badge).toBeTruthy();
-    expect(badge?.textContent?.trim()).toBe("2");
+    const row = dlg.querySelector('[aria-label="Select work"]');
+    expect(row).toBeTruthy();
+    expect(row?.textContent).toContain("work");
+    expect(row?.textContent).toContain("2"); // usage count on the row
   });
 
   it("switches the project while running; 'No project' clears it", async () => {
@@ -534,10 +552,10 @@ describe("TimerHeader", () => {
     const dlg = await openProjectManager(el, fixture);
 
     expect(dlg.textContent).toContain("Projects");
-    expect(dlg.textContent).toContain("ACME");
-    const badge = dlg.querySelector('span[title^="2 entries"]');
-    expect(badge).toBeTruthy();
-    expect(badge?.textContent?.trim()).toBe("2");
+    const row = dlg.querySelector('[aria-label="Select ACME"]');
+    expect(row).toBeTruthy();
+    expect(row?.textContent).toContain("ACME");
+    expect(row?.textContent).toContain("2"); // usage count on the row
   });
 
   it("creates a project from the manager", async () => {
@@ -568,10 +586,11 @@ describe("TimerHeader", () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
     const dlg = await openProjectManager(el, fixture);
-    clickButton(dlg, "Delete ACME");
+    selectRow(dlg, "ACME");
+    await flush();
+    clickButton(dlg, "Delete project");
     await flush();
 
-    expect(dialogRoot().textContent).toContain('Delete "ACME"?');
     expect(dialogRoot().textContent).toContain(
       "2 entries will lose this project",
     );
@@ -621,12 +640,10 @@ describe("TimerHeader", () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
     const dlg = await openTagManager(el, fixture);
-    clickButton(dlg, "Rename work");
+    selectRow(dlg, "work");
     await flush();
 
-    const input = dlg.querySelector(
-      "hlm-item-content input",
-    ) as HTMLInputElement;
+    const input = renameInput(dlg);
     expect(input.value).toBe("work");
     input.value = "Office";
     input.dispatchEvent(new Event("input"));
@@ -652,10 +669,11 @@ describe("TimerHeader", () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
     const dlg = await openTagManager(el, fixture);
-    clickButton(dlg, "Delete work");
+    selectRow(dlg, "work");
+    await flush();
+    clickButton(dlg, "Delete tag");
     await flush();
 
-    expect(dialogRoot().textContent).toContain('Delete "work"?');
     expect(dialogRoot().textContent).toContain("2 entries will lose this tag");
     expect(await exec.select("SELECT COUNT(*) AS c FROM tags")).toEqual([
       { c: 1 },

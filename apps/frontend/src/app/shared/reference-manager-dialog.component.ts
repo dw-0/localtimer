@@ -1,19 +1,21 @@
-import {
-  Component,
-  computed,
-  ElementRef,
-  inject,
-  signal,
-  ViewChild,
-} from "@angular/core";
+import { Component, computed, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucidePlus, lucideTrash2 } from "@ng-icons/lucide";
+import {
+  lucideCheck,
+  lucidePlus,
+  lucideSearch,
+  lucideTrash2,
+} from "@ng-icons/lucide";
 import { injectBrnDialogContext } from "@spartan-ng/brain/dialog";
-import { HlmBadge } from "@spartan-ng/helm/badge";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogHeader, HlmDialogTitle } from "@spartan-ng/helm/dialog";
+import {
+  HlmEmpty,
+  HlmEmptyDescription,
+  HlmEmptyTitle,
+} from "@spartan-ng/helm/empty";
 import { HlmInput } from "@spartan-ng/helm/input";
-import { HlmItem, HlmItemActions, HlmItemContent } from "@spartan-ng/helm/item";
+import { HlmLabel } from "@spartan-ng/helm/label";
 import { Project, Tag } from "../../data/domain";
 import { ProjectsService } from "../../data/projects.service";
 import { RefKind } from "../../data/reference-table";
@@ -25,6 +27,13 @@ import { ColorPicker } from "./color-picker.component";
 export interface ReferenceManagerContext {
   kind: RefKind;
 }
+
+/**
+ * The description id this dialog renders. The opener passes it as
+ * `ariaDescribedBy` because hlmDialogDescription and the CDK container both
+ * write aria-describedby (NG0100), so the description is a plain element.
+ */
+export const REFERENCE_MANAGER_DESCRIPTION_ID = "reference-manager-description";
 
 type RefItem = Tag | Project;
 
@@ -57,17 +66,19 @@ const CONFIG: Record<
 
 @Component({
   selector: "app-reference-manager-dialog",
-  providers: [provideIcons({ lucidePlus, lucideTrash2 })],
+  providers: [
+    provideIcons({ lucidePlus, lucideSearch, lucideCheck, lucideTrash2 }),
+  ],
   imports: [
     NgIcon,
-    HlmBadge,
     HlmButton,
     HlmDialogHeader,
     HlmDialogTitle,
+    HlmEmpty,
+    HlmEmptyDescription,
+    HlmEmptyTitle,
     HlmInput,
-    HlmItem,
-    HlmItemActions,
-    HlmItemContent,
+    HlmLabel,
     ColorPicker,
   ],
   templateUrl: "./reference-manager-dialog.component.html",
@@ -79,6 +90,7 @@ export class ReferenceManagerDialog {
   readonly store = inject(TimeStore);
 
   readonly cfg = CONFIG[this.ctx.kind];
+  readonly descriptionId = REFERENCE_MANAGER_DESCRIPTION_ID;
   /** The two services have identical surfaces, so every handler goes through this. */
   readonly svc = computed(() =>
     this.ctx.kind === "tags" ? this.tagsService : this.projectsService,
@@ -87,29 +99,40 @@ export class ReferenceManagerDialog {
     this.ctx.kind === "tags" ? this.store.tags() : this.store.projects(),
   );
 
-  displayName(item: RefItem): string {
-    return "label" in item ? item.label : item.name;
-  }
-
   readonly newLabel = signal("");
   readonly error = signal("");
   private readonly counts = signal<Record<number, number>>({});
-  readonly renamingId = signal<number | null>(null);
-  @ViewChild("rename") private renameEl?: ElementRef<HTMLInputElement> | null;
+  readonly query = signal("");
+  readonly selectedId = signal<number | null>(null);
   readonly renameValue = signal("");
-  readonly confirmId = signal<number | null>(null);
+  readonly confirming = signal(false);
+
+  readonly visible = computed(() => {
+    const q = this.query().toLowerCase();
+    return this.items().filter((x) =>
+      this.displayName(x).toLowerCase().includes(q),
+    );
+  });
+  readonly selected = computed(
+    () => this.items().find((x) => x.id === this.selectedId()) ?? null,
+  );
+  readonly renameDirty = computed(() => {
+    const item = this.selected();
+    if (!item) return false;
+    const name = this.renameValue().trim();
+    return name !== "" && name !== this.displayName(item);
+  });
 
   constructor() {
     void this.reload();
   }
 
-  usage(id: number): number {
-    return this.counts()[id] ?? 0;
+  displayName(item: RefItem): string {
+    return "label" in item ? item.label : item.name;
   }
 
-  countLabel(id: number): string {
-    const n = this.usage(id);
-    return `${n} ${n === 1 ? "entry" : "entries"} for this ${this.cfg.noun}`;
+  usage(id: number): number {
+    return this.counts()[id] ?? 0;
   }
 
   /** Reloads the store (reference data for every view) and this dialog's usage counts. */
@@ -132,27 +155,26 @@ export class ReferenceManagerDialog {
     }
   }
 
-  startRename(item: RefItem): void {
-    this.renamingId.set(item.id);
-    this.renameValue.set(this.displayName(item));
-    setTimeout(() => {
-      this.renameEl?.nativeElement.focus({ preventScroll: true });
-      this.renameEl?.nativeElement.select();
-    });
+  /** Changing selection resets the rename field and any pending delete confirm. */
+  select(id: number): void {
+    this.selectedId.set(id);
+    this.confirming.set(false);
+    const item = this.items().find((x) => x.id === id);
+    this.renameValue.set(item ? this.displayName(item) : "");
   }
 
-  cancelRename(): void {
-    this.renamingId.set(null);
+  revertRename(): void {
+    const item = this.selected();
+    if (item) this.renameValue.set(this.displayName(item));
   }
 
-  async commitRename(id: number): Promise<void> {
-    if (this.renamingId() !== id) return;
+  async commitRename(): Promise<void> {
+    const item = this.selected();
+    if (!item) return;
     const name = this.renameValue().trim();
-    const old = this.items().find((x) => x.id === id);
-    this.renamingId.set(null);
-    if (!old || !name || name === this.displayName(old)) return;
+    if (!name || name === this.displayName(item)) return;
     try {
-      await this.svc().rename(id, name);
+      await this.svc().rename(item.id, name);
       this.error.set("");
       // rename changes labels the entry list renders
       await this.reload();
@@ -161,8 +183,8 @@ export class ReferenceManagerDialog {
     }
   }
 
-  askDelete(id: number): void {
-    this.confirmId.set(id);
+  askDelete(): void {
+    this.confirming.set(true);
   }
 
   async setColor(id: number, color: string | null): Promise<void> {
@@ -171,9 +193,12 @@ export class ReferenceManagerDialog {
     await this.reload();
   }
 
-  async confirmDelete(id: number): Promise<void> {
-    await this.svc().remove(id);
-    this.confirmId.set(null);
+  async confirmDelete(): Promise<void> {
+    const item = this.selected();
+    if (!item) return;
+    await this.svc().remove(item.id);
+    this.confirming.set(false);
+    this.selectedId.set(null);
     this.error.set("");
     // deletion unrefs entries the list renders
     await this.reload();

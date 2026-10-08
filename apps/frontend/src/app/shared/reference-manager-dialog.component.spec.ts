@@ -8,7 +8,10 @@ import {
 import { NodeSqliteExecutor } from "../../../test-utils/node-sqlite-executor";
 import { EXECUTOR } from "../../data/executor";
 import { TimeStore } from "../../data/time-store";
-import { ReferenceManagerDialog } from "./reference-manager-dialog.component";
+import {
+  REFERENCE_MANAGER_DESCRIPTION_ID,
+  ReferenceManagerDialog,
+} from "./reference-manager-dialog.component";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -18,166 +21,335 @@ const KINDS = [
     title: "Tags",
     placeholder: "New tag",
     noun: "tag",
-    duplicate: "A tag with that label already exists.",
-    empty: "No tags yet — create one above.",
-    seedUsage: async (exec: NodeSqliteExecutor, label: string) => {
-      const t = await exec.select<{ id: number }>(
-        "INSERT INTO tags (label, color) VALUES (?, '#3b82f6') RETURNING id",
-        [label],
-      );
-      const r = await exec.select<{ id: number }>(
-        "INSERT INTO time_entries (description, started_at, duration) VALUES ('x', '2026-10-02T09:00:00+02:00', 60) RETURNING id",
-      );
-      await exec.execute(
-        "INSERT INTO entry_tags (entry_id, tag_id) VALUES (?, ?)",
-        [r[0].id, t[0].id],
-      );
-    },
-    countItems: (exec: NodeSqliteExecutor) =>
-      exec.select("SELECT COUNT(*) AS c FROM tags").then((r) => r[0].c),
-    countEntries: (exec: NodeSqliteExecutor) =>
-      exec.select("SELECT COUNT(*) AS c FROM time_entries").then((r) => r[0].c),
-    itemNames: (exec: NodeSqliteExecutor) =>
-      exec
-        .select<{ label: string }>("SELECT label FROM tags")
-        .then((r) => r.map((x) => x.label)),
+    duplicateMsg: "A tag with that label already exists.",
+    items: () =>
+      (
+        TestBed.inject(TimeStore) as unknown as {
+          tags(): readonly { id: number; name: string; color: string }[];
+        }
+      ).tags(),
+    itemNames: async (exec: NodeSqliteExecutor) =>
+      (
+        await exec.select<{ label: string }>(
+          "SELECT label FROM tags ORDER BY id",
+        )
+      ).map((r) => r.label),
+    itemColor: async (exec: NodeSqliteExecutor) =>
+      (
+        await exec.select<{ color: string }>(
+          "SELECT color FROM tags ORDER BY id LIMIT 1",
+        )
+      )[0]?.color ?? null,
   },
   {
     kind: "projects" as const,
     title: "Projects",
     placeholder: "New project",
     noun: "project",
-    duplicate: "A project with that name already exists.",
-    empty: "No projects yet — create one above.",
-    seedUsage: async (exec: NodeSqliteExecutor, name: string) => {
-      const p = await exec.select<{ id: number }>(
-        "INSERT INTO projects (name, color) VALUES (?, '#3b82f6') RETURNING id",
-        [name],
-      );
-      await exec.execute(
-        "INSERT INTO time_entries (description, started_at, duration, project_id) VALUES ('x', '2026-10-02T09:00:00+02:00', 60, ?)",
-        [p[0].id],
-      );
-    },
-    countItems: (exec: NodeSqliteExecutor) =>
-      exec.select("SELECT COUNT(*) AS c FROM projects").then((r) => r[0].c),
-    countEntries: (exec: NodeSqliteExecutor) =>
-      exec.select("SELECT COUNT(*) AS c FROM time_entries").then((r) => r[0].c),
-    itemNames: (exec: NodeSqliteExecutor) =>
-      exec
-        .select<{ name: string }>("SELECT name FROM projects")
-        .then((r) => r.map((x) => x.name)),
+    duplicateMsg: "A project with that name already exists.",
+    items: () =>
+      (
+        TestBed.inject(TimeStore) as unknown as {
+          projects(): readonly { id: number; name: string; color: string }[];
+        }
+      ).projects(),
+    itemNames: async (exec: NodeSqliteExecutor) =>
+      (
+        await exec.select<{ name: string }>(
+          "SELECT name FROM projects ORDER BY id",
+        )
+      ).map((r) => r.name),
+    itemColor: async (exec: NodeSqliteExecutor) =>
+      (
+        await exec.select<{ color: string }>(
+          "SELECT color FROM projects ORDER BY id LIMIT 1",
+        )
+      )[0]?.color ?? null,
   },
 ];
 
-function clickButton(el: HTMLElement, label: string): void {
-  const btn = [...el.querySelectorAll("button")].find(
-    (b) =>
-      b.getAttribute("aria-label") === label || b.textContent?.trim() === label,
-  );
-  if (!btn) throw new Error(`button "${label}" not found`);
-  btn.click();
+/** Inspector row is a real button, so it carries an accessible name. */
+function selectRow(name: string): void {
+  const row = dialogRoot().querySelector(
+    `[aria-label="Select ${name}"]`,
+  ) as HTMLButtonElement | null;
+  row?.click();
 }
 
-for (const cfg of KINDS) {
-  describe(`ReferenceManagerDialog (${cfg.kind})`, () => {
-    let exec: NodeSqliteExecutor;
-    let dialog: HlmDialogService;
+/** The inspector's rename input — next to the save button. */
+function renameInput(): HTMLInputElement {
+  const save = dialogRoot().querySelector(
+    '[aria-label="Save name"]',
+  ) as HTMLButtonElement;
+  const row = save.closest("div") as HTMLElement;
+  return row.querySelector("input") as HTMLInputElement;
+}
 
-    beforeEach(async () => {
-      exec = new NodeSqliteExecutor();
-      await TestBed.configureTestingModule({
-        providers: [{ provide: EXECUTOR, useValue: exec }],
-      }).compileComponents();
-      dialog = TestBed.inject(HlmDialogService);
-    });
+function press(el: Element, key: string): void {
+  el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+}
 
-    async function open(): Promise<HTMLElement> {
-      await dialog.open(ReferenceManagerDialog, {
-        context: { kind: cfg.kind },
+describe("ReferenceManagerDialog", () => {
+  for (const cfg of KINDS) {
+    describe(`(${cfg.kind})`, () => {
+      let exec: NodeSqliteExecutor;
+      let dialog: HlmDialogService;
+
+      const open = async () => {
+        await dialog.open(ReferenceManagerDialog, {
+          context: { kind: cfg.kind },
+          ariaDescribedBy: REFERENCE_MANAGER_DESCRIPTION_ID,
+        });
+        await flush();
+      };
+
+      const create = async (name: string) => {
+        const input = dialogInput(cfg.placeholder);
+        input.value = name;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        await flush();
+        dialogButton("Create").click();
+        await flush();
+        await flush();
+      };
+
+      beforeEach(async () => {
+        exec = new NodeSqliteExecutor();
+
+        await TestBed.configureTestingModule({
+          imports: [ReferenceManagerDialog],
+          providers: [{ provide: EXECUTOR, useValue: exec }],
+        }).compileComponents();
+
+        dialog = TestBed.inject(HlmDialogService);
+        await open();
       });
-      await flush();
-      await flush();
-      return dialogRoot();
-    }
 
-    it("opens with the kind's wording and an empty state", async () => {
-      const dlg = await open();
-      expect(dlg.textContent).toContain(cfg.title);
-      expect(dlg.textContent).toContain(cfg.empty);
-      expect(dialogInput(cfg.placeholder)).toBeTruthy();
+      it("opens with the kind's wording and an empty state, no selection", async () => {
+        const dlg = dialogRoot();
+        expect(dlg.textContent).toContain(cfg.title);
+        expect(dlg.textContent).toContain(
+          "Select one to edit its name, color, or delete it.",
+        );
+        expect(dlg.textContent).toContain(`No ${cfg.noun}s yet`);
+        expect(dlg.querySelector('[aria-label="Save name"]')).toBeNull();
+      });
+
+      it("creates items and flags duplicate names", async () => {
+        await create("Work");
+        expect(await cfg.itemNames(exec)).toEqual(["Work"]);
+        const dlg = dialogRoot();
+        expect(dlg.textContent).toContain("Work");
+        expect(dlg.textContent).not.toContain(`No ${cfg.noun}s yet`);
+
+        const input = dialogInput(cfg.placeholder);
+        input.value = "Work";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        await flush();
+        dialogButton("Create").click();
+        await flush();
+        await flush();
+        expect(dlg.textContent).toContain(cfg.duplicateMsg);
+        expect(await cfg.itemNames(exec)).toEqual(["Work"]); // still one item
+      });
+
+      it("filters the list by the search box", async () => {
+        await create("Alpha");
+        await create("Beta");
+        await create("Alpha Prime");
+
+        const search = dialogInput("Search");
+        search.value = "alpha";
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+        await flush();
+
+        const rows = [
+          ...dialogRoot().querySelectorAll('button[aria-label^="Select "]'),
+        ];
+        expect(rows.length).toBe(2);
+        expect(rows.map((r) => r.textContent)).toEqual([
+          expect.stringContaining("Alpha"),
+          expect.stringContaining("Alpha Prime"),
+        ]);
+      });
+
+      it("selecting a row shows it in the inspector; changing selection resets state", async () => {
+        await create("One");
+        await create("Two");
+        const dlg = dialogRoot();
+
+        expect(
+          dlg.querySelector('button[aria-label^="Select "].bg-accent'),
+        ).toBeNull();
+        expect(dlg.textContent).not.toContain("Used in");
+
+        selectRow("One");
+        await flush();
+        const row = dlg.querySelector(
+          '[aria-label="Select One"]',
+        ) as HTMLElement;
+        expect(row.classList.contains("bg-accent")).toBe(true);
+        expect(renameInput().value).toBe("One");
+        expect(dlg.textContent).toContain("Used in"); // usage section for the selected item
+
+        selectRow("Two");
+        await flush();
+        const row2 = dlg.querySelector(
+          '[aria-label="Select Two"]',
+        ) as HTMLElement;
+        expect(row2.classList.contains("bg-accent")).toBe(true);
+        expect(renameInput().value).toBe("Two"); // rename field follows the selection
+      });
+
+      it("renames via save/Enter, never on blur; Esc reverts to the current name", async () => {
+        await create("Old");
+        selectRow("Old");
+        await flush();
+
+        const input = renameInput();
+        expect(input.value).toBe("Old"); // pre-filled with the selected name
+
+        input.value = "New";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        await flush();
+        input.dispatchEvent(new Event("blur")); // blur must NOT commit
+        await flush();
+        await flush();
+        expect(await cfg.itemNames(exec)).toEqual(["Old"]);
+
+        const save = dialogRoot().querySelector(
+          '[aria-label="Save name"]',
+        ) as HTMLButtonElement;
+        save.click();
+        await flush();
+        await flush();
+        expect(await cfg.itemNames(exec)).toEqual(["New"]);
+
+        // Second rename via Enter, then Esc to revert.
+        selectRow("New");
+        await flush();
+        const again = renameInput();
+        again.value = "Final";
+        again.dispatchEvent(new Event("input", { bubbles: true }));
+        await flush();
+        press(again, "Enter");
+        await flush();
+        await flush();
+        expect(await cfg.itemNames(exec)).toEqual(["Final"]);
+        expect(dialogRoot().textContent).toContain("Final");
+
+        // Esc reverts: rename to something, press Esc, name is unchanged.
+        const input3 = renameInput();
+        input3.value = "Temp";
+        input3.dispatchEvent(new Event("input", { bubbles: true }));
+        await flush();
+        press(input3, "Escape");
+        await flush();
+        expect(input3.value).toBe("Final"); // field reverts to the current name
+        expect(await cfg.itemNames(exec)).toEqual(["Final"]); // no write happened
+      });
+
+      it("Esc in the rename field reverts locally without closing the dialog", async () => {
+        await create("Old");
+        selectRow("Old");
+        await flush();
+        const input = renameInput();
+        input.value = "New";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        await flush();
+        (
+          dialogRoot().querySelector(
+            '[aria-label="Save name"]',
+          ) as HTMLButtonElement
+        ).click();
+        await flush();
+        await flush();
+        expect(await cfg.itemNames(exec)).toEqual(["New"]);
+
+        const again = renameInput();
+        again.value = "Whatever";
+        again.dispatchEvent(new Event("input", { bubbles: true }));
+        await flush();
+        press(again, "Escape");
+        await flush();
+        expect(again.value).toBe("New");
+        expect(await cfg.itemNames(exec)).toEqual(["New"]);
+        expect(
+          document.querySelector('[data-slot="dialog-content"]'),
+        ).not.toBeNull(); // Esc must not close the dialog
+
+        again.value = "Final";
+        again.dispatchEvent(new Event("input", { bubbles: true }));
+        await flush();
+        press(again, "Enter");
+        await flush();
+        await flush();
+        expect(await cfg.itemNames(exec)).toEqual(["Final"]); // Enter still commits after an Esc
+      });
+
+      it("changing selection resets the rename field and any pending delete confirm", async () => {
+        await create("One");
+        await create("Two");
+        selectRow("One");
+        await flush();
+        renameInput().value = "Edited";
+        renameInput().dispatchEvent(new Event("input", { bubbles: true }));
+        dialogButton(`Delete ${cfg.noun}`).click(); // arm the two-step
+        await flush();
+        expect(dialogRoot().textContent).toContain("Delete anyway?");
+
+        selectRow("Two");
+        await flush();
+        expect(renameInput().value).toBe("Two");
+        expect(dialogRoot().textContent).not.toContain("Delete anyway?");
+      });
+
+      it("changes the selected item's color through the color picker", async () => {
+        await create("Colored");
+        selectRow("Colored");
+        await flush();
+
+        const trigger = dialogRoot().querySelector(
+          '[aria-label="Choose color for Colored"]',
+        ) as HTMLButtonElement;
+        trigger.click();
+        for (
+          let i = 0;
+          i < 10 && !document.querySelector('[aria-label="Select #8b5cf6"]');
+          i++
+        ) {
+          await flush();
+        }
+        const preset = document.querySelector(
+          '[aria-label="Select #8b5cf6"]',
+        ) as HTMLButtonElement;
+        preset.click();
+        await new Promise((r) => setTimeout(r, 450)); // live-commit debounce
+        await flush();
+        await flush();
+        expect((await cfg.itemColor(exec)).toLowerCase()).toBe("#8b5cf6");
+
+        const store = TestBed.inject(TimeStore);
+        const items = cfg.kind === "tags" ? store.tags() : store.projects();
+        expect(items[0].color.toLowerCase()).toBe("#8b5cf6"); // the store reloaded with the new color
+      });
+
+      it("deletes the selected item only after the second click", async () => {
+        await create("Doomed");
+        selectRow("Doomed");
+        await flush();
+
+        dialogButton(`Delete ${cfg.noun}`).click(); // first click arms it
+        await flush();
+        const dlg = dialogRoot();
+        expect(dlg.textContent).toContain("Delete anyway?");
+        expect(await cfg.itemNames(exec)).toEqual(["Doomed"]); // still there
+
+        dialogButton("Delete").click();
+        await flush();
+        await flush();
+        expect(await cfg.itemNames(exec)).toEqual([]); // gone
+      });
     });
-
-    it("creates an item; a duplicate shows the kind's error wording", async () => {
-      const dlg = await open();
-      const input = dialogInput(cfg.placeholder);
-      input.value = "  ACME  ";
-      input.dispatchEvent(new Event("input"));
-      await flush();
-      dialogButton("Create").click();
-      await flush();
-      await flush();
-      expect(await cfg.countItems(exec)).toBe(1);
-      expect(dialogRoot().textContent).toContain("ACME");
-
-      const again = dialogInput(cfg.placeholder);
-      again.value = "ACME";
-      again.dispatchEvent(new Event("input"));
-      await flush();
-      dialogButton("Create").click();
-      await flush();
-      expect(await cfg.countItems(exec)).toBe(1);
-      expect(dialogRoot().textContent).toContain(cfg.duplicate);
-    });
-
-    it("renames in place with focus handoff and propagates the change", async () => {
-      await open();
-      const first = dialogInput(cfg.placeholder);
-      first.value = "Old";
-      first.dispatchEvent(new Event("input"));
-      await flush();
-      dialogButton("Create").click();
-      await flush();
-      await flush();
-
-      clickButton(dialogRoot(), "Rename Old");
-      await flush();
-      const renameInput = dialogRoot().querySelector(
-        "hlm-item-content input",
-      ) as HTMLInputElement;
-      expect(renameInput.value).toBe("Old"); // focused pre-filled field
-      renameInput.value = "New";
-      renameInput.dispatchEvent(new Event("input"));
-      renameInput.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-      );
-      await flush();
-      await flush();
-
-      expect(await cfg.itemNames(exec)).toEqual(["New"]);
-    });
-
-    it("deleting confirms with the usage count; entries survive", async () => {
-      await cfg.seedUsage(exec, "ACME");
-      await open();
-      clickButton(dialogRoot(), "Delete ACME");
-      await flush();
-
-      const text = dialogRoot().textContent ?? "";
-      expect(text).toContain('Delete "ACME"?');
-      expect(text).toContain(`1 entry will lose this ${cfg.noun}`);
-      expect(await cfg.countItems(exec)).toBe(1);
-
-      dialogButton("Delete").click();
-      await flush();
-      await flush();
-
-      expect(await cfg.countItems(exec)).toBe(0);
-      expect(await cfg.countEntries(exec)).toBe(1); // the entry survives
-      const store = TestBed.inject(TimeStore);
-      expect(
-        cfg.kind === "tags" ? store.tags() : store.projects(),
-      ).toHaveLength(0); // the store reloaded with the deletion
-    });
-  });
-}
+  }
+});

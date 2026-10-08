@@ -1,6 +1,9 @@
-<div class="flex max-h-105 min-h-80 flex-col gap-3">
+<div class="flex max-h-105 min-h-80 w-full flex-col gap-3">
   <hlm-dialog-header>
     <div hlmDialogTitle>{{ cfg.title }}</div>
+    <p [attr.id]="descriptionId" class="text-sm text-muted-foreground">
+      Select one to edit its name, color, or delete it.
+    </p>
   </hlm-dialog-header>
 
   <div class="flex items-center gap-2">
@@ -11,7 +14,12 @@
       [value]="newLabel()"
       (input)="newLabel.set($any($event.target).value)"
       (keydown.enter)="create()" />
-    <button hlmBtn size="sm" [disabled]="!newLabel().trim()" (click)="create()">
+    <button
+      hlmBtn
+      size="sm"
+      class="h-8"
+      [disabled]="!newLabel().trim()"
+      (click)="create()">
       <ng-icon name="lucidePlus" />
       Create
     </button>
@@ -20,78 +28,135 @@
     <p class="text-xs text-destructive">{{ err }}</p>
   }
 
-  <div class="flex-1 overflow-y-auto rounded-lg border">
-    @for (item of items(); track item.id) {
-      <div hlmItem class="gap-2 px-2 py-1.5">
-        <hlm-item-content class="min-w-0 flex-1 flex-row! items-center! gap-2">
+  <div class="flex min-h-0 flex-1 gap-3">
+    <div class="flex w-40 shrink-0 flex-col gap-2">
+      <div class="relative">
+        <ng-icon
+          name="lucideSearch"
+          class="absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <input
+          hlmInput
+          class="h-8 pl-7"
+          placeholder="Search"
+          [value]="query()"
+          (input)="query.set($any($event.target).value)" />
+      </div>
+      <div class="flex-1 overflow-y-auto rounded-md border">
+        @for (item of visible(); track item.id) {
+          <button
+            class="flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm"
+            [class]="
+              selectedId() === item.id ? 'bg-accent' : 'hover:bg-muted/50'
+            "
+            [attr.aria-label]="'Select ' + displayName(item)"
+            (click)="select(item.id)">
+            <span
+              class="size-2.5 shrink-0 rounded-full"
+              [style.background]="item.color"></span>
+            <span class="min-w-0 flex-1 truncate">{{ displayName(item) }}</span>
+            <span class="shrink-0 text-xs text-muted-foreground tabular-nums">{{
+              usage(item.id)
+            }}</span>
+          </button>
+        } @empty {
+          <div class="p-3 text-xs text-muted-foreground">
+            {{ query() ? "No matches." : cfg.empty }}
+          </div>
+        }
+      </div>
+    </div>
+
+    <div
+      class="flex min-h-64 flex-1 flex-col gap-4 overflow-y-auto rounded-md border p-3">
+      @if (selected(); as item) {
+        <div>
+          <div class="flex items-center gap-2">
+            <span
+              class="size-3 shrink-0 rounded-full"
+              [style.background]="item.color"></span>
+            <span class="min-w-0 truncate text-sm font-medium">{{
+              displayName(item)
+            }}</span>
+          </div>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Used in {{ usage(item.id) }}
+            {{ usage(item.id) === 1 ? "entry" : "entries" }}
+          </p>
+        </div>
+
+        <div class="flex items-center justify-between gap-2">
+          <span hlmLabel>Color</span>
           <app-color-picker
             [color]="item.color"
             (colorChange)="setColor(item.id, $event)"
             [label]="displayName(item)" />
-          @if (renamingId() === item.id) {
+        </div>
+
+        <div class="flex flex-col gap-1.5">
+          <span hlmLabel>Rename</span>
+          <div class="flex items-center gap-1.5">
             <input
-              #rename
               hlmInput
-              class="h-7 w-full"
+              class="h-8 flex-1"
               [value]="renameValue()"
               (input)="renameValue.set($any($event.target).value)"
-              (keydown.enter)="commitRename(item.id)"
-              (keydown.escape)="cancelRename()"
-              (blur)="commitRename(item.id)" />
-          } @else if (confirmId() === item.id) {
-            <span class="min-w-0 truncate text-sm text-destructive">
-              Delete "{{ displayName(item) }}"? {{ usage(item.id) }}
-              {{ usage(item.id) === 1 ? "entry" : "entries" }} will lose this
-              {{ cfg.noun }}.
-            </span>
-          } @else {
+              (keydown.enter)="$event.preventDefault(); commitRename()"
+              (keydown.escape)="$event.stopPropagation(); revertRename()" />
             <button
-              class="min-w-0 flex-1 truncate text-left text-sm hover:underline"
-              [attr.aria-label]="'Rename ' + displayName(item)"
-              (click)="startRename(item)">
-              {{ displayName(item) }}
+              hlmBtn
+              variant="secondary"
+              size="icon-sm"
+              aria-label="Save name"
+              [disabled]="!renameDirty()"
+              (click)="commitRename()">
+              <ng-icon name="lucideCheck" />
             </button>
-          }
-        </hlm-item-content>
-        <span
-          hlmBadge
-          variant="secondary"
-          class="shrink-0 text-xs tabular-nums"
-          [title]="countLabel(item.id)">
-          {{ usage(item.id) }}
-        </span>
-        <hlm-item-actions class="shrink-0">
-          @if (confirmId() === item.id) {
+          </div>
+        </div>
+
+        <div class="mt-auto flex flex-col gap-1.5">
+          <span hlmLabel>Delete</span>
+          @if (confirming()) {
+            <p class="text-xs text-destructive">
+              {{ usage(item.id) }}
+              {{ usage(item.id) === 1 ? "entry" : "entries" }} will lose this
+              {{ cfg.noun }}. Delete anyway?
+            </p>
+            <div class="flex gap-1.5">
+              <button
+                hlmBtn
+                variant="outline"
+                size="sm"
+                class="flex-1"
+                (click)="confirming.set(false)">
+                Cancel
+              </button>
+              <button
+                hlmBtn
+                variant="destructive"
+                size="sm"
+                class="flex-1"
+                (click)="confirmDelete()">
+                <ng-icon name="lucideTrash2" /> Delete
+              </button>
+            </div>
+          } @else {
             <button
               hlmBtn
               variant="outline"
               size="sm"
-              (click)="confirmId.set(null)">
-              Cancel
-            </button>
-            <button
-              hlmBtn
-              variant="destructive"
-              size="sm"
-              (click)="confirmDelete(item.id)">
-              <ng-icon name="lucideTrash2" />
-              Delete
-            </button>
-          } @else {
-            <button
-              hlmBtn
-              variant="ghost"
-              size="icon-sm"
-              class="text-destructive hover:text-destructive"
-              [attr.aria-label]="'Delete ' + displayName(item)"
-              (click)="askDelete(item.id)">
-              <ng-icon name="lucideTrash2" />
+              class="w-full text-destructive hover:text-destructive"
+              (click)="askDelete()">
+              <ng-icon name="lucideTrash2" /> Delete {{ cfg.noun }}
             </button>
           }
-        </hlm-item-actions>
-      </div>
-    } @empty {
-      <div class="p-3 text-sm text-muted-foreground">{{ cfg.empty }}</div>
-    }
+        </div>
+      } @else {
+        <hlm-empty class="flex-1">
+          <p hlmEmptyTitle>Select a {{ cfg.noun }}</p>
+          <p hlmEmptyDescription>Its details show up here.</p>
+        </hlm-empty>
+      }
+    </div>
   </div>
 </div>

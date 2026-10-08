@@ -109,8 +109,13 @@ running-only line.
   check on the active one), and a **Data** section with CSV
   **Export**/**Import**. Theme and accent persist in the `settings` table and
   apply via `data-*` on `<html>`.
-- **Projects / Tags** — the shared reference manager (search, create, rename,
-  delete with usage counts).
+- **Projects / Tags** — shared reference manager, one component for both
+  kinds (variant B "list + inspector"): left pane = live search box, Create
+  row, and the list (dot, name, usage count, two-step delete icon); right
+  pane = inspector for the selected row — swatch + palette picker, Rename
+  (Save on click or Enter, Esc reverts locally without closing the dialog),
+  usage section, and a two-step Delete that shows how many entries use the
+  ref. Nothing is committed on blur.
 - **Entry edit** — description, start date (calendar, future days disabled),
   start time, end time (or duration — editing one updates the other), project
   picker, tag picker; the end-of-entry ("Today · 12:35") is displayed.
