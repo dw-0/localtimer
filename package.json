@@ -18,7 +18,8 @@
     "backend:lint": "npx nx run backend:lint",
     "backend:test": "npx nx run backend:test",
     "tauri:dev": "tauri dev --config apps/backend/tauri.conf.json",
-    "tauri:build": "tauri build --config apps/backend/tauri.conf.json"
+    "tauri:build": "tauri build --config apps/backend/tauri.conf.json",
+    "e2e": "playwright test --config e2e/playwright.config.ts"
   },
   "dependencies": {
     "@angular/cdk": "22.0.0",
@@ -58,6 +59,7 @@
     "@nx/js": "23.2.1",
     "@nx/web": "23.2.1",
     "@nx/workspace": "23.2.1",
+    "@playwright/test": "^1.64.0",
     "@schematics/angular": "~22.0.4",
     "@spartan-ng/cli": "^1.5.0",
     "@swc/helpers": "~0.5.18",
