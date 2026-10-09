@@ -322,7 +322,9 @@ describe("TimerHeader", () => {
       'input[placeholder^="What are you working on"]',
     ) as HTMLInputElement;
 
-    expect(el.querySelector('button[aria-label="Clear description"]')).toBeNull();
+    expect(
+      el.querySelector('button[aria-label="Clear description"]'),
+    ).toBeNull();
 
     input.value = "my work";
     input.dispatchEvent(new Event("input"));

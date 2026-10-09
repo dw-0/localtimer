@@ -3,10 +3,10 @@ import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideFolders,
   lucidePlay,
-  lucideX,
   lucideSettings,
   lucideSquare,
   lucideTags,
+  lucideX,
 } from "@ng-icons/lucide";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
