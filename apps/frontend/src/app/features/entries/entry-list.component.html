@@ -47,15 +47,19 @@
                     (keydown)="onGroupRowKeydown($event, g)">
                     <button
                       hlmCollapsibleTrigger
-                      class="w-7 shrink-0 rounded border px-1.5 py-0.5 text-xs tabular-nums transition-colors"
+                      class="flex size-7 shrink-0 items-center justify-center rounded border text-xs tabular-nums transition-colors"
                       (click)="$event.stopPropagation()"
                       [class]="
                         isOpen(g.key)
                           ? 'border-primary bg-primary text-primary-foreground'
                           : 'border-border bg-muted/40 text-muted-foreground hover:bg-muted'
                       "
-                      [attr.aria-label]="'Show or hide entries'">
-                      {{ g.entries.length }}
+                      [attr.aria-label]="'Show or hide ' + g.entries.length + ' entries'">
+                      @if (g.entries.length > 9) {
+                        9+
+                      } @else {
+                        {{ g.entries.length }}
+                      }
                     </button>
                     <div
                       class="flex min-h-12 min-w-0 flex-col justify-center gap-1">

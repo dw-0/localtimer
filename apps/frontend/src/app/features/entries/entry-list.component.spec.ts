@@ -223,6 +223,19 @@ describe("EntryList", () => {
     expect(group.getAttribute("data-state")).toBe("closed");
   });
 
+  it("caps the count box at '9+' while the aria-label keeps the exact count", async () => {
+    for (let i = 0; i < 10; i++) {
+      const [h, m] = [9, 5 + i];
+      await seedEntry(exec, "focus", isoAt(0, `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`), 60);
+    }
+    const el = (await createList()).nativeElement as HTMLElement;
+    const trigger = el.querySelector(
+      'div[data-slot="collapsible"] div[data-slot="collapsible"] button[data-slot="collapsible-trigger"]',
+    ) as HTMLElement;
+    expect(trigger.textContent?.trim()).toBe("9+");
+    expect(trigger.getAttribute("aria-label")).toBe("Show or hide 10 entries");
+  });
+
   it("refreshes when a new entry is persisted by the timer", async () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
