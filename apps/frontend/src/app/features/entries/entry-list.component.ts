@@ -83,6 +83,22 @@ export class EntryList {
       );
   });
 
+  /** Seconds across all entries of the current calendar month. */
+  readonly monthTotal = computed(() => {
+    const now = new Date();
+    const start = dayOf(new Date(now.getFullYear(), now.getMonth(), 1));
+    const end = dayOf(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+    return this.store
+      .entries()
+      .reduce(
+        (sum, e) =>
+          dayOf(e.startedAt) >= start && dayOf(e.startedAt) <= end
+            ? sum + e.duration
+            : sum,
+        0,
+      );
+  });
+
   /** Timer-style 00:00:00 for entries and group totals. */
   timeFmt(seconds: number): string {
     return durationHms(seconds);
@@ -92,6 +108,13 @@ export class EntryList {
   dayTotalFmt(seconds: number): string {
     return daySummary(seconds);
   }
+  /** UI-only total view: false = week, true = month. */
+  readonly showMonth = signal(false);
+
+  toggleTotal(): void {
+    this.showMonth.update((v) => !v);
+  }
+
   /** UI-only group collapse state (not persisted). Multi-entry rows start collapsed. */
   private readonly openState = signal<Record<string, boolean>>({});
   private readonly dayOpenState = signal<Record<string, boolean>>({});
