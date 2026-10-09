@@ -13,23 +13,39 @@ export function serializeCsv(
   return rows.map((r) => r.map(csvField).join(",")).join("\r\n");
 }
 
-/** RFC 4180 parser; tolerates LF, CR, and CRLF line endings. */
-export function parseCsv(text: string): string[][] {
+export interface ParsedCsv {
+  /** All records, header first. */
+  rows: string[][];
+  /** lines[i] = physical file line (1-based) where record i starts. */
+  lines: number[];
+}
+
+/**
+ * RFC 4180 parser. Tolerates LF, CR, CRLF, and a UTF-8 BOM (Excel writes one;
+ * it would otherwise corrupt the first header cell). Throws when the file ends
+ * inside a quoted field — a truncated export the rest of which can't be trusted.
+ */
+export function parseCsv(text: string): ParsedCsv {
+  const s = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   const rows: string[][] = [];
+  const lines: number[] = [];
   let row: string[] = [];
   let field = "";
   let inQuotes = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
+  let line = 1;
+  let rowLine = 1;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
     if (inQuotes) {
       if (c === '"') {
-        if (text[i + 1] === '"') {
+        if (s[i + 1] === '"') {
           field += '"';
           i++;
         } else {
           inQuotes = false;
         }
       } else {
+        if (c === "\n") line++;
         field += c;
       }
     } else if (c === '"' && field === "") {
@@ -40,20 +56,30 @@ export function parseCsv(text: string): string[][] {
       row.push(field);
       field = "";
     } else if (c === "\n" || c === "\r") {
-      if (c === "\r" && text[i + 1] === "\n") i++;
-      row.push(field);
+      if (c === "\r" && s[i + 1] === "\n") i++;
+      // A fully blank line (no fields, empty field) is not a record.
+      if (row.length > 0 || field !== "") {
+        row.push(field);
+        rows.push(row);
+        lines.push(rowLine);
+      }
       field = "";
-      rows.push(row);
       row = [];
+      line++;
+      rowLine = line;
     } else {
       field += c;
     }
   }
+  if (inQuotes) {
+    throw new Error(`Unterminated quoted field at line ${line}`);
+  }
   if (field !== "" || row.length > 0) {
     row.push(field);
     rows.push(row);
+    lines.push(rowLine);
   }
-  return rows;
+  return { rows, lines };
 }
 
 /** Toggl duration "HH:MM:SS" to exact seconds; null when malformed. */
@@ -64,4 +90,219 @@ export function parseHms(value: string): number | null {
     return null;
   }
   return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+}
+
+const p2 = (n: number) => String(n).padStart(2, "0");
+
+/* ------------------------------------------------------------------ *
+ * Format detection + per-row validation
+ *
+ * Detection is by column *names* (case-insensitive, any order), not by
+ * position: the newer Toggl export starts with "User", the older with
+ * "Email", and a BOM can prefix either.
+ * ------------------------------------------------------------------ */
+
+export type CsvFormat = "ours" | "toggl";
+
+export function detectFormat(header: readonly string[]): CsvFormat | null {
+  const h = header.map((x) => x.trim().toLowerCase());
+  const has = (...names: string[]) => names.every((n) => h.includes(n));
+  if (has("id", "description", "start", "duration")) return "ours";
+  if (has("start date", "start time", "duration")) return "toggl";
+  return null;
+}
+
+export interface ColumnRule {
+  /** Header name, for display. */
+  name: string;
+  /** Human-readable error message, or null when the value is valid. */
+  check: (value: string) => string | null;
+  /** Best-effort corrected value, or null when unfixable. */
+  fix?: (value: string) => string | null;
+}
+
+export interface RowSpec {
+  /** One rule per file column, in file order. */
+  columns: ColumnRule[];
+}
+
+function realDate(y: number, m: number, d: number): boolean {
+  const dt = new Date(y, m - 1, d);
+  return (
+    dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d
+  );
+}
+
+/** "2025-1-5" / "2025/1/5" -> "2025-01-05"; null when it isn't a real date. */
+export function fixDate(value: string): string | null {
+  const m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(value.trim());
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (!realDate(y, mo, d)) return null; // 2025-02-30 is not a date
+  return `${y}-${p2(mo)}-${p2(d)}`;
+}
+
+const checkDate = (v: string): string | null =>
+  /^\d{4}-\d{2}-\d{2}$/.test(v.trim())
+    ? null
+    : `Date must be YYYY-MM-DD (got "${v.trim()}")`;
+
+/** "10:30" -> "10:30:00", trims whitespace; null when unfixable. */
+export function fixTime(value: string): string | null {
+  const t = value.trim();
+  let m = /^(\d{1,2}):(\d{2}):(\d{2})$/.exec(t);
+  if (m) {
+    if (Number(m[1]) > 23) return null; // 24:00 as a start time is nonsense
+    return `${p2(Number(m[1]))}:${m[2]}:${m[3]}`;
+  }
+  m = /^(\d{1,2}):(\d{2})$/.exec(t);
+  if (m) {
+    if (Number(m[1]) > 23) return null;
+    return `${p2(Number(m[1]))}:${m[2]}:00`;
+  }
+  return null;
+}
+
+const checkTime = (v: string): string | null => {
+  const t = v.trim();
+  const m = /^(\d{1,2}):(\d{2}):(\d{2})$/.exec(t);
+  return m && Number(m[1]) <= 23 ? null : `Time must be HH:MM:SS (got "${t}")`;
+};
+
+/** "1:30" -> "1:30:00", "3600" -> "1:00:00"; null when unfixable. */
+export function fixHms(value: string): string | null {
+  const t = value.trim();
+  if (parseHms(t) !== null) return t;
+  let m = /^(\d{1,3}):(\d{1,2})$/.exec(t);
+  if (m && Number(m[2]) <= 59) {
+    const fixed = `${m[1]}:${m[2]}:00`;
+    return parseHms(fixed) !== null ? fixed : null;
+  }
+  m = /^\d+$/.exec(t);
+  if (m) {
+    // Whole string is digits (the regex matched all of it).
+    const total = Number(t);
+    if (total > 23 * 100 * 3600) return null;
+    return `${Math.floor(total / 3600)}:${p2(
+      Math.floor((total % 3600) / 60),
+    )}:${p2(total % 60)}`;
+  }
+  return null;
+}
+
+const checkHms = (v: string): string | null =>
+  parseHms(v) === null ? `Duration must be HH:MM:SS (got "${v.trim()}")` : null;
+
+/** "2026-10-02 08:30:15+02:00" -> "2026-10-02T08:30:15+02:00" (space -> T). */
+function fixIso(value: string): string | null {
+  const t = value.trim();
+  const m =
+    /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?([+-]\d{2}:\d{2}|Z)?$/.exec(
+      t,
+    );
+  if (!m || Number.isNaN(Date.parse(t.replace(" ", "T")))) return null;
+  return t.replace(" ", "T");
+}
+
+const checkIso = (v: string): string | null => {
+  const t = v.trim();
+  if (!t) return "Start is empty";
+  const ok =
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?([+-]\d{2}:\d{2}|Z)?$/.test(
+      t,
+    ) && !Number.isNaN(Date.parse(t));
+  return ok
+    ? null
+    : `Start must be ISO 8601, e.g. 2026-10-02T08:30:15+02:00 (got "${t}")`;
+};
+
+const checkInt = (v: string): string | null =>
+  /^\d+$/.test(v.trim())
+    ? null
+    : `Duration must be a whole number of seconds (got "${v.trim()}")`;
+
+function fixInt(value: string): string | null {
+  const t = value.trim();
+  if (/^\d+$/.test(t)) return t;
+  const m = /^(\d+)\.0+$/.exec(t); // "3600.0" -> "3600"
+  return m ? m[1] : null;
+}
+
+/** The rules each format enforces, keyed by (normalized) column name. */
+const TOGGL_RULES = new Map<string, Omit<ColumnRule, "name">>([
+  ["start date", { check: checkDate, fix: fixDate }],
+  ["start time", { check: checkTime, fix: fixTime }],
+  ["duration", { check: checkHms, fix: fixHms }],
+]);
+const OURS_RULES = new Map<string, Omit<ColumnRule, "name">>([
+  ["start", { check: checkIso, fix: fixIso }],
+  ["duration", { check: checkInt, fix: fixInt }],
+]);
+
+/**
+ * One rule per file column, in file order. Consumed columns (dates, times,
+ * durations) validate; free-form ones (description, project, tags, …)
+ * accept anything, so a row fails only when a column we *use* is broken.
+ */
+export function specFor(format: CsvFormat, header: readonly string[]): RowSpec {
+  const rules = format === "toggl" ? TOGGL_RULES : OURS_RULES;
+  return {
+    columns: header.map((name) => {
+      const r = rules.get(name.trim().toLowerCase());
+      return {
+        name: name.trim(),
+        check: r ? r.check : () => null,
+        fix: r?.fix,
+      };
+    }),
+  };
+}
+
+export interface RowCheck {
+  /** Per-column error message, or null when the column is fine. */
+  messages: (string | null)[];
+  /** Row-level problem (wrong field count), or null. */
+  rowMessage: string | null;
+  /** Best-effort corrected row, or null when nothing is fixable. */
+  fixed: string[] | null;
+  ok: boolean;
+}
+
+/**
+ * Validate one record against its spec. `values` may be shorter or longer
+ * than the header; a length mismatch is reported as a row-level message and
+ * the row is padded/truncated before column checks run, so the derived
+ * messages describe the corrected shape.
+ */
+export function checkRow(spec: RowSpec, values: readonly string[]): RowCheck {
+  const expected = spec.columns.length;
+  let rowMessage: string | null = null;
+  let target = values;
+  if (values.length !== expected) {
+    rowMessage = `Row has ${values.length} fields, expected ${expected}`;
+    target =
+      values.length < expected
+        ? [...values, ...Array<string>(expected - values.length).fill("")]
+        : values.slice(0, expected);
+  }
+  let fixable = true;
+  const messages: (string | null)[] = [];
+  const fixed: string[] = [];
+  for (let i = 0; i < expected; i++) {
+    const v = target[i] ?? "";
+    const message = spec.columns[i].check(v);
+    messages.push(message);
+    if (message) {
+      const fix = spec.columns[i].fix;
+      const f = fix ? fix(v) : null;
+      if (!f) fixable = false;
+      fixed.push(f ?? v);
+    } else {
+      fixed.push(v);
+    }
+  }
+  const ok = rowMessage === null && messages.every((m) => m === null);
+  return { messages, rowMessage, fixed: ok || !fixable ? null : fixed, ok };
 }

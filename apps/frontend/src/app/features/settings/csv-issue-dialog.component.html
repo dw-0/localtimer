@@ -1,0 +1,55 @@
+<div class="flex min-w-0 flex-col gap-4">
+  <hlm-dialog-header>
+    <div hlmDialogTitle>Fix row {{ issue.row }}</div>
+    <p class="text-sm text-muted-foreground">
+      Row {{ issue.row }} of {{ issue.total }} · line {{ issue.line }} ·
+      {{ issue.file }}
+    </p>
+  </hlm-dialog-header>
+
+  @if (issue.rowMessage) {
+    <p class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+      {{ issue.rowMessage }}
+    </p>
+  }
+
+  <div class="grid grid-cols-2 gap-x-4 gap-y-3">
+    @for (c of issue.columns; track c.name; let i = $index) {
+      <label class="flex min-w-0 flex-col gap-1.5 text-sm">
+        <span hlmLabel>{{ c.name }}</span>
+        <input
+          hlmInput
+          class="h-8 min-w-0"
+          [value]="values()[i]"
+          (input)="onColumnInput(i, $any($event.target).value)" />
+        @if (errors()[i]; as err) {
+          <span class="text-xs text-destructive">{{ err }}</span>
+        }
+      </label>
+    }
+  </div>
+
+  <hlm-dialog-footer>
+    <button
+      hlmBtn
+      variant="ghost"
+      size="sm"
+      class="text-destructive"
+      (click)="skip()">
+      <ng-icon name="lucideX" /> Skip row
+    </button>
+    <div class="flex-1"></div>
+    @if (anyFixable) {
+      <button hlmBtn variant="secondary" size="sm" (click)="autoFix()">
+        <ng-icon name="lucideSparkles" /> Auto-Fix
+      </button>
+    }
+    <button
+      hlmBtn
+      size="sm"
+      [disabled]="!allValid()"
+      (click)="continueImport()">
+      Continue
+    </button>
+  </hlm-dialog-footer>
+</div>

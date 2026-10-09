@@ -1,7 +1,18 @@
 import { TestBed } from "@angular/core/testing";
 import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
-import { csvField, parseCsv, parseHms, serializeCsv } from "./csv";
-import { CsvService, OURS_COLUMNS } from "./csv.service";
+import {
+  checkRow,
+  csvField,
+  detectFormat,
+  fixDate,
+  fixHms,
+  fixTime,
+  parseCsv,
+  parseHms,
+  serializeCsv,
+  specFor,
+} from "./csv";
+import { CsvService, ImportIssue, OURS_COLUMNS } from "./csv.service";
 import { EntriesService } from "./entries.service";
 import { EXECUTOR } from "./executor";
 import { ProjectsService } from "./projects.service";
@@ -22,17 +33,223 @@ describe("csv (pure)", () => {
       ["2", "", "", "", "", "5", ""],
     ];
     const crlf = serializeCsv(rows);
-    expect(parseCsv(crlf)).toEqual(rows);
-    expect(parseCsv(crlf.replace(/\r\n/g, "\n"))).toEqual(rows);
-    expect(parseCsv(crlf + "\r\n")).toEqual(rows); // trailing newline
+    expect(parseCsv(crlf).rows).toEqual(rows);
+    expect(parseCsv(crlf.replace(/\r\n/g, "\n")).rows).toEqual(rows);
+    expect(parseCsv(crlf + "\r\n").rows).toEqual(rows); // trailing newline
   });
 
   it("parseCsv: a stray mid-field quote is a literal, not a state-machine desync", () => {
-    const rows = parseCsv('a,he said "hi\r\nb,c\n');
+    const rows = parseCsv('a,he said "hi\r\nb,c\n').rows;
     expect(rows).toEqual([
       ["a", 'he said "hi'],
       ["b", "c"],
     ]);
+  });
+
+  it("parseCsv strips a UTF-8 BOM so the first header cell is clean", () => {
+    const parsed = parseCsv(
+      "\uFEFFUser,Email\r\nbob@example.com,bob@example.com",
+    );
+    expect(parsed.rows).toEqual([
+      ["User", "Email"],
+      ["bob@example.com", "bob@example.com"],
+    ]);
+  });
+
+  it("parseCsv tracks the physical line each record starts on", () => {
+    const parsed = parseCsv("a,b\r\n1,2\n3,4\n\n5,6");
+    expect(parsed.rows).toEqual([
+      ["a", "b"],
+      ["1", "2"],
+      ["3", "4"],
+      ["5", "6"],
+    ]);
+    expect(parsed.lines).toEqual([1, 2, 3, 5]);
+  });
+
+  it("parseCsv counts a record that spans embedded newlines from its first line", () => {
+    const parsed = parseCsv('h1,h2\n"x\ny",z\n5,6');
+    expect(parsed.rows).toEqual([
+      ["h1", "h2"],
+      ["x\ny", "z"],
+      ["5", "6"],
+    ]);
+    expect(parsed.lines).toEqual([1, 2, 4]);
+  });
+
+  it("parseCsv throws on an unterminated quoted field (truncated file)", () => {
+    expect(() => parseCsv('a,b\n1,"unterminated')).toThrow(/unterminated/i);
+  });
+
+  it("detectFormat: the new 13-column Toggl export (User first, any order/case)", () => {
+    const v13 = [
+      "User",
+      "Email",
+      "Client",
+      "Project",
+      "Task",
+      "Description",
+      "Billable",
+      "Start date",
+      "Start time",
+      "End date",
+      "End time",
+      "Duration",
+      "Tags",
+    ];
+    expect(detectFormat(v13)).toBe("toggl");
+    expect(detectFormat(v13.map((h) => h.toLowerCase()))).toBe("toggl");
+    expect(detectFormat([...v13].reverse())).toBe("toggl");
+    // older 12-column export, email first
+    expect(detectFormat(v13.slice(1))).toBe("toggl");
+  });
+
+  it("detectFormat: the Localtimer export, in any order or case", () => {
+    const ours = [
+      "id",
+      "description",
+      "project",
+      "start",
+      "end",
+      "duration",
+      "tags",
+    ];
+    expect(detectFormat(ours)).toBe("ours");
+    expect(detectFormat(ours.map((h) => h.toUpperCase()).reverse())).toBe(
+      "ours",
+    );
+  });
+
+  it("detectFormat: unknown shapes are null", () => {
+    expect(detectFormat(["foo", "bar"])).toBeNull();
+    expect(detectFormat(["email", "duration"])).toBeNull(); // not enough toggl columns
+    expect(detectFormat([])).toBeNull();
+  });
+
+  it("fixDate pads and normalizes separators, rejects impossible dates", () => {
+    expect(fixDate("2025-1-5")).toBe("2025-01-05");
+    expect(fixDate("2025/1/5")).toBe("2025-01-05");
+    expect(fixDate("  2025-01-05  ")).toBe("2025-01-05");
+    expect(fixDate("2025-02-30")).toBeNull(); // not a real date
+    expect(fixDate("2025-13-01")).toBeNull();
+    expect(fixDate("25-01-05")).toBeNull(); // 2-digit years are a guess we won't make
+    expect(fixDate("")).toBeNull();
+  });
+
+  it("fixTime adds missing seconds, trims whitespace, rejects junk", () => {
+    expect(fixTime("10:30")).toBe("10:30:00");
+    expect(fixTime(" 7:05 ")).toBe("07:05:00");
+    expect(fixTime(" 07:05:09 ")).toBe("07:05:09");
+    expect(fixTime("24:00:00")).toBeNull(); // 24h as a start time is nonsense
+    expect(fixTime("10:5")).toBeNull(); // ambiguous, no best-effort
+    expect(fixTime("")).toBeNull();
+  });
+
+  it("fixHms completes h:mm, expands bare seconds, rejects junk", () => {
+    expect(fixHms("1:30")).toBe("1:30:00");
+    expect(fixHms("3600")).toBe("1:00:00");
+    expect(fixHms(" 00:30:00 ")).toBe("00:30:00");
+    expect(fixHms("99:99:99")).toBeNull();
+    expect(fixHms("1:60")).toBeNull();
+    expect(fixHms("")).toBeNull();
+  });
+
+  it("specFor puts a rule on every file column; only consumed ones validate", () => {
+    const spec = specFor("toggl", [
+      "User",
+      "Email",
+      "Client",
+      "Project",
+      "Task",
+      "Description",
+      "Billable",
+      "Start date",
+      "Start time",
+      "End date",
+      "End time",
+      "Duration",
+      "Tags",
+    ]);
+    expect(spec.columns).toHaveLength(13);
+    const date = spec.columns[7].check;
+    const time = spec.columns[8].check;
+    const dur = spec.columns[11].check;
+    expect(date("2025-01-05")).toBeNull();
+    expect(date("2025-1-5")).toMatch(/YYYY-MM-DD/);
+    expect(time("08:50:01")).toBeNull();
+    expect(time("10:30")).toMatch(/HH:MM:SS/);
+    expect(dur("00:38:44")).toBeNull();
+    expect(dur("not-a-time")).toMatch(/HH:MM:SS/);
+    // free-form columns never fail
+    for (const i of [0, 1, 2, 3, 4, 5, 6, 9, 12]) {
+      expect(spec.columns[i].check("anything at all")).toBeNull();
+    }
+  });
+
+  it("checkRow: clean row passes; failing columns carry message + fix", () => {
+    const spec = specFor("toggl", [
+      "Project",
+      "Description",
+      "Start date",
+      "Start time",
+      "Duration",
+    ]);
+    const clean = checkRow(spec, [
+      "web",
+      "work",
+      "2025-01-05",
+      "08:50:01",
+      "00:38:44",
+    ]);
+    expect(clean.ok).toBe(true);
+    expect(clean.rowMessage).toBeNull();
+    expect(clean.messages.every((m) => m === null)).toBe(true);
+    expect(clean.fixed).toBeNull();
+
+    const bad = checkRow(spec, ["web", "work", "2025-1-5", "10:30", "1:30"]);
+    expect(bad.ok).toBe(false);
+    expect(bad.rowMessage).toBeNull();
+    expect(bad.messages[2]).toMatch(/YYYY-MM-DD/);
+    expect(bad.messages[3]).toMatch(/HH:MM:SS/);
+    expect(bad.messages[4]).toMatch(/HH:MM:SS/);
+    expect(bad.fixed).toEqual([
+      "web",
+      "work",
+      "2025-01-05",
+      "10:30:00",
+      "1:30:00",
+    ]);
+    // the fix itself must validate cleanly
+    expect(checkRow(spec, bad.fixed!).ok).toBe(true);
+  });
+
+  it("checkRow: a column that fails without a fix makes the row unfixable", () => {
+    const spec = specFor("toggl", ["Duration"]);
+    const bad = checkRow(spec, ["99:99:99"]);
+    expect(bad.ok).toBe(false);
+    expect(bad.messages[0]).not.toBeNull();
+    expect(bad.fixed).toBeNull();
+  });
+
+  it("checkRow: wrong field count is a row-level message with a pad/truncate fix", () => {
+    const spec = specFor("toggl", ["Description", "Start date", "Duration"]);
+    // missing a *required* column: pad is possible but the padded cell still
+    // fails its rule -> no silent fix, the row goes to the dialog
+    const short = checkRow(spec, ["work", "2025-01-05"]);
+    expect(short.ok).toBe(false);
+    expect(short.rowMessage).toMatch(/2 fields, expected 3/);
+    expect(short.messages[2]).toMatch(/Duration must be/);
+    expect(short.fixed).toBeNull();
+
+    // missing an *optional* column: the pad produces a clean row
+    const specOpt = specFor("toggl", ["Description", "Start date", "Tags"]);
+    const shortOpt = checkRow(specOpt, ["work", "2025-01-05"]);
+    expect(shortOpt.fixed).toEqual(["work", "2025-01-05", ""]);
+    expect(checkRow(specOpt, shortOpt.fixed!).ok).toBe(true);
+
+    const long = checkRow(spec, ["work", "2025-01-05", "00:10:00", "extra"]);
+    expect(long.rowMessage).toMatch(/4 fields, expected 3/);
+    expect(long.fixed).toEqual(["work", "2025-01-05", "00:10:00"]);
   });
 
   it("parseHms reads Toggl durations; malformed -> null", () => {
@@ -97,7 +314,7 @@ describe("CsvService", () => {
   it("exports the Localtimer format: header, sorted by start, exact values", async () => {
     await seed();
     const text = await csv.exportText();
-    const rows = parseCsv(text);
+    const rows = parseCsv(text).rows;
     expect(rows[0].join(",")).toEqual(OURS_COLUMNS.join(","));
     // sorted by start ascending, even though list() is newest-first
     expect(rows[1][1]).toBe("");
@@ -126,7 +343,12 @@ describe("CsvService", () => {
     projects = TestBed.inject(ProjectsService);
     tags = TestBed.inject(TagsService);
     const res = await csv.importText(text);
-    expect(res).toEqual({ imported: 2, skipped: 0 });
+    expect(res).toEqual({
+      imported: 2,
+      skipped: 0,
+      fixed: 0,
+      cancelled: false,
+    });
 
     const restored = await entries.list();
     expect(restored).toHaveLength(2);
@@ -157,16 +379,48 @@ describe("CsvService", () => {
         "1,frac,,2026-10-02T08:30:15+02:00,,1.5,\n" +
         "2,ok,,2026-10-02T08:30:15+02:00,,60,\n",
     );
-    expect(res).toEqual({ imported: 1, skipped: 1 });
+    expect(res).toEqual({
+      imported: 1,
+      skipped: 1,
+      fixed: 0,
+      cancelled: false,
+    });
     expect((await entries.list()).map((e) => e.description)).toEqual(["ok"]);
+  });
+
+  it("our-format import fixes a fractional-seconds duration via onIssue", async () => {
+    const res = await csv.importText(
+      "id,description,project,start,end,duration,tags\n" +
+        "1,frac,,2026-10-02T08:30:15+02:00,,1.5,\n" +
+        "2,ok,,2026-10-02T08:30:15+02:00,,60,\n",
+      async (issue) => {
+        const values = issue.columns.map((c) => c.value);
+        values[issue.columns.findIndex((c) => c.name === "duration")] = "1";
+        return { kind: "values", values };
+      },
+    );
+    expect(res).toEqual({
+      imported: 2,
+      skipped: 0,
+      fixed: 1,
+      cancelled: false,
+    });
+    expect((await entries.list()).map((e) => e.description).sort()).toEqual([
+      "frac",
+      "ok",
+    ]);
   });
 
   it("repeated local imports append with fresh ids (no dedupe — spec)", async () => {
     await seed();
     const text = await csv.exportText();
-    const first = await entries.list();
     const res = await csv.importText(text);
-    expect(res).toEqual({ imported: 2, skipped: 0 });
+    expect(res).toEqual({
+      imported: 2,
+      skipped: 0,
+      fixed: 0,
+      cancelled: false,
+    });
     const all = await entries.list();
     expect(all).toHaveLength(4);
     expect(new Set(all.map((e) => e.id)).size).toBe(4); // fresh rows, no dedupe
@@ -178,21 +432,233 @@ describe("CsvService", () => {
         "1,ok,,2026-10-02T08:30:15+02:00,,60,\n" +
         "2,bad,,not-a-date,,60,\n",
     );
-    expect(res).toEqual({ imported: 1, skipped: 1 });
+    expect(res).toEqual({
+      imported: 1,
+      skipped: 1,
+      fixed: 0,
+      cancelled: false,
+    });
     expect((await entries.list()).map((e) => e.description)).toEqual(["ok"]);
   });
 
+  // The shape of the Toggl export the user actually has: BOM, 13 columns,
+  // "User" first. All values are fabricated, not from the real file.
   const TOGGL_HEADER =
-    "Email,Client,Project,Task,Description,Billable,Start date,Start time,End date,End time,Duration,Tags";
-  const TOGGL_SAMPLE = `${TOGGL_HEADER}
+    "User,Email,Client,Project,Task,Description,Billable,Start date,Start time,End date,End time,Duration,Tags";
+  const TOGGL_COL_ORDER = TOGGL_HEADER.split(",");
+
+  function togglRow(overrides: Record<string, string> = {}): string {
+    const cols: Record<string, string> = {
+      User: "test",
+      Email: "test@example.com",
+      Client: "",
+      Project: "web/frontend",
+      Task: "",
+      Description: "chore | fix, docs, review",
+      Billable: "No",
+      "Start date": "2026-09-28",
+      "Start time": "07:00:50",
+      "End date": "2026-09-28",
+      "End time": "08:30:13",
+      Duration: "01:29:23",
+      Tags: "",
+    };
+    Object.assign(cols, overrides);
+    return TOGGL_COL_ORDER.map((name) => csvField(cols[name] ?? "")).join(",");
+  }
+
+  it("imports the current Toggl shape: BOM + User-first 13 columns", async () => {
+    const text =
+      "\uFEFF" +
+      [
+        TOGGL_HEADER,
+        togglRow(),
+        togglRow({ Description: "setup laptop" }),
+      ].join("\r\n");
+    const res = await csv.importText(text, undefined, "toggl-2026.csv");
+    expect(res).toEqual({
+      imported: 2,
+      skipped: 0,
+      fixed: 0,
+      cancelled: false,
+    });
+    const list = await entries.list();
+    expect(list).toHaveLength(2);
+    expect(list[0].startedAt.slice(0, 19)).toBe("2026-09-28T07:00:50");
+    expect(list[0].duration).toBe(5363);
+    const allProjects = await projects.list();
+    expect(allProjects).toHaveLength(1);
+    expect(allProjects[0].name).toBe("web/frontend");
+    expect(list[0].projectId).toBe(allProjects[0].id);
+    expect(await tags.list()).toHaveLength(0); // User/Email/Client/Task/Billable have no local target
+  });
+
+  it("surfaces a bad row via onIssue: line, columns, values, errors, fixes", async () => {
+    const text = [
+      TOGGL_HEADER,
+      togglRow(),
+      togglRow({
+        Description: "draft spec",
+        "Start date": "2026-2-10",
+        "Start time": "10:30",
+        Duration: "1:30",
+        Tags: "docs;planning",
+      }),
+    ].join("\n");
+    const issues: ImportIssue[] = [];
+    const res = await csv.importText(
+      text,
+      async (issue) => {
+        issues.push(issue);
+        // "Auto-Fix": apply every fixable value
+        return {
+          kind: "values",
+          values: issue.columns.map((c) => c.fix ?? c.value),
+        };
+      },
+      "toggl-2025.csv",
+    );
+    expect(res).toEqual({
+      imported: 2,
+      skipped: 0,
+      fixed: 1,
+      cancelled: false,
+    });
+
+    expect(issues).toHaveLength(1);
+    const issue = issues[0];
+    expect(issue.row).toBe(2); // second data row
+    expect(issue.line).toBe(3); // physical file line
+    expect(issue.total).toBe(2);
+    expect(issue.file).toBe("toggl-2025.csv");
+    expect(issue.rowMessage).toBeNull();
+
+    const byName = (n: string) => {
+      const c = issue.columns.find((x) => x.name === n);
+      expect(c).toBeDefined();
+      return c!;
+    };
+    expect(byName("Start date").error).toMatch(/YYYY-MM-DD/);
+    expect(byName("Start date").fix).toBe("2026-02-10");
+    expect(byName("Start time").error).toMatch(/HH:MM:SS/);
+    expect(byName("Start time").fix).toBe("10:30:00");
+    expect(byName("Duration").error).toMatch(/HH:MM:SS/);
+    expect(byName("Duration").fix).toBe("1:30:00");
+    expect(byName("Project").error).toBeNull(); // free-form columns never fail
+    // the live check function re-validates edits
+    expect(byName("Duration").check("1:30")).toMatch(/HH:MM:SS/);
+    expect(byName("Duration").check("01:30:00")).toBeNull();
+
+    const row = (await entries.list()).find(
+      (e) => e.description === "draft spec",
+    );
+    expect(row?.startedAt.slice(0, 19)).toBe("2026-02-10T10:30:00");
+    expect(row?.duration).toBe(5400);
+    const allTags = await tags.list();
+    const labels = row?.tagIds.map(
+      (id) => allTags.find((t) => t.id === id)?.label,
+    );
+    expect(labels).toEqual(["docs", "planning"]);
+  });
+
+  it("skips the row when the resolution says so", async () => {
+    const text = [
+      TOGGL_HEADER,
+      togglRow(),
+      togglRow({ Description: "draft spec", Duration: "99:99:99" }),
+    ].join("\n");
+    const issues: ImportIssue[] = [];
+    const res = await csv.importText(text, async (issue) => {
+      issues.push(issue);
+      expect(issue.columns.find((c) => c.name === "Duration")?.fix).toBeNull();
+      return { kind: "skip" };
+    });
+    expect(res).toEqual({
+      imported: 1,
+      skipped: 1,
+      fixed: 0,
+      cancelled: false,
+    });
+    expect(issues).toHaveLength(1);
+    expect((await entries.list()).map((e) => e.description)).not.toContain(
+      "draft spec",
+    );
+  });
+
+  it("stops the import when the user cancels", async () => {
+    const text = [
+      TOGGL_HEADER,
+      togglRow(),
+      togglRow({ Description: "draft spec", Duration: "junk" }),
+      togglRow({ Description: "never reached" }),
+    ].join("\n");
+    let calls = 0;
+    const res = await csv.importText(text, async () => {
+      calls++;
+      return { kind: "cancel" };
+    });
+    expect(res).toEqual({ imported: 1, skipped: 0, fixed: 0, cancelled: true });
+    expect(calls).toBe(1);
+    expect((await entries.list()).map((e) => e.description)).toEqual([
+      "chore | fix, docs, review",
+    ]);
+  });
+
+  it("never imports values that fail re-validation after editing", async () => {
+    const text = [
+      TOGGL_HEADER,
+      togglRow({
+        "Start date": "2026-2-10",
+        "Start time": "10:30",
+        Duration: "1:30",
+      }),
+    ].join("\n");
+    const res = await csv.importText(text, async (issue) => {
+      // user "fixed" the duration into something still invalid
+      const values = issue.columns.map((c) => c.value);
+      values[issue.columns.findIndex((c) => c.name === "Duration")] =
+        "99:99:99";
+      return { kind: "values", values };
+    });
+    expect(res).toEqual({
+      imported: 0,
+      skipped: 1,
+      fixed: 0,
+      cancelled: false,
+    });
+    expect(await entries.list()).toHaveLength(0);
+  });
+
+  it("without a handler, bad rows are skipped and the import completes", async () => {
+    const text = [
+      TOGGL_HEADER,
+      togglRow(),
+      togglRow({ Description: "bad", Duration: "not-a-time" }),
+    ].join("\n");
+    const res = await csv.importText(text);
+    expect(res).toEqual({
+      imported: 1,
+      skipped: 1,
+      fixed: 0,
+      cancelled: false,
+    });
+  });
+
+  it("imports a legacy 12-column Toggl sample: maps project/description/times, omits the rest", async () => {
+    const legacyHeader =
+      "Email,Client,Project,Task,Description,Billable,Start date,Start time,End date,End time,Duration,Tags";
+    const sample = `${legacyHeader}
 "test@example.com","","web/frontend","","chore | fix, docs, review","No","2026-09-28","07:00:50","2026-09-28","08:30:13","01:29:23",""
 "test@example.com","","cloud/ops","","setup laptop","No","2026-10-01","13:49:41","2026-10-01","14:04:41","00:15:00",""
 "test@example.com","","","","","No","2026-10-03","17:20:33","2026-10-03","17:20:35","00:00:02",""
 "test@example.com","","web/frontend","","bad row","No","2026-10-03","17:20:33","2026-10-03","17:20:35","not-a-time",""`;
-
-  it("imports a real Toggl Time Logs sample: maps project/description/times, omits the rest", async () => {
-    const res = await csv.importText(TOGGL_SAMPLE);
-    expect(res).toEqual({ imported: 3, skipped: 1 });
+    const res = await csv.importText(sample);
+    expect(res).toEqual({
+      imported: 3,
+      skipped: 1,
+      fixed: 0,
+      cancelled: false,
+    });
 
     const list = await entries.list();
     expect(list).toHaveLength(3);
@@ -210,9 +676,14 @@ describe("CsvService", () => {
   });
 
   it("repeated toggl imports append (no dedupe — spec)", async () => {
-    await csv.importText(TOGGL_SAMPLE);
-    await csv.importText(TOGGL_SAMPLE);
-    expect(await entries.list()).toHaveLength(6);
+    const legacyHeader =
+      "Email,Client,Project,Task,Description,Billable,Start date,Start time,End date,End time,Duration,Tags";
+    const sample = `${legacyHeader}
+"test@example.com","","web/frontend","","chore | fix, docs, review","No","2026-09-28","07:00:50","2026-09-28","08:30:13","01:29:23",""
+"test@example.com","","cloud/ops","","setup laptop","No","2026-10-01","13:49:41","2026-10-01","14:04:41","00:15:00",""`;
+    await csv.importText(sample);
+    await csv.importText(sample);
+    expect(await entries.list()).toHaveLength(4);
     expect(await projects.list()).toHaveLength(2); // upserted, not duplicated
   });
 

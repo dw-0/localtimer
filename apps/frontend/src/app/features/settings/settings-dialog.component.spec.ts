@@ -1,7 +1,11 @@
 import { TestBed } from "@angular/core/testing";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
-import { dialogRoot } from "../../../../test-utils/dialog";
+import {
+  buttonIn,
+  dialogRoot,
+  topDialogRoot,
+} from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { parseCsv } from "../../../data/csv";
 import { EXECUTOR } from "../../../data/executor";
@@ -296,7 +300,7 @@ describe("SettingsDialog (from the header)", () => {
 
     expect(captured).not.toBeNull();
     const text = await captured!.text();
-    const rows = parseCsv(text);
+    const rows = parseCsv(text).rows;
     expect(rows[0].join(",")).toBe(
       "id,description,project,start,end,duration,tags",
     );
@@ -344,7 +348,7 @@ describe("SettingsDialog (from the header)", () => {
       string,
     ];
     expect(writtenPath).toBe(defaultPath);
-    expect(parseCsv(text)[0].join(",")).toBe(
+    expect(parseCsv(text).rows[0].join(",")).toBe(
       "id,description,project,start,end,duration,tags",
     );
     expect(localStorage.getItem("localtimer.lastExportDir")).toBe("/exports");
@@ -394,5 +398,120 @@ describe("SettingsDialog (from the header)", () => {
       ),
     ).toEqual(["cloud/ops", "web/frontend"]);
     expect(store.entries()).toHaveLength(3); // the store reloaded with the imported entries
+  });
+
+  // The current 13-column Toggl export (User first, BOM) with one row whose
+  // time and duration need fixing. All values fabricated.
+  const TOGGL_BAD_SAMPLE =
+    "\uFEFFUser,Email,Client,Project,Task,Description,Billable,Start date,Start time,End date,End time,Duration,Tags\r\n" +
+    '"test","test@example.com","","web/frontend","","chore | fix, docs, review","No","2026-09-28","07:00:50","2026-09-28","08:30:13","01:29:23",""\r\n' +
+    '"test","test@example.com","","web/frontend","","draft spec","No","2026-02-10","10:30","2026-02-10","12:00:00","1:30","docs;planning"';
+
+  async function pickFile(dialog: HTMLElement, text: string, name: string) {
+    const input = dialog.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    const file = new File([text], name, { type: "text/csv" });
+    Object.defineProperty(input, "files", { value: [file] });
+    input.dispatchEvent(new Event("change"));
+  }
+
+  it("a bad row opens the issue dialog: live errors, auto-fix, then continue", async () => {
+    const { dialog, fixture } = await openSettings();
+    await pickFile(dialog, TOGGL_BAD_SAMPLE, "toggl-2025.csv");
+    await flush();
+    await flush();
+    fixture.detectChanges();
+
+    const issue = topDialogRoot();
+    expect(issue.textContent).toContain("Fix row 2");
+    expect(issue.textContent).toMatch(/line 3/);
+    expect(issue.textContent).toContain("toggl-2025.csv");
+
+    const inputs = [...issue.querySelectorAll("input")].filter(
+      (i) => (i as HTMLInputElement).type !== "file",
+    ) as HTMLInputElement[];
+    expect(inputs).toHaveLength(13);
+    expect(inputs[8].value).toBe("10:30"); // Start time
+    expect(inputs[11].value).toBe("1:30"); // Duration
+    expect(issue.textContent).toContain("HH:MM:SS"); // the validation errors
+
+    const cont = buttonIn(issue, "Continue");
+    expect(cont.disabled).toBe(true);
+
+    buttonIn(issue, "Auto-Fix").click();
+    await flush();
+    fixture.detectChanges();
+    expect(inputs[8].value).toBe("10:30:00");
+    expect(inputs[11].value).toBe("1:30:00");
+    expect(cont.disabled).toBe(false);
+    expect(issue.textContent).not.toContain("HH:MM:SS");
+
+    cont.click();
+    await flush();
+    await flush();
+    fixture.detectChanges();
+    await flush();
+
+    expect(await exec.select("SELECT COUNT(*) AS c FROM time_entries")).toEqual(
+      [{ c: 2 }],
+    );
+    const rows = (await exec.select(
+      `SELECT e.description, e.started_at, e.duration,
+              COALESCE((SELECT group_concat(t.tag_id) FROM entry_tags t WHERE t.entry_id = e.id), '') AS tag_ids
+       FROM time_entries e ORDER BY e.duration`,
+    )) as unknown as Record<string, string>[];
+    expect(rows[0].description).toBe("chore | fix, docs, review");
+    expect(Number(rows[0].duration)).toBe(5363);
+    expect(rows[1].description).toBe("draft spec");
+    expect(rows[1].started_at.startsWith("2026-02-10T10:30:00")).toBe(true);
+    expect(Number(rows[1].duration)).toBe(5400);
+    expect(rows[1].tag_ids).toBe("1,2");
+    expect(
+      (await exec.select("SELECT label FROM tags ORDER BY label")).map(
+        (r) => r.label,
+      ),
+    ).toEqual(["docs", "planning"]);
+  });
+
+  it("skipping the row in the issue dialog discards only that row", async () => {
+    const { dialog } = await openSettings();
+    await pickFile(dialog, TOGGL_BAD_SAMPLE, "toggl-2025.csv");
+    await flush();
+    await flush();
+    const issue = topDialogRoot();
+    buttonIn(issue, "Skip row").click();
+    await flush();
+    await flush();
+    await flush();
+
+    const rows = (await exec.select(
+      "SELECT description FROM time_entries",
+    )) as unknown as { description: string }[];
+    expect(rows.map((r) => r.description)).toEqual([
+      "chore | fix, docs, review",
+    ]);
+  });
+
+  it("pressing Escape cancels the rest of the import, keeping what was imported", async () => {
+    const { dialog } = await openSettings();
+    await pickFile(dialog, TOGGL_BAD_SAMPLE, "toggl-2025.csv");
+    await flush();
+    await flush();
+    const issue = topDialogRoot();
+    issue.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    await flush();
+    await flush();
+    await flush();
+
+    // row 1 imported before the bad row; the import stopped at the cancel
+    const rows = (await exec.select(
+      "SELECT description FROM time_entries",
+    )) as unknown as { description: string }[];
+    expect(rows.map((r) => r.description)).toEqual([
+      "chore | fix, docs, review",
+    ]);
   });
 });

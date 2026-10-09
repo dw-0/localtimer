@@ -3,6 +3,7 @@ import {
   ElementRef,
   computed,
   inject,
+  signal,
   viewChild,
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
@@ -13,10 +14,16 @@ import { HlmButton } from "@spartan-ng/helm/button";
 import {
   HlmDialogFooter,
   HlmDialogHeader,
+  HlmDialogService,
   HlmDialogTitle,
 } from "@spartan-ng/helm/dialog";
 import { HlmLabel } from "@spartan-ng/helm/label";
-import { CsvService } from "../../../data/csv.service";
+import { firstValueFrom } from "rxjs";
+import {
+  CsvService,
+  ImportIssue,
+  ImportResolution,
+} from "../../../data/csv.service";
 import { TimeStore } from "../../../data/time-store";
 import { dayOf } from "../../core/time";
 import {
@@ -25,6 +32,7 @@ import {
   type Accent,
   type Theme,
 } from "./app-settings";
+import { CsvIssueDialog } from "./csv-issue-dialog.component";
 
 export const THEME_OPTIONS: { value: Theme; label: string }[] = [
   { value: "system", label: "System" },
@@ -128,6 +136,7 @@ function exportFileName(now = new Date()): string {
             variant="secondary"
             size="sm"
             class="flex-1"
+            [disabled]="importing()"
             (click)="openImport()">
             <ng-icon name="lucideFileUp" /> Import
           </button>
@@ -151,6 +160,7 @@ function exportFileName(now = new Date()): string {
 export class SettingsDialog {
   readonly s = inject(AppSettings);
   private readonly ref = inject(BrnDialogRef<void>);
+  private readonly dialog = inject(HlmDialogService);
   private readonly csv = inject(CsvService);
   private readonly store = inject(TimeStore);
   private readonly importFile =
@@ -158,6 +168,8 @@ export class SettingsDialog {
   readonly themeOptions = THEME_OPTIONS;
   readonly accentOptions = ACCENT_OPTIONS;
   readonly hasEntries = computed(() => this.store.entries().length > 0);
+  /** True while an import is running (issue dialogs may be open). */
+  readonly importing = signal(false);
 
   onTheme(v: Theme): void {
     this.s.setTheme(v);
@@ -224,18 +236,46 @@ export class SettingsDialog {
     const file = input.files?.[0];
     input.value = "";
     if (!file) return;
+    this.importing.set(true);
     try {
-      const res = await this.csv.importText(await file.text());
-      await this.store.refresh();
-      toast.success(
-        res.skipped > 0
-          ? `Imported ${res.imported} entries, skipped ${res.skipped}`
-          : `Imported ${res.imported} entries`,
+      const res = await this.csv.importText(
+        await file.text(),
+        (issue) => this.openIssueDialog(issue),
+        file.name,
       );
+      await this.store.refresh();
+      if (res.cancelled) {
+        toast.warning(
+          `Import stopped — ${res.imported} entries imported so far`,
+        );
+      } else if (res.skipped > 0 || res.fixed > 0) {
+        const bits = [
+          res.fixed > 0 ? `fixed ${res.fixed}` : null,
+          res.skipped > 0 ? `skipped ${res.skipped}` : null,
+        ]
+          .filter((b) => b !== null)
+          .join(", ");
+        toast.success(`Imported ${res.imported} entries (${bits})`);
+      } else {
+        toast.success(`Imported ${res.imported} entries`);
+      }
     } catch (err) {
       console.error(err);
       toast.error(err instanceof Error ? err.message : "Import failed");
+    } finally {
+      this.importing.set(false);
     }
+  }
+
+  /**
+   * Open the row-issue dialog and wait for its resolution. Dismissing it
+   * (Esc / backdrop) resolves as a cancel of the whole import.
+   */
+  private openIssueDialog(issue: ImportIssue): Promise<ImportResolution> {
+    const ref = this.dialog.open<ImportResolution | undefined>(CsvIssueDialog, {
+      context: { issue },
+    });
+    return firstValueFrom(ref.closed$).then((r) => r ?? { kind: "cancel" });
   }
 
   close(): void {
