@@ -11,23 +11,6 @@
       </div>
     </div>
   } @else {
-    <button
-      type="button"
-      class="flex cursor-pointer items-center gap-2 pt-3 pr-4 pb-1 pl-6 text-sm font-semibold text-muted-foreground tabular-nums"
-      [attr.aria-pressed]="showMonth()"
-      (click)="toggleTotal()">
-      <span class="flex flex-col gap-[3px]">
-        <span
-          class="size-1.5 rounded-full bg-muted-foreground/30"
-          [class.bg-primary]="!showMonth()"></span>
-        <span
-          class="size-1.5 rounded-full bg-muted-foreground/30"
-          [class.bg-primary]="showMonth()"></span>
-      </span>
-      {{ showMonth() ? "Month" : "Week" }} total: {{
-        timeFmt(showMonth() ? monthTotal() : weekTotal())
-      }}
-    </button>
     @for (day of days(); track day.day) {
       <section class="px-4 py-2">
         <div

@@ -15,7 +15,7 @@ import {
 } from "@spartan-ng/helm/empty";
 import { EntryGroup, TimeEntry, groupedByDay } from "../../../data/domain";
 import { TimeStore } from "../../../data/time-store";
-import { dayLabel, dayOf, daySummary, durationHms } from "../../core/time";
+import { dayLabel, daySummary, durationHms } from "../../core/time";
 import { ProjectBadge } from "../projects/project-badge.component";
 import { TagChip } from "../tags/tag-chip.component";
 import { Timer } from "../timer/timer";
@@ -64,41 +64,6 @@ export class EntryList {
   readonly days = computed(() => groupedByDay(this.store.entries()));
   readonly dayLabel = dayLabel;
 
-  /** Seconds across all entries of the current (Mon-Sun) week. */
-  readonly weekTotal = computed(() => {
-    const monday = new Date();
-    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-    const start = dayOf(monday);
-    const sunday = new Date(monday);
-    sunday.setDate(sunday.getDate() + 6);
-    const end = dayOf(sunday);
-    return this.store
-      .entries()
-      .reduce(
-        (sum, e) =>
-          dayOf(e.startedAt) >= start && dayOf(e.startedAt) <= end
-            ? sum + e.duration
-            : sum,
-        0,
-      );
-  });
-
-  /** Seconds across all entries of the current calendar month. */
-  readonly monthTotal = computed(() => {
-    const now = new Date();
-    const start = dayOf(new Date(now.getFullYear(), now.getMonth(), 1));
-    const end = dayOf(new Date(now.getFullYear(), now.getMonth() + 1, 0));
-    return this.store
-      .entries()
-      .reduce(
-        (sum, e) =>
-          dayOf(e.startedAt) >= start && dayOf(e.startedAt) <= end
-            ? sum + e.duration
-            : sum,
-        0,
-      );
-  });
-
   /** Timer-style 00:00:00 for entries and group totals. */
   timeFmt(seconds: number): string {
     return durationHms(seconds);
@@ -108,13 +73,6 @@ export class EntryList {
   dayTotalFmt(seconds: number): string {
     return daySummary(seconds);
   }
-  /** UI-only total view: false = week, true = month. */
-  readonly showMonth = signal(false);
-
-  toggleTotal(): void {
-    this.showMonth.update((v) => !v);
-  }
-
   /** UI-only group collapse state (not persisted). Multi-entry rows start collapsed. */
   private readonly openState = signal<Record<string, boolean>>({});
   private readonly dayOpenState = signal<Record<string, boolean>>({});

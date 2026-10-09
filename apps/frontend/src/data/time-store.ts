@@ -5,6 +5,7 @@ import {
   inject,
   signal,
 } from "@angular/core";
+import { dayOf } from "../app/core/time";
 import { Project, Tag, TimeEntry } from "./domain";
 import { EntriesService } from "./entries.service";
 import { ProjectsService } from "./projects.service";
@@ -31,6 +32,37 @@ export class TimeStore {
   private readonly projectIndex = computed(
     () => new Map(this.projects().map((p) => [p.id, p])),
   );
+
+  /** Seconds across all entries of the current (Mon-Sun) week. */
+  readonly weekTotal = computed(() => {
+    const monday = new Date();
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    const start = dayOf(monday);
+    const sunday = new Date(monday);
+    sunday.setDate(sunday.getDate() + 6);
+    const end = dayOf(sunday);
+    return this.entries().reduce(
+      (sum, e) =>
+        dayOf(e.startedAt) >= start && dayOf(e.startedAt) <= end
+          ? sum + e.duration
+          : sum,
+      0,
+    );
+  });
+
+  /** Seconds across all entries of the current calendar month. */
+  readonly monthTotal = computed(() => {
+    const now = new Date();
+    const start = dayOf(new Date(now.getFullYear(), now.getMonth(), 1));
+    const end = dayOf(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+    return this.entries().reduce(
+      (sum, e) =>
+        dayOf(e.startedAt) >= start && dayOf(e.startedAt) <= end
+          ? sum + e.duration
+          : sum,
+      0,
+    );
+  });
 
   /** Pure lookup; undefined when the id is stale (deleted since the last refresh). */
   tagById(id: number): Tag | undefined {

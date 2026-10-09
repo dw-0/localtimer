@@ -121,31 +121,6 @@ describe("EntryList", () => {
     expect(days[1].textContent).toContain("0 h 20 min");
   });
 
-  it("shows the current Mon-Sun week total above the list, excluding other weeks", async () => {
-    await seedEntry(exec, "now", isoAt(0, "09:00"), 3600);
-    await seedEntry(exec, "old", isoAt(8, "09:00"), 1800); // always in a previous week
-
-    const el = (await createList()).nativeElement as HTMLElement;
-    expect(el.textContent).toContain("Week total: 01:00:00");
-  });
-
-  it("shows the current calendar month total, excluding previous months", async () => {
-    await seedEntry(exec, "now", isoAt(0, "09:00"), 3600);
-    const prevMonth = new Date();
-    prevMonth.setMonth(prevMonth.getMonth() - 1);
-    prevMonth.setHours(9, 0, 0, 0);
-    await seedEntry(exec, "old", toLocalIso(prevMonth), 1800);
-
-    const fixture = await createList();
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain("Week total: 01:00:00"); // default view
-
-    (el.querySelector("button") as HTMLElement).click(); // header is the first button
-    fixture.detectChanges();
-    expect(el.textContent).toContain("Month total: 01:00:00");
-    expect(el.textContent).not.toContain("Week total");
-  });
-
   it("collapses entries with the same description + tag set into one group; a different tag set splits", async () => {
     await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work");
     await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work");

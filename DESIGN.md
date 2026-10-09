@@ -36,17 +36,18 @@ switchable in settings).
 
 ## Brand
 
-- **Name:** `LocaltimeR` — the wordmark in the header and the window title.
-- **No logo.** Identity is typographic: a small accent dot + the name in
-  semibold, top-left of the header.
+- **Name:** `LocaltimeR` — window title only; the UI itself is unbranded.
+- **No logo.** The accent-dot motif is carried by the total toggle's dot
+  stepper (header row 1).
 
 ## Layout
 
 Full-bleed single column, no max width (see *Not yet done*). Header is a short
 elevated block (`border-b`); the ledger fills the rest and scrolls on its own.
 
-**Header row 1** — wordmark left; **Projects**, **Tags**, **Settings** ghost
-buttons right.
+**Header row 1** — the **Week/Month total toggle** left (two-dot period
+stepper + `Week total: hh:mm:ss`; clicking swaps week/month); **Projects**,
+**Tags**, **Settings** ghost buttons right.
 
 **Header row 2 — the timer, always the hero:**
 
@@ -68,7 +69,6 @@ running-only line.
 
 **The ledger** (scrollable, below the header):
 
-- A **week total** row above the list (`Week total: hh:mm:ss`).
 - **Days:** one collapsible section per day, **open by default**, newest
   first. The day header is a slim bar: label left ("Today" / "Yesterday" /
   "Wed, Oct 2"), day total right (`1 h 05 min`), chevron.
@@ -136,7 +136,7 @@ running-only line.
   defaults.
 
 **Accents** — functional, not decorative: running clock, Start button, focus
-ring, wordmark dot. Switched via `data-accent` on `<html>` (persisted like
+ring, total toggle dots. Switched via `data-accent` on `<html>` (persisted like
 theme); Ember equals the base palette, the others are `[data-accent=…]`
 override blocks:
 
@@ -154,7 +154,7 @@ override blocks:
 - **System font stack** (native app; zero load time).
 - `tabular-nums` on every time, so a ticking clock doesn't jitter.
 - The running/idle clock is the one large display number
-  (`text-[1.75rem]` semibold). Day headers and the week total are `text-sm
+  (`text-[1.75rem]` semibold). Day headers and the header total are `text-sm
   font-semibold`; everything else is regular, 12–14px.
 
 ## Durations & labels

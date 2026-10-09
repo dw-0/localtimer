@@ -1,5 +1,6 @@
 import { TestBed } from "@angular/core/testing";
 import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
+import { toLocalIso } from "../app/core/time";
 import { EXECUTOR, type Executor, type SqlParam } from "./executor";
 import { TimeStore } from "./time-store";
 
@@ -62,6 +63,50 @@ describe("TimeStore", () => {
       name: "?",
       color: null,
     });
+  });
+
+  it("computes the current Mon-Sun week total, excluding other weeks", async () => {
+    const exec = new NodeSqliteExecutor();
+    const store = await setup(exec);
+
+    const at = (daysAgo: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() - daysAgo);
+      d.setHours(9, 0, 0, 0);
+      return toLocalIso(d);
+    };
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('now', ?, 3600)",
+      [at(0)],
+    );
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('old', ?, 1800)",
+      [at(8)], // always in a previous week
+    );
+
+    await store.refresh();
+    expect(store.weekTotal()).toBe(3600);
+  });
+
+  it("computes the current calendar month total, excluding previous months", async () => {
+    const exec = new NodeSqliteExecutor();
+    const store = await setup(exec);
+
+    const now = new Date();
+    now.setHours(9, 0, 0, 0);
+    const prevMonth = new Date(now);
+    prevMonth.setMonth(prevMonth.getMonth() - 1);
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('now', ?, 3600)",
+      [toLocalIso(now)],
+    );
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('old', ?, 1800)",
+      [toLocalIso(prevMonth)],
+    );
+
+    await store.refresh();
+    expect(store.monthTotal()).toBe(3600);
   });
 
   it("discards the result of a superseded refresh, so overlaps never interleave", async () => {

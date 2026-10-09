@@ -354,7 +354,10 @@ describe("TimerHeader", () => {
     fixture.detectChanges();
 
     expect(el.querySelector('button[aria-label="Stop"]')).toBeTruthy();
-    expect(el.querySelector(".tabular-nums")?.textContent).toContain("0:00");
+    // the big clock in row 2 (row 1's total button is also tabular-nums)
+    expect(el.querySelector(".text-\\[1\\.75rem\\]")?.textContent).toContain(
+      "00:00:00",
+    );
     const descInput = el.querySelector(
       'input[placeholder="no description ..."]',
     ) as HTMLInputElement;

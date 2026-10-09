@@ -1,4 +1,5 @@
 import { Component, computed, inject, signal } from "@angular/core";
+
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideFolders,
@@ -62,6 +63,19 @@ export class TimerHeader {
   readonly fmtHms = (ms: number) => durationHms(Math.round(ms / 1000));
 
   readonly history = this.store.entries;
+  /** UI-only total view: false = week, true = month. */
+  readonly showMonth = signal(false);
+  readonly totalText = computed(() =>
+    this.fmtHms(
+      (this.showMonth() ? this.store.monthTotal() : this.store.weekTotal()) *
+        1000,
+    ),
+  );
+
+  toggleTotal(): void {
+    this.showMonth.update((v) => !v);
+  }
+
   readonly inputFocused = signal(false);
   readonly activeSuggestion = signal(0);
   readonly suggestions = computed(() =>
