@@ -27,6 +27,17 @@ export function dateTime(d: Date): string {
   return `${dayLabel(dayOf(d))} · ${clock(d)}`;
 }
 
+/** "5" -> 5 min, "5:30" -> 5m 30s, "1:02:03" -> h:m:s; empty/garbage -> null. */
+export function parseDuration(text: string): number | null {
+  const parts = text.trim().split(":");
+  if (parts.length < 1 || parts.length > 3) return null;
+  const nums = parts.map((p) => Number(p));
+  if (nums.some((n) => !Number.isInteger(n) || n < 0)) return null;
+  if (parts.length === 1) return nums[0] * 60;
+  if (parts.length === 2) return nums[0] * 60 + nums[1];
+  return nums[0] * 3600 + nums[1] * 60 + nums[2];
+}
+
 /** "Today" / "Yesterday" / "Wed, Oct 2" for a local YYYY-MM-DD day. */
 export function dayLabel(day: string): string {
   const now = new Date();

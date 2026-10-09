@@ -54,7 +54,9 @@
                           ? 'border-primary bg-primary text-primary-foreground'
                           : 'border-border bg-muted/40 text-muted-foreground hover:bg-muted'
                       "
-                      [attr.aria-label]="'Show or hide ' + g.entries.length + ' entries'">
+                      [attr.aria-label]="
+                        'Show or hide ' + g.entries.length + ' entries'
+                      ">
                       @if (g.entries.length > 9) {
                         9+
                       } @else {
@@ -127,10 +129,26 @@
                             }
                           </span>
                         </div>
-                        <span
-                          class="ml-auto shrink-0 text-sm text-foreground tabular-nums">
-                          {{ timeFmt(e.duration) }}
-                        </span>
+                        @if (editingId() === e.id) {
+                          <input
+                            #durInput
+                            class="ml-auto w-[9ch] shrink-0 rounded border border-border bg-background px-1 py-0.5 text-right text-sm text-foreground tabular-nums"
+                            (click)="$event.stopPropagation()"
+                            (focus)="onEditFocus($event)"
+                            (input)="onEditInput($event)"
+                            (blur)="commitEdit(e)"
+                            (keydown.enter)="commitEdit(e)"
+                            (keydown.escape)="cancelEdit()"
+                            [attr.aria-label]="'Edit duration'"
+                            [value]="editText()" />
+                        } @else {
+                          <span
+                            class="ml-auto shrink-0 cursor-text rounded text-sm text-foreground tabular-nums hover:bg-muted-foreground/15"
+                            [attr.aria-label]="'Edit duration'"
+                            (click)="startEdit(e); $event.stopPropagation()">
+                            {{ timeFmt(e.duration) }}
+                          </span>
+                        }
                         <button
                           class="flex w-7 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:outline-1"
                           [attr.aria-label]="'Start timer with entry details'"
@@ -171,10 +189,28 @@
                       }
                     </span>
                   </div>
-                  <span
-                    class="ml-auto shrink-0 text-sm text-foreground tabular-nums">
-                    {{ timeFmt(g.entries[0].duration) }}
-                  </span>
+                  @if (editingId() === g.entries[0].id) {
+                    <input
+                      #durInput
+                      class="ml-auto w-[9ch] shrink-0 rounded border border-border bg-background px-1 py-0.5 text-right text-sm text-foreground tabular-nums"
+                      (click)="$event.stopPropagation()"
+                      (focus)="onEditFocus($event)"
+                      (input)="onEditInput($event)"
+                      (blur)="commitEdit(g.entries[0])"
+                      (keydown.enter)="commitEdit(g.entries[0])"
+                      (keydown.escape)="cancelEdit()"
+                      [attr.aria-label]="'Edit duration'"
+                      [value]="editText()" />
+                  } @else {
+                    <span
+                      class="ml-auto shrink-0 cursor-text rounded text-sm text-foreground tabular-nums hover:bg-muted-foreground/15"
+                      [attr.aria-label]="'Edit duration'"
+                      (click)="
+                        startEdit(g.entries[0]); $event.stopPropagation()
+                      ">
+                      {{ timeFmt(g.entries[0].duration) }}
+                    </span>
+                  }
                   <button
                     class="flex w-7 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:outline-1"
                     [attr.aria-label]="'Start timer with entry details'"

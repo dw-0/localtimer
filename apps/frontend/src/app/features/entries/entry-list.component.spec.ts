@@ -226,7 +226,12 @@ describe("EntryList", () => {
   it("caps the count box at '9+' while the aria-label keeps the exact count", async () => {
     for (let i = 0; i < 10; i++) {
       const [h, m] = [9, 5 + i];
-      await seedEntry(exec, "focus", isoAt(0, `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`), 60);
+      await seedEntry(
+        exec,
+        "focus",
+        isoAt(0, `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`),
+        60,
+      );
     }
     const el = (await createList()).nativeElement as HTMLElement;
     const trigger = el.querySelector(
@@ -440,6 +445,83 @@ describe("EntryList", () => {
     expect((fixture.nativeElement as HTMLElement).textContent).not.toContain(
       "standup",
     );
+  });
+
+  it("clicking a duration on a single-entry row edits it inline; Enter persists without opening the dialog", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const dur = el.querySelector('[aria-label="Edit duration"]') as HTMLElement;
+    expect(dur).toBeTruthy();
+    dur.click();
+    await flush();
+    fixture.detectChanges();
+
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+    const input = el.querySelector(
+      'input[aria-label="Edit duration"]',
+    ) as HTMLInputElement;
+    expect(input).toBeTruthy();
+    expect(input.value).toBe("01:00:00");
+    expect(document.activeElement).toBe(input); // focused on edit start
+
+    // clicking into the input places the cursor, never opens the dialog
+    input.click();
+    await flush();
+    fixture.detectChanges();
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+
+    input.value = "5";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await flush();
+    fixture.detectChanges();
+
+    const rows = await exec.select("SELECT duration FROM time_entries");
+    expect(rows[0].duration).toBe(300); // 5 -> 5 minutes
+    expect(el.textContent).toContain("00:05:00");
+  });
+
+  it("clicking a child's duration in an expanded group edits only that child; the group row keeps its total and dialog", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    await seedEntry(exec, "focus", isoAt(0, "10:10"), 1800);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const group = el.querySelector(
+      'div[data-slot="collapsible"] div[data-slot="collapsible"]',
+    ) as HTMLElement;
+    (
+      group.querySelector(
+        'button[data-slot="collapsible-trigger"]',
+      ) as HTMLElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+
+    // newest first: 1800s child, then 3600s child
+    const spans = [...group.querySelectorAll('[aria-label="Edit duration"]')];
+    expect(spans).toHaveLength(2);
+    (spans[0] as HTMLElement).click();
+    await flush();
+    fixture.detectChanges();
+
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+    const input = group.querySelector(
+      'input[aria-label="Edit duration"]',
+    ) as HTMLInputElement;
+    input.value = "5:30";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await flush();
+    fixture.detectChanges();
+
+    const rows = await exec.select(
+      "SELECT duration FROM time_entries ORDER BY id",
+    );
+    expect(rows).toEqual([{ duration: 3600 }, { duration: 330 }]);
   });
 
   it("cancelling the group dialog closes without persisting", async () => {

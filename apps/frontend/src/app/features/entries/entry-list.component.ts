@@ -1,4 +1,14 @@
-import { Component, computed, inject, signal } from "@angular/core";
+import {
+  afterNextRender,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  Injector,
+  runInInjectionContext,
+  signal,
+  viewChild,
+} from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideChevronDown, lucidePlay } from "@ng-icons/lucide";
 import {
@@ -13,9 +23,15 @@ import {
   HlmEmptyDescription,
   HlmEmptyTitle,
 } from "@spartan-ng/helm/empty";
-import { EntryGroup, TimeEntry, groupedByDay } from "../../../data/domain";
+import { EntryGroup, groupedByDay, TimeEntry } from "../../../data/domain";
+import { EntriesService } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
-import { dayLabel, daySummary, durationHms } from "../../core/time";
+import {
+  dayLabel,
+  daySummary,
+  durationHms,
+  parseDuration,
+} from "../../core/time";
 import { ProjectBadge } from "../projects/project-badge.component";
 import { TagChip } from "../tags/tag-chip.component";
 import { Timer } from "../timer/timer";
@@ -28,7 +44,8 @@ import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
  * count box; clicking it expands the individual entries, each shown as a
  * copy of the parent's description + tags. All durations render in timer
  * format (00:00:00); only the per-day summary uses "x h yy min". Clicking
- * any entry row opens the edit dialog.
+ * any entry row opens the edit dialog; clicking the duration of a single or
+ * child entry row edits it inline instead.
  */
 @Component({
   selector: "app-entry-list",
@@ -49,8 +66,66 @@ import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
 })
 export class EntryList {
   readonly store = inject(TimeStore);
+  private readonly injector = inject(Injector);
+  private readonly entries = inject(EntriesService);
   private readonly dialog = inject(HlmDialogService);
   private readonly timer = inject(Timer);
+
+  /** The entry whose duration is currently being edited inline, if any. */
+  readonly editingId = signal<number | null>(null);
+  readonly editText = signal("");
+  /** At most one inline duration input exists at a time (child + single rows). */
+  private readonly durInput =
+    viewChild<ElementRef<HTMLInputElement>>("durInput");
+
+  startEdit(entry: TimeEntry): void {
+    this.editText.set(durationHms(entry.duration));
+    this.editingId.set(entry.id);
+    // `autofocus` in a template sets the property after insertion, which
+    // browsers ignore — focus the freshly rendered input explicitly.
+    runInInjectionContext(this.injector, () =>
+      afterNextRender(() => {
+        const ref = this.durInput();
+        // dev JIT hands back an ElementRef, AOT the element itself
+        const el =
+          ref instanceof HTMLElement
+            ? (ref as unknown as HTMLInputElement)
+            : ref?.nativeElement;
+        el?.focus();
+        el?.select();
+      }),
+    );
+  }
+
+  onEditFocus(e: Event): void {
+    (e.target as HTMLInputElement).select();
+  }
+
+  onEditInput(e: Event): void {
+    const el = e.target as HTMLInputElement;
+    // digits and ":" only, at most HH:MM:SS (same as the edit dialog)
+    let v = el.value.replace(/[^0-9:]/g, "");
+    const parts = v.split(":");
+    if (parts.length > 3) v = parts.slice(0, 3).join(":");
+    if (v !== el.value) el.value = v;
+    this.editText.set(v);
+  }
+
+  /** Enter/blur: persist a valid new duration; empty or unchanged is a no-op. */
+  async commitEdit(entry: TimeEntry): Promise<void> {
+    if (this.editingId() !== entry.id) return;
+    this.editingId.set(null);
+    const v = this.editText();
+    if (!v.trim()) return;
+    const secs = parseDuration(v);
+    if (secs === null || secs === entry.duration) return;
+    await this.entries.update(entry.id, { duration: secs });
+    await this.store.refresh();
+  }
+
+  cancelEdit(): void {
+    this.editingId.set(null);
+  }
 
   /** New tracking run with this entry's exact description/project/tags. */
   restart(

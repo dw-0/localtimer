@@ -16,7 +16,7 @@ import { HlmPopoverImports } from "@spartan-ng/helm/popover";
 import { TimeEntry } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
-import { clock, durationHms, toLocalIso } from "../../core/time";
+import { clock, durationHms, parseDuration, toLocalIso } from "../../core/time";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { TagPicker } from "../tags/tag-picker.component";
 
@@ -120,8 +120,11 @@ export class EntryEditDialog {
     if (parts.length > 3) v = parts.slice(0, 3).join(":");
     if (v !== el.value) el.value = v;
     this.durText.set(v);
-    // empty text keeps the previous duration instead of zeroing it
-    if (v.trim()) this.durSecs.set(parseDur(v));
+    // empty or unparseable text keeps the previous duration instead of zeroing it
+    if (v.trim()) {
+      const secs = parseDuration(v);
+      if (secs !== null) this.durSecs.set(secs);
+    }
   }
 
   onDurChange(): void {
@@ -206,15 +209,4 @@ export function retimeEndSeconds(
     secs = endSeconds(start, next, h, m);
   }
   return secs;
-}
-
-/** "5" -> 5 minutes, "5:30" -> 5m 30s, "1:02:03" -> h:m:s; garbage -> 0. */
-function parseDur(text: string): number {
-  const parts = text.trim().split(":");
-  if (parts.length < 1 || parts.length > 3) return 0;
-  const nums = parts.map((p) => Number(p));
-  if (nums.some((n) => !Number.isInteger(n) || n < 0)) return 0;
-  if (parts.length === 1) return nums[0] * 60;
-  if (parts.length === 2) return nums[0] * 60 + nums[1];
-  return nums[0] * 3600 + nums[1] * 60 + nums[2];
 }
