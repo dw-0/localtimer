@@ -315,6 +315,34 @@ describe("TimerHeader", () => {
     expect(el.querySelector('button[aria-label="Stop"]')).toBeNull();
   });
 
+  it("the clear button empties the description and stays hidden when empty", async () => {
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    const input = el.querySelector(
+      'input[placeholder^="What are you working on"]',
+    ) as HTMLInputElement;
+
+    expect(el.querySelector('button[aria-label="Clear description"]')).toBeNull();
+
+    input.value = "my work";
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+
+    const clear = el.querySelector(
+      'button[aria-label="Clear description"]',
+    ) as HTMLButtonElement;
+    expect(clear).toBeTruthy();
+    clear.click();
+    fixture.detectChanges();
+
+    expect(input.value).toBe("");
+    expect(document.activeElement).toBe(input); // focused for immediate re-typing
+    expect(
+      el.querySelector('button[aria-label="Clear description"]'),
+    ).toBeNull();
+  });
+
   it("start switches the header to the running entry: elapsed time, editable description, Stop", async () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;

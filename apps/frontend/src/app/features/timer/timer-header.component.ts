@@ -3,6 +3,7 @@ import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideFolders,
   lucidePlay,
+  lucideX,
   lucideSettings,
   lucideSquare,
   lucideTags,
@@ -36,6 +37,7 @@ import { Timer } from "./timer";
       lucideTags,
       lucideSettings,
       lucideFolders,
+      lucideX,
     }),
   ],
   imports: [
@@ -91,6 +93,13 @@ export class TimerHeader {
     this.timer.setDescription(v);
     this.inputFocused.set(true);
     this.activeSuggestion.set(0);
+  }
+
+  /** Clear button: empties the description and keeps the input focused. */
+  clearDesc(input: HTMLInputElement): void {
+    this.timer.setDescription("");
+    this.activeSuggestion.set(0);
+    input.focus();
   }
 
   onDescKeydown(e: KeyboardEvent): void {
