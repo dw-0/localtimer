@@ -94,7 +94,14 @@ fn main() {
     }
 
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+        // A second launch exits by itself; the plugin fires this callback in the
+    // running instance so the user lands on the window instead of a dead spawn.
+    .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        if let Err(e) = create_main_window(app) {
+            eprintln!("failed to focus window on new instance: {e}");
+        }
+    }))
+    .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(
             tauri_plugin_sql::Builder::new()
