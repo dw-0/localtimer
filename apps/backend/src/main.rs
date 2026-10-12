@@ -9,6 +9,24 @@ use tauri::{
     WindowEvent,
 };
 
+// Dev builds (`tauri dev`) use app.dev.db so testing never touches the
+// production app.db in the same app-data directory. cfg!(debug_assertions)
+// is true exactly for `tauri dev` builds and false for `tauri build`.
+fn sql_database() -> &'static str {
+    if cfg!(debug_assertions) {
+        "sqlite:app.dev.db"
+    } else {
+        "sqlite:app.db"
+    }
+}
+
+// The frontend loads the DB this reports (preload and migrations use the same
+// value), so both sides can never drift apart.
+#[tauri::command]
+fn db_name() -> String {
+    sql_database().to_string()
+}
+
 // One window creation path: called from setup(), the tray "open" item,
 // and RunEvent::Reopen (macOS dock click). The label must stay "main" —
 // capabilities/default.json is scoped to it.
@@ -94,19 +112,16 @@ fn main() {
     }
 
     let app = tauri::Builder::default()
-        // A second launch exits by itself; the plugin fires this callback in the
-    // running instance so the user lands on the window instead of a dead spawn.
-    .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-        if let Err(e) = create_main_window(app) {
-            eprintln!("failed to focus window on new instance: {e}");
-        }
-    }))
-    .plugin(tauri_plugin_dialog::init())
+        // Single instance is registered *after* the chain, release builds only
+        // (see below) — the lock is keyed by bundle identifier, which the dev
+        // build shares, so a dev launch would exit while the production app
+        // runs. That would defeat the whole point of the dev database.
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(
             tauri_plugin_sql::Builder::new()
                 .add_migrations(
-                    "sqlite:app.db",
+                    sql_database(),
                     vec![tauri_plugin_sql::Migration {
                         version: 1,
                         description: "init schema v1",
@@ -117,11 +132,21 @@ fn main() {
                 )
                 .build(),
         )
+        .invoke_handler(tauri::generate_handler![db_name])
         .setup(|app| {
             create_main_window(app.handle())?;
             setup_tray(app.handle())?;
             Ok(())
-        })
+        });
+    // A second launch exits by itself; the plugin fires this callback in the
+    // running instance so the user lands on the window instead of a dead spawn.
+    #[cfg(not(debug_assertions))]
+    let app = app.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        if let Err(e) = create_main_window(app) {
+            eprintln!("failed to focus window on new instance: {e}");
+        }
+    }));
+    let app = app
         .build(tauri::generate_context!())
         .expect("error while running Localtimer");
     app.run(|_app, event| match event {

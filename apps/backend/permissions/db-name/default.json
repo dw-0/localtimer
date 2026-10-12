@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "permission": [
+    {
+      "identifier": "db-name",
+      "description": "Allows the frontend to query which database file is in use.",
+      "commands": { "allow": ["db_name"] }
+    }
+  ]
+}

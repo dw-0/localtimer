@@ -6,6 +6,7 @@
 export const tauriInitScript = (shimUrl: string): string => `
   window.__TAURI_INTERNALS__ = {
     invoke: async (cmd, args = {}) => {
+      if (cmd === "db_name") return "app.db";
       if (typeof cmd !== "string" || !cmd.startsWith("plugin:sql|")) {
         throw new Error("e2e-sql-shim: unhandled Tauri command: " + cmd);
       }

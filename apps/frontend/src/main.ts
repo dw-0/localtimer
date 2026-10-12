@@ -11,7 +11,7 @@ const browserStub: Executor = {
 async function bootstrap(): Promise<void> {
   // The stub keeps `pnpm frontend:web:dev` booting (dataless) outside
   // Tauri, where plugin-sql always rejects. The log distinguishes a failure
-  // inside Tauri (corrupt app.db / plugin failure) from that expected
+  // inside Tauri (corrupt database file / plugin failure) from that expected
   // dev-mode rejection, so a dataless prod boot stays distinguishable.
   const inTauri = "__TAURI_INTERNALS__" in window;
   const executor = await createTauriExecutor().catch((err: unknown) => {

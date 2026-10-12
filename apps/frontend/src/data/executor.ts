@@ -1,4 +1,5 @@
 import { InjectionToken } from "@angular/core";
+import { invoke } from "@tauri-apps/api/core";
 import Database from "@tauri-apps/plugin-sql";
 
 export type SqlParam = string | number | boolean | null;
@@ -16,14 +17,15 @@ export interface Executor {
 export const EXECUTOR = new InjectionToken<Executor>("Localtimer Executor");
 
 /**
- * Production executor over plugin-sql. The Rust side preloads
- * `sqlite:app.db` (migrated on load), so the DB is ready before the
- * frontend boots. Note the plugin routes each command to an arbitrary
+ * Production executor over plugin-sql. The Rust side picks the database file
+ * (app.dev.db for `tauri dev` builds, app.db in release) and reports it via
+ * the `db-name` command, so the frontend, preload and migrations can never
+ * drift apart. Note the plugin routes each command to an arbitrary
  * connection from a pool, so multi-statement batches must be sent as ONE
  * command to stay on one connection — see EntriesService group ops.
  */
 export async function createTauriExecutor(): Promise<Executor> {
-  const db = await Database.load("sqlite:app.db");
+  const db = await Database.load(await invoke<string>("db_name"));
   const select = <T>(sql: string, params?: SqlParam[]): Promise<T[]> =>
     db.select<T[]>(sql, params);
   const execute = async (sql: string, params?: SqlParam[]): Promise<void> => {
