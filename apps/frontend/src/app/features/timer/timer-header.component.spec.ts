@@ -3,6 +3,8 @@ import { dialogButton, dialogRoot } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { EXECUTOR } from "../../../data/executor";
 import { TimeStore } from "../../../data/time-store";
+import { toLocalIso, toLocalInput } from "../../core/time";
+import { Timer } from "./timer";
 import { TimerHeader } from "./timer-header.component";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -476,6 +478,59 @@ describe("TimerHeader", () => {
     expect(await exec.select("SELECT tag_id FROM entry_tags")).toEqual([
       { tag_id: 1 },
     ]);
+  });
+
+  it("clicking the elapsed time while running opens a start-time editor; the timer re-anchors to it", async () => {
+    const started = Date.now() - 61_000; // 1 m 1 s in
+    await exec.execute(
+      "INSERT INTO running_session (singleton, description, tag_ids, project_id, started_at) VALUES (1, 'work', '[]', NULL, ?)",
+      [started],
+    );
+    const fixture = await createHeader();
+    const timer = TestBed.inject(Timer);
+    await timer.restore();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const btn = el.querySelector(
+      'button[aria-label="Edit start time"]',
+    ) as HTMLElement;
+    expect(btn?.textContent).toContain("01:0"); // the running clock is the click target
+    btn.click();
+    await flush();
+    fixture.detectChanges();
+
+    const input = el.querySelector(
+      'input[type="datetime-local"]',
+    ) as HTMLInputElement;
+    expect(input).toBeTruthy(); // the editor replaced the display
+    // jsdom normalizes the value to include ".000" ms; the parser handles both
+    expect(input.value.replace(/\.000$/, "")).toBe(toLocalInput(started));
+
+    const newStart = Date.now() - 70_000; // backdate to 1 m 10 s in
+    input.value = toLocalInput(newStart);
+    input.dispatchEvent(new Event("blur")); // commit on focus loss, no picker
+    await flush();
+    fixture.detectChanges();
+
+    expect(input.isConnected).toBe(false); // editor closed after commit
+    expect(
+      el.querySelector('button[aria-label="Edit start time"]')?.textContent?.trim(),
+    ).toMatch(/^00:01:1[0-9]$/); // elapsed re-anchored to the new start
+
+    clickButton(el, "Stop");
+    fixture.detectChanges();
+    await flush();
+    const rows = await exec.select(
+      "SELECT started_at, duration FROM time_entries",
+    );
+    expect(rows).toEqual([
+      {
+        started_at: toLocalIso(new Date(newStart)), // corrected start is what the entry records
+        duration: expect.any(Number),
+      },
+    ]);
+    expect(rows[0].duration).toBeGreaterThanOrEqual(69); // ~1 m 10 s, incl. edit time
   });
 
   it("the Tags button opens the tag manager with usage counts", async () => {

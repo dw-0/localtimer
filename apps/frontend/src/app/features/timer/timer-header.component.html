@@ -108,9 +108,27 @@
       <span class="flex shrink-0 items-center gap-2">
         <span
           class="size-2 rounded-full bg-primary motion-safe:animate-timer-pulse"></span>
-        <span class="text-[1.75rem] font-semibold text-primary tabular-nums">
-          {{ fmtHms(elapsed()) }}
-        </span>
+        @if (editingStart()) {
+          <input
+            #startInput
+            hlmInput
+            type="datetime-local"
+            step="1"
+            class="h-10 w-56 text-base"
+            [attr.aria-label]="'Edit start time'"
+            [value]="startInputValue()"
+            (input)="startInputValue.set($any($event.target).value)"
+            (change)="commitStart()"
+            (blur)="commitStart()" />
+        } @else {
+          <button
+            type="button"
+            class="cursor-pointer text-[1.75rem] font-semibold text-primary tabular-nums"
+            [attr.aria-label]="'Edit start time'"
+            (click)="startEditStart()">
+            {{ fmtHms(elapsed()) }}
+          </button>
+        }
       </span>
       <button
         hlmBtn

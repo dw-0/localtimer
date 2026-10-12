@@ -412,4 +412,32 @@ describe("Timer (the running-entry machine)", () => {
     );
     expect(describeSuggestions("work", many)).toHaveLength(10);
   });
+
+  it("setStartedAt: re-anchors a running entry; elapsed counts from the new start", async () => {
+    let t = Date.parse("2026-01-15T10:00:00+00:00");
+    const { exec, timer } = await setup(() => t);
+
+    timer.start("focus", [], null);
+    t += 30_000; // 30 s of "editing" since the original start
+    const newStart = t - 60_000; // backdate one minute
+    timer.setStartedAt(newStart);
+    await flush(); // the re-persist of the session row is async
+
+    expect(timer.running()?.startedAt).toBe(newStart);
+    expect(timer.elapsed()).toBe(60_000); // 30 s editing + 30 s before that
+    expect(
+      await exec.select("SELECT started_at FROM running_session WHERE singleton = 1"),
+    ).toEqual([{ started_at: newStart }]);
+
+    t += 5_000;
+    timer.tick();
+    expect(timer.elapsed()).toBe(65_000);
+
+    // idle: no-op
+    timer.stop();
+    await flush();
+    timer.setStartedAt(123);
+    expect(timer.running()).toBeNull();
+    expect(timer.elapsed()).toBe(0);
+  });
 });

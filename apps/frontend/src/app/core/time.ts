@@ -60,6 +60,22 @@ export function dayOf(v: string | Date): string {
   return `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}`;
 }
 
+/** Local "YYYY-MM-DDTHH:MM:SS" for a <input type="datetime-local" step="1">. */
+export function toLocalInput(d: Date | number): string {
+  const v = new Date(d);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}` +
+    `T${p(v.getHours())}:${p(v.getMinutes())}:${p(v.getSeconds())}`
+  );
+}
+
+/** "YYYY-MM-DDTHH:MM:SS" (local) as epoch ms; unparseable -> null. */
+export function fromLocalInput(value: string): number | null {
+  const t = new Date(value).getTime();
+  return Number.isNaN(t) ? null : t;
+}
+
 /** ISO 8601 with the local UTC offset (the storage format for `started_at`). */
 export function toLocalIso(d: Date): string {
   const p = (n: number, w = 2) => String(n).padStart(w, "0");

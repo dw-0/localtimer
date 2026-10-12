@@ -186,6 +186,21 @@ export class Timer {
     }
   }
 
+  /**
+   * Changes the running entry's start time (no-op while idle). Elapsed is
+   * timestamp-derived, so wall-clock time spent editing counts into the new
+   * elapsed automatically; the session row is re-persisted so a restart
+   * restores the corrected start.
+   */
+  setStartedAt(ts: number): void {
+    const r = this.running();
+    if (!r) return;
+    const next = { ...r, startedAt: ts };
+    this.running.set(next);
+    this.tick(); // catch the display up immediately
+    this.persist(next);
+  }
+
   private startClock(): void {
     if (this.clock !== null) clearInterval(this.clock);
     this.clock = setInterval(() => this.tick(), 500);

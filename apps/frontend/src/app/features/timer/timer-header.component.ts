@@ -1,4 +1,12 @@
-import { Component, computed, inject, signal } from "@angular/core";
+import {
+  Component,
+  ElementRef,
+  ViewChild,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+} from "@angular/core";
 
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
@@ -13,7 +21,7 @@ import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
 import { TimeStore } from "../../../data/time-store";
-import { durationHms } from "../../core/time";
+import { durationHms, fromLocalInput, toLocalInput } from "../../core/time";
 import {
   REFERENCE_MANAGER_DESCRIPTION_ID,
   ReferenceManagerDialog,
@@ -56,6 +64,17 @@ export class TimerHeader {
   readonly timer = inject(Timer);
   readonly store = inject(TimeStore);
   private readonly dialog = inject(HlmDialogService);
+
+  /** Start-time editor overlaying the running clock. */
+  @ViewChild("startInput") private startInput?: ElementRef<HTMLInputElement>;
+  readonly editingStart = signal(false);
+  readonly startInputValue = signal("");
+
+  constructor() {
+    afterNextRender(() => {
+      this.startInput?.nativeElement.focus();
+    });
+  }
 
   readonly running = this.timer.running;
   readonly elapsed = this.timer.elapsed;
@@ -152,5 +171,26 @@ export class TimerHeader {
 
   stop(): void {
     void this.timer.stop();
+  }
+
+  startEditStart(): void {
+    const r = this.timer.running();
+    if (!r) return;
+    this.startInputValue.set(toLocalInput(r.startedAt));
+    this.editingStart.set(true);
+  }
+
+  /** Picker change/blur/Enter all funnel here; the 2nd call is a no-op. */
+  commitStart(): void {
+    if (!this.editingStart()) return;
+    // Read the live DOM value, not the signal: WebKit does not always fire
+    // input for typed segments before blur, so the signal can be stale.
+    const raw = this.startInput?.nativeElement.value ?? "";
+    const r = this.timer.running();
+    this.editingStart.set(false);
+    if (r) {
+      const ts = fromLocalInput(raw);
+      if (ts !== null) this.timer.setStartedAt(ts);
+    }
   }
 }
