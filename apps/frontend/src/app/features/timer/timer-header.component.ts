@@ -151,6 +151,6 @@ export class TimerHeader {
   }
 
   stop(): void {
-    this.timer.stop();
+    void this.timer.stop();
   }
 }

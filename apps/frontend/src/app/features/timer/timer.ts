@@ -68,13 +68,24 @@ export class Timer {
     return r ? r.projectId : this.draft().projectId;
   });
 
-  /** Starts a new tracking run; with no args it promotes the draft. */
+  /**
+   * Starts a new tracking run; with no args it promotes the draft. While a
+   * run is already in flight (e.g. the play button on a history row), it
+   * stops that run first — the old entry is persisted — then begins the new
+   * one, so a row's play button restarts the timer with the row's details.
+   */
   start(
     description: string = this.draft().description,
     tagIds: number[] = this.draft().tagIds,
     projectId: number | null = this.draft().projectId,
   ): void {
-    if (this.running()) return;
+    if (this.running()) {
+      // stop() resolves only after the old entry is written and the session
+      // row cleared; the new start() must land after that, or its session
+      // upsert would be wiped by the stale clear().
+      void this.stop().then(() => this.start(description, tagIds, projectId));
+      return;
+    }
     const entry: RunningEntry = {
       description: description.trim(),
       startedAt: this.now(),
@@ -94,9 +105,10 @@ export class Timer {
     if (r) this.elapsed.set(Math.max(0, this.now() - r.startedAt));
   }
 
-  stop(): void {
+  /** Stops the current run. Resolves once the entry is written and the session row cleared. */
+  stop(): Promise<void> {
     const r = this.running();
-    if (!r) return;
+    if (!r) return Promise.resolve();
     // stored in exact whole seconds
     const duration = Math.max(0, Math.round((this.now() - r.startedAt) / 1000));
     this.stopClock();
@@ -105,7 +117,7 @@ export class Timer {
     // The session row stays the source of truth until the entry write has
     // landed; on create failure it survives so a restart restores instead
     // of silently losing the session (user can stop again).
-    void this.entries
+    return this.entries
       .create({
         description: r.description,
         startedAt: toLocalIso(new Date(r.startedAt)),

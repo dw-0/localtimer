@@ -41,8 +41,9 @@ describe("Timer (the running-entry machine)", () => {
     });
     expect(timer.elapsed()).toBe(0);
 
-    timer.start("second", [], null); // running: no-op
-    expect(timer.running()?.description).toBe("focus");
+    timer.start("second", [], null); // running: stops "focus", starts "second"
+    await wait(50); // the stop→start handoff is async (entry write + session clear)
+    expect(timer.running()?.description).toBe("second");
 
     await wait(650); // the machine self-ticks every 500 ms
     expect(timer.elapsed()).toBeGreaterThanOrEqual(500);
@@ -205,6 +206,29 @@ describe("Timer (the running-entry machine)", () => {
     expect(
       await exec.select("SELECT COUNT(*) AS c FROM running_session"),
     ).toEqual([{ c: 0 }]);
+  });
+
+  it("start while running: old entry persisted, session row swapped to the new run", async () => {
+    const { exec, timer } = await setup();
+    timer.start("focus", [1], null);
+    timer.start("follow-up", [2], null);
+    await wait(50);
+
+    expect(timer.running()).toEqual({
+      description: "follow-up",
+      startedAt: expect.any(Number),
+      projectId: null,
+      tagIds: [2],
+    });
+    const rows = await exec.select<{ description: string }>(
+      "SELECT description FROM time_entries",
+    );
+    expect(rows.map((r) => r.description)).toEqual(["focus"]);
+    // the new run owns the session row — the stale clear from the stop must not wipe it
+    expect((await sessionRow(exec))!.description).toBe("follow-up");
+
+    timer.stop();
+    await flush();
   });
 
   it("restore: reseeds the running entry from the session row and resumes the clock", async () => {
