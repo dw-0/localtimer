@@ -19,6 +19,7 @@
         <span hlmLabel>{{ c.name }}</span>
         <input
           hlmInput
+          autocomplete="off"
           class="h-8 min-w-0"
           [value]="values()[i]"
           (input)="onColumnInput(i, $any($event.target).value)" />

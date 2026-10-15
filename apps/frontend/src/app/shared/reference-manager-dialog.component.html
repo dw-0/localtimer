@@ -9,6 +9,7 @@
   <div class="flex items-center gap-2">
     <input
       hlmInput
+      autocomplete="off"
       class="h-8 flex-1"
       [attr.placeholder]="cfg.placeholder"
       [value]="newLabel()"
@@ -36,6 +37,7 @@
           class="absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <input
           hlmInput
+          autocomplete="off"
           class="h-8 pl-7"
           placeholder="Search"
           [value]="query()"
@@ -97,6 +99,7 @@
           <div class="flex items-center gap-1.5">
             <input
               hlmInput
+              autocomplete="off"
               class="h-8 flex-1"
               [value]="renameValue()"
               (input)="renameValue.set($any($event.target).value)"
