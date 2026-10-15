@@ -52,6 +52,7 @@ import { TagChip } from "./tag-chip.component";
             <input
               hlmInput
               autocomplete="off"
+              autocorrect="off"
               class="h-8"
               placeholder="Search or create…"
               [value]="query()"

@@ -160,13 +160,16 @@ export class TimerHeader {
     this.timer.start();
   }
 
-  /** Clicked row: highlight it first, so start() keeps the clicked one. */
-  pickSuggestion(index: number, s: Suggestion): void {
-    this.activeSuggestion.set(index);
+  /** Clicked row: apply it (project/tags ride along), close the list, start if idle. */
+  pickSuggestion(_index: number, s: Suggestion): void {
     this.timer.setDescription(s.description);
     this.timer.setProject(s.projectId); // the row's own project rides along
     this.timer.setTags(s.tagIds); // the row's own tags ride along
-    if (!this.timer.running()) this.start();
+    this.inputFocused.set(false);
+    // Direct, with the picked row's values: not this.start(), which would
+    // re-read the list (indices shift once the query is the full match) and,
+    // while running, never close the list.
+    if (!this.timer.running()) this.timer.start(s.description, s.tagIds, s.projectId);
   }
 
   stop(): void {
