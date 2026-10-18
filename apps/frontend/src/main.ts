@@ -14,6 +14,11 @@ async function bootstrap(): Promise<void> {
   // inside Tauri (corrupt database file / plugin failure) from that expected
   // dev-mode rejection, so a dataless prod boot stays distinguishable.
   const inTauri = "__TAURI_INTERNALS__" in window;
+  if (inTauri) {
+    // WKWebView natively offers "Reload Page" on right-click; swallow it so a
+    // custom context menu is the only one.
+    window.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
   const executor = await createTauriExecutor().catch((err: unknown) => {
     console.error(
       inTauri
