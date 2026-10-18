@@ -89,6 +89,13 @@ export class EntryEditDialog {
     const d = this.start();
     return `${p2(d.getHours())}:${p2(d.getMinutes())}`;
   });
+  readonly startDayText = computed(() => this.mdY(this.start()));
+  readonly endDayText = computed(() => this.mdY(this.end()));
+
+  /** Hint shown under start/end: local date as dd.mm.yyyy. */
+  private mdY(d: Date): string {
+    return `${p2(d.getDate())}.${p2(d.getMonth() + 1)}.${d.getFullYear()}`;
+  }
 
   onDatePick(d: Date | null): void {
     if (!d) {

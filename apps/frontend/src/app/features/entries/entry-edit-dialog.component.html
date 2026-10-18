@@ -27,7 +27,7 @@
     <app-tag-picker [tagIds]="tagIds()" (tagIdsChange)="tagIds.set($event)" />
   </div>
 
-  <div class="flex min-w-0 items-end gap-2">
+  <div class="flex min-w-0 items-start gap-2">
     <label class="flex w-28 flex-col gap-1.5 text-sm">
       <span hlmLabel>Start</span>
       <hlm-popover class="block min-w-0">
@@ -58,6 +58,7 @@
             (dateChange)="onDatePick($event)" />
         </hlm-popover-content>
       </hlm-popover>
+      <span class="pl-4 text-xs tabular-nums text-muted-foreground">{{ startDayText() }}</span>
     </label>
 
     <label class="flex w-28 flex-col gap-1.5 text-sm">
@@ -90,6 +91,7 @@
             (dateChange)="onEndDatePick($event)" />
         </hlm-popover-content>
       </hlm-popover>
+      <span class="pl-4 text-xs tabular-nums text-muted-foreground">{{ endDayText() }}</span>
     </label>
 
     <label class="flex w-24 flex-col gap-1.5 text-sm">
