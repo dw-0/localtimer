@@ -11,6 +11,22 @@
       </div>
     </div>
   } @else {
+    <ng-template #groupMenu>
+      <hlm-dropdown-menu>
+        <hlm-dropdown-menu-group>
+          <button hlmDropdownMenuItem (click)="collapseAll()">
+            <ng-icon name="lucideChevronsDownUp" />
+            Collapse all
+          </button>
+          @if (anyDayCollapsed()) {
+            <button hlmDropdownMenuItem (click)="expandAll()">
+              <ng-icon name="lucideChevronsUpDown" />
+              Expand all
+            </button>
+          }
+        </hlm-dropdown-menu-group>
+      </hlm-dropdown-menu>
+    </ng-template>
     @for (day of days(); track day.day) {
       <section class="px-4 py-2">
         <div
@@ -19,6 +35,7 @@
           (expandedChange)="setDayOpen(day.day, $event)">
           <button
             hlmCollapsibleTrigger
+            [hlmContextMenuTrigger]="groupMenu"
             class="flex w-full items-center gap-2 border-t bg-muted/30 px-2 py-1.5 text-left">
             <span class="text-sm font-semibold">
               {{ dayLabel(day.day) }}
@@ -144,8 +161,10 @@
                         } @else {
                           <span
                             class="ml-auto shrink-0 cursor-text rounded text-sm text-foreground tabular-nums hover:bg-muted-foreground/15"
+                            tabindex="0"
                             [attr.aria-label]="'Edit duration'"
-                            (click)="startEdit(e); $event.stopPropagation()">
+                            (click)="startEdit(e); $event.stopPropagation()"
+                            (keydown.enter)="startEdit(e); $event.stopPropagation()">
                             {{ timeFmt(e.duration) }}
                           </span>
                         }
@@ -204,8 +223,12 @@
                   } @else {
                     <span
                       class="ml-auto shrink-0 cursor-text rounded text-sm text-foreground tabular-nums hover:bg-muted-foreground/15"
+                      tabindex="0"
                       [attr.aria-label]="'Edit duration'"
                       (click)="
+                        startEdit(g.entries[0]); $event.stopPropagation()
+                      "
+                      (keydown.enter)="
                         startEdit(g.entries[0]); $event.stopPropagation()
                       ">
                       {{ timeFmt(g.entries[0].duration) }}

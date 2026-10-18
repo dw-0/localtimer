@@ -223,6 +223,57 @@ describe("EntryList", () => {
     expect(group.getAttribute("data-state")).toBe("closed");
   });
 
+  it("day headers take a right-click context menu; Collapse/Expand all set every day", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    await seedEntry(exec, "plan", isoAt(1, "08:30"), 1200);
+    await seedEntry(exec, "deep", isoAt(2, "10:00"), 900);
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const daySections = [
+      ...el.querySelectorAll("section > div[data-slot=\"collapsible\"]"),
+    ] as HTMLElement[];
+    expect(daySections).toHaveLength(3);
+    expect(
+      daySections.every((d) => d.getAttribute("data-state") === "open"),
+    ).toBe(true);
+
+    // right-clicking a day header opens the context menu (CDK overlay in body)
+    const dayHeader = daySections[0].querySelector(
+      'button[data-slot="collapsible-trigger"]',
+    ) as HTMLElement;
+    dayHeader.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    await flush();
+    expect(document.body.textContent).toContain("Collapse all");
+    expect(document.body.textContent).not.toContain("Expand all"); // all days start open
+
+    const list = fixture.componentInstance;
+    list.collapseAll();
+    fixture.detectChanges();
+    expect(
+      daySections.every((d) => d.getAttribute("data-state") === "closed"),
+    ).toBe(true);
+
+    // re-open one day, then the menu offers Expand all again
+    daySections[1].querySelector('button[data-slot="collapsible-trigger"]')!
+      .click();
+    fixture.detectChanges();
+    dayHeader.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    await flush();
+    expect(document.body.textContent).toContain("Expand all");
+
+    list.expandAll();
+    fixture.detectChanges();
+    expect(
+      daySections.every((d) => d.getAttribute("data-state") === "open"),
+    ).toBe(true);
+  });
+
   it("caps the count box at '9+' while the aria-label keeps the exact count", async () => {
     for (let i = 0; i < 10; i++) {
       const [h, m] = [9, 5 + i];

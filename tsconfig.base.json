@@ -99,6 +99,9 @@
       ],
       "@spartan-ng/helm/native-select": [
         "./libs/frontend/spartan-ui/native-select/src/index.ts"
+      ],
+      "@spartan-ng/helm/context-menu": [
+        "./libs/frontend/spartan-ui/context-menu/src/index.ts"
       ]
     }
   },

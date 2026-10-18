@@ -10,13 +10,20 @@ import {
   viewChild,
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideChevronDown, lucidePlay } from "@ng-icons/lucide";
+import {
+  lucideChevronDown,
+  lucideChevronsDownUp,
+  lucideChevronsUpDown,
+  lucidePlay,
+} from "@ng-icons/lucide";
 import {
   HlmCollapsible,
   HlmCollapsibleContent,
   HlmCollapsibleTrigger,
 } from "@spartan-ng/helm/collapsible";
+import { HlmContextMenuImports } from "@spartan-ng/helm/context-menu";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
+import { HlmDropdownMenuImports } from "@spartan-ng/helm/dropdown-menu";
 import {
   HlmEmpty,
   HlmEmptyContent,
@@ -49,7 +56,14 @@ import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
  */
 @Component({
   selector: "app-entry-list",
-  providers: [provideIcons({ lucideChevronDown, lucidePlay })],
+  providers: [
+    provideIcons({
+      lucideChevronDown,
+      lucideChevronsDownUp,
+      lucideChevronsUpDown,
+      lucidePlay,
+    }),
+  ],
   imports: [
     NgIcon,
     ProjectBadge,
@@ -57,6 +71,8 @@ import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
     HlmCollapsible,
     HlmCollapsibleContent,
     HlmCollapsibleTrigger,
+    HlmContextMenuImports,
+    HlmDropdownMenuImports,
     HlmEmpty,
     HlmEmptyContent,
     HlmEmptyDescription,
@@ -188,5 +204,25 @@ export class EntryList {
 
   setOpen(key: string, open: boolean): void {
     this.openState.update((m) => ({ ...m, [key]: open }));
+  }
+
+  /** Every day section in the list. */
+  readonly dayKeys = computed(() => this.days().map((d) => d.day));
+
+  /** "Expand all" is only offered while at least one day is collapsed. */
+  readonly anyDayCollapsed = computed(() =>
+    this.dayKeys().some((day) => !this.isDayOpen(day)),
+  );
+
+  collapseAll(): void {
+    const state: Record<string, boolean> = {};
+    for (const day of this.dayKeys()) state[day] = false;
+    this.dayOpenState.set(state);
+  }
+
+  expandAll(): void {
+    const state: Record<string, boolean> = {};
+    for (const day of this.dayKeys()) state[day] = true;
+    this.dayOpenState.set(state);
   }
 }
