@@ -229,3 +229,10 @@ hlm-calendar[data-slot="calendar"] table td > button:not([data-selected-single])
 :root.dark hlm-calendar[data-slot="calendar"] table td > button:not([data-selected-single]):not([data-range-start]):not([data-range-end]):not([data-range-middle]):not([data-today]):hover {
   background-color: color-mix(in oklab, var(--primary) 15%, transparent);
 }
+/* Selected day keeps its accent fill on hover instead of the ghost muted gray. */
+hlm-calendar[data-slot="calendar"] table td > button[data-selected-single]:hover,
+hlm-calendar[data-slot="calendar"] table td > button[data-range-start]:hover,
+hlm-calendar[data-slot="calendar"] table td > button[data-range-end]:hover {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}

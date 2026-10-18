@@ -63,6 +63,11 @@ export class EntryEditDialog {
   readonly durText = signal(durationHms(this.ctx.entry.duration));
   private readonly durSecs = signal(this.ctx.entry.duration);
 
+  /** Bumped when the user deselects a day: an entry always keeps its day, so
+      this makes datePart()/endDay() emit a fresh reference and the calendar
+      re-asserts the highlight (Brain clears its internal selection on click). */
+  private readonly dateVersion = signal(0);
+
   readonly durationSeconds = computed(() => this.durSecs());
   readonly end = computed(
     () => new Date(this.start().getTime() + this.durSecs() * 1000),
@@ -70,29 +75,26 @@ export class EntryEditDialog {
   readonly endClock = computed(() => clock(this.end()));
   /** Future days are disabled in both calendars; today stays selectable. */
   readonly maxDate = new Date();
-  readonly endDay = computed(
-    () =>
-      new Date(
-        this.end().getFullYear(),
-        this.end().getMonth(),
-        this.end().getDate(),
-      ),
-  );
-  readonly datePart = computed(
-    () =>
-      new Date(
-        this.start().getFullYear(),
-        this.start().getMonth(),
-        this.start().getDate(),
-      ),
-  );
+  readonly endDay = computed(() => {
+    this.dateVersion();
+    const e = this.end();
+    return new Date(e.getFullYear(), e.getMonth(), e.getDate());
+  });
+  readonly datePart = computed(() => {
+    this.dateVersion();
+    const s = this.start();
+    return new Date(s.getFullYear(), s.getMonth(), s.getDate());
+  });
   readonly timeValue = computed(() => {
     const d = this.start();
     return `${p2(d.getHours())}:${p2(d.getMinutes())}`;
   });
 
   onDatePick(d: Date | null): void {
-    if (!d) return;
+    if (!d) {
+      this.dateVersion.update((v) => v + 1);
+      return;
+    }
     this.start.update((s) => {
       const n = new Date(s);
       n.setFullYear(d.getFullYear(), d.getMonth(), d.getDate());
@@ -146,7 +148,10 @@ export class EntryEditDialog {
 
   /** Pick the end day (enables multi-day entries); keep the end time. */
   onEndDatePick(d: Date | null): void {
-    if (!d) return;
+    if (!d) {
+      this.dateVersion.update((v) => v + 1);
+      return;
+    }
     const e = this.end();
     this.durSecs.set(endSeconds(this.start(), d, e.getHours(), e.getMinutes()));
     this.durText.set(durationHms(this.durSecs()));

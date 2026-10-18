@@ -13,7 +13,16 @@ export const appConfig: ApplicationConfig = {
     // Brain's default calendar i18n resolves month names via the browser
     // locale; pin them to English to match the rest of the app.
     provideBrnCalendarI18n({
-      formatHeader: (month, year) =>
+      // Year dropdown: past years plus the current one, never the future
+      // (entries only start in the past).
+      years: (startYear) => {
+        const currentYear = new Date().getFullYear();
+        const firstYear = startYear ?? currentYear - 100;
+        return Array.from(
+          { length: currentYear - firstYear + 1 },
+          (_, i) => firstYear + i,
+        );
+      },      formatHeader: (month, year) =>
         new Date(year, month).toLocaleDateString("en-US", {
           month: "long",
           year: "numeric",
