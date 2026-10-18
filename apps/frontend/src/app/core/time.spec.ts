@@ -52,6 +52,19 @@ describe("dayLabel", () => {
     expect(dayLabel(dayOf(today))).toBe("Today");
     expect(dayLabel(dayOf(yesterday))).toBe("Yesterday");
   });
+
+  it("appends the year only for days in another year", () => {
+    const daysAgo = (n: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() - n);
+      return d;
+    };
+    // 400 days back is always a different year, so the year shows.
+    expect(dayLabel(dayOf(daysAgo(400)))).toMatch(/\d{4}$/);
+    const back = daysAgo(200);
+    const hasYear = back.getFullYear() !== new Date().getFullYear();
+    expect(dayLabel(dayOf(back)).match(/\d{4}$/) !== null).toBe(hasYear);
+  });
 });
 
 describe("dayOf", () => {
