@@ -10,6 +10,7 @@ import {
 
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
+  lucideCheck,
   lucideFolders,
   lucidePlay,
   lucideSettings,
@@ -21,7 +22,12 @@ import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
 import { TimeStore } from "../../../data/time-store";
-import { durationHms, fromLocalInput, toLocalInput } from "../../core/time";
+import {
+  durationHms,
+  fromLocalInput,
+  goalProgress,
+  toLocalInput,
+} from "../../core/time";
 import {
   REFERENCE_MANAGER_DESCRIPTION_ID,
   ReferenceManagerDialog,
@@ -37,10 +43,14 @@ import {
 } from "./description-suggestions";
 import { Timer } from "./timer";
 
+/** The 8 h day goal the header chip celebrates. */
+const GOAL_SECONDS = 8 * 3600;
+
 @Component({
   selector: "app-timer-header",
   providers: [
     provideIcons({
+      lucideCheck,
       lucidePlay,
       lucideSquare,
       lucideTags,
@@ -90,6 +100,31 @@ export class TimerHeader {
         1000,
     ),
   );
+
+  // --- the 8 h day goal chip ------------------------------------------------
+
+  /** Today's tracked seconds: finished entries + live elapsed while running. */
+  readonly todaySeconds = computed(
+    () =>
+      this.store.dayTotal() +
+      (this.timer.running() ? Math.round(this.timer.elapsed() / 1000) : 0),
+  );
+  readonly goalReached = computed(() => this.todaySeconds() >= GOAL_SECONDS);
+  readonly goalFraction = computed(() =>
+    Math.min(1, this.todaySeconds() / GOAL_SECONDS),
+  );
+  /** Below the goal: neutral chip + progress ring; reached: green, ringless. */
+  readonly goalChipClass = computed(() =>
+    this.goalReached()
+      ? "flex shrink-0 items-center gap-1.5 rounded-full border border-green-600/40 bg-green-600/10 px-2.5 py-1 text-xs font-semibold text-green-700 tabular-nums dark:text-green-400"
+      : "flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs font-semibold text-muted-foreground tabular-nums",
+  );
+  /** 14x14 ring geometry for the chip's progress arc. */
+  readonly goalRingC = 2 * Math.PI * 6;
+  goalRingOffset(fraction: number): number {
+    return this.goalRingC * (1 - Math.min(1, fraction));
+  }
+  readonly goalProgressFmt = goalProgress;
 
   toggleTotal(): void {
     this.showMonth.update((v) => !v);
@@ -169,7 +204,8 @@ export class TimerHeader {
     // Direct, with the picked row's values: not this.start(), which would
     // re-read the list (indices shift once the query is the full match) and,
     // while running, never close the list.
-    if (!this.timer.running()) this.timer.start(s.description, s.tagIds, s.projectId);
+    if (!this.timer.running())
+      this.timer.start(s.description, s.tagIds, s.projectId);
   }
 
   stop(): void {

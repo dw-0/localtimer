@@ -33,6 +33,15 @@ export class TimeStore {
     () => new Map(this.projects().map((p) => [p.id, p])),
   );
 
+  /** Seconds across all of today's entries. */
+  readonly dayTotal = computed(() => {
+    const today = dayOf(new Date());
+    return this.entries().reduce(
+      (sum, e) => (dayOf(e.startedAt) === today ? sum + e.duration : sum),
+      0,
+    );
+  });
+
   /** Seconds across all entries of the current (Mon-Sun) week. */
   readonly weekTotal = computed(() => {
     const monday = new Date();

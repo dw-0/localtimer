@@ -16,6 +16,14 @@ export function daySummary(seconds: number): string {
   return `${h} h ${String(m).padStart(2, "0")} min`;
 }
 
+/** Day-goal chip: 14400 s -> "4h 00min" (value and unit joined). */
+export function goalProgress(seconds: number): string {
+  const s = Math.max(0, seconds);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return `${h}h ${String(m).padStart(2, "0")}min`;
+}
+
 /** A local Date as "10:05" (clock part only). */
 export function clock(d: Date): string {
   const p = (n: number) => String(n).padStart(2, "0");

@@ -1,21 +1,56 @@
 <div class="flex flex-col gap-2 px-4 py-3">
-  <!-- row 1: wordmark + actions -->
+  <!-- row 1: totals + actions -->
   <div class="flex w-full items-center justify-between">
-    <button
-      type="button"
-      [attr.aria-pressed]="showMonth()"
-      class="flex cursor-pointer items-center gap-2 text-sm font-semibold text-muted-foreground tabular-nums"
-      (click)="toggleTotal()">
-      <span class="flex flex-col gap-[3px]">
-        <span
-          class="size-1.5 rounded-full bg-muted-foreground/30"
-          [class.bg-primary]="!showMonth()"></span>
-        <span
-          class="size-1.5 rounded-full bg-muted-foreground/30"
-          [class.bg-primary]="showMonth()"></span>
-      </span>
-      {{ showMonth() ? "Month" : "Week" }} total: {{ totalText() }}
-    </button>
+    <div class="flex items-center gap-2">
+      <button
+        type="button"
+        [attr.aria-pressed]="showMonth()"
+        class="flex cursor-pointer items-center gap-2 text-sm font-semibold text-muted-foreground tabular-nums"
+        (click)="toggleTotal()">
+        <span class="flex flex-col gap-[3px]">
+          <span
+            class="size-1.5 rounded-full bg-muted-foreground/30"
+            [class.bg-primary]="!showMonth()"></span>
+          <span
+            class="size-1.5 rounded-full bg-muted-foreground/30"
+            [class.bg-primary]="showMonth()"></span>
+        </span>
+        {{ showMonth() ? "Month" : "Week" }} total: {{ totalText() }}
+      </button>
+      <div
+        data-day-goal
+        [class]="goalChipClass()"
+        [attr.title]="goalReached() ? '8h day goal reached' : '8h day goal'">
+        @if (goalReached()) {
+          <ng-icon name="lucideCheck" class="size-3.5" />
+          <span>8h reached</span>
+        } @else {
+          <svg
+            viewBox="0 0 14 14"
+            class="size-3.5 -rotate-90"
+            aria-hidden="true">
+            <circle
+              cx="7"
+              cy="7"
+              r="6"
+              fill="none"
+              stroke-width="2.5"
+              class="stroke-muted-foreground/25" />
+            <circle
+              cx="7"
+              cy="7"
+              r="6"
+              fill="none"
+              stroke-width="2.5"
+              stroke-linecap="round"
+              class="stroke-primary"
+              [attr.stroke-dasharray]="goalRingC"
+              [attr.stroke-dashoffset]="goalRingOffset(goalFraction())" />
+          </svg>
+          <span>{{ goalProgressFmt(todaySeconds()) }}</span>
+        }
+      </div>
+    </div>
     <div class="flex items-center gap-1">
       <button hlmBtn variant="ghost" size="sm" (click)="openProjects()">
         <ng-icon name="lucideFolders" />

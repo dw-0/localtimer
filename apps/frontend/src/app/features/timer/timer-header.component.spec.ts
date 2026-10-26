@@ -3,7 +3,7 @@ import { dialogButton, dialogRoot } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { EXECUTOR } from "../../../data/executor";
 import { TimeStore } from "../../../data/time-store";
-import { toLocalIso, toLocalInput } from "../../core/time";
+import { toLocalInput, toLocalIso } from "../../core/time";
 import { Timer } from "./timer";
 import { TimerHeader } from "./timer-header.component";
 
@@ -41,6 +41,14 @@ async function seedProjectedEntry(projectName: string): Promise<void> {
   await exec.execute(
     "INSERT INTO time_entries (description, started_at, duration, project_id) VALUES ('x', '2026-10-02T09:00:00+02:00', 60, ?)",
     [p[0].id],
+  );
+}
+
+/** An entry dated today, so the day-goal chip has live progress to show. */
+async function seedTodayEntry(seconds: number): Promise<void> {
+  await exec.execute(
+    "INSERT INTO time_entries (description, started_at, duration) VALUES ('today', ?, ?)",
+    [toLocalIso(new Date()), seconds],
   );
 }
 
@@ -515,7 +523,9 @@ describe("TimerHeader", () => {
 
     expect(input.isConnected).toBe(false); // editor closed after commit
     expect(
-      el.querySelector('button[aria-label="Edit start time"]')?.textContent?.trim(),
+      el
+        .querySelector('button[aria-label="Edit start time"]')
+        ?.textContent?.trim(),
     ).toMatch(/^00:01:1[0-9]$/); // elapsed re-anchored to the new start
 
     clickButton(el, "Stop");
@@ -777,5 +787,56 @@ describe("TimerHeader", () => {
       { c: 0 },
     ]);
     expect(store.tags()).toHaveLength(0); // the store reloaded with the deletion
+  });
+
+  it("the day-goal chip sits right of the week total and shows joined value+unit progress", async () => {
+    await seedTodayEntry(4 * 3600);
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const chip = el.querySelector("[data-day-goal]") as HTMLElement;
+    expect(chip).toBeTruthy();
+
+    // right of the week/month total, in the same row group
+    const weekBtn = [...el.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("total:"),
+    ) as HTMLElement;
+    expect(chip.parentElement).toBe(weekBtn.parentElement);
+    const kids = [...chip.parentElement!.children] as HTMLElement[];
+    expect(kids.indexOf(chip)).toBeGreaterThan(kids.indexOf(weekBtn));
+
+    // "4h 00min" — no "of 8h", no whitespace between value and unit
+    expect(chip.textContent).toContain("4h 00min");
+    expect(chip.textContent).not.toContain("of 8");
+    expect(chip.textContent).not.toMatch(/\d h\b/);
+
+    // below the goal: progress ring, no check, no green
+    expect(chip.querySelector("circle")).toBeTruthy();
+    expect(chip.querySelector("ng-icon")).toBeNull();
+    expect(chip.className).not.toContain("green");
+    expect(chip.textContent).not.toContain("reached");
+  });
+
+  it("the chip turns green with '8h reached' and drops the ring once 8h are done", async () => {
+    await seedTodayEntry(8 * 3600);
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const chip = el.querySelector("[data-day-goal]") as HTMLElement;
+    expect(chip).toBeTruthy();
+    expect(chip.textContent).toContain("8h reached");
+    expect(chip.querySelector("circle")).toBeNull(); // the ring is not required once reached
+    expect(chip.querySelector("ng-icon")).toBeTruthy(); // the check mark
+    expect(chip.className).toContain("green");
+    expect(chip.textContent).not.toContain("of 8");
+    expect(chip.textContent).not.toMatch(/\d h\b/); // "8h", not "8 h"
+  });
+
+  it("the chip shows 0h 00min when nothing is tracked today", async () => {
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    const chip = el.querySelector("[data-day-goal]") as HTMLElement;
+    expect(chip).toBeTruthy();
+    expect(chip.textContent).toContain("0h 00min");
   });
 });
