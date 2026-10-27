@@ -17,7 +17,13 @@ import { TimeEntry } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
 import { clock, durationHms, parseDuration, toLocalIso } from "../../core/time";
+import {
+  describeSuggestions,
+  type Suggestion,
+} from "../timer/description-suggestions";
+import { ProjectBadge } from "../projects/project-badge.component";
 import { ProjectPicker } from "../projects/project-picker.component";
+import { TagChip } from "../tags/tag-chip.component";
 import { TagPicker } from "../tags/tag-picker.component";
 
 /** What the opener (entry list row) passes to the dialog. */
@@ -41,6 +47,8 @@ const p2 = (n: number) => String(n).padStart(2, "0");
     HlmLabel,
     HlmPopoverImports,
     NgIcon,
+    TagChip,
+    ProjectBadge,
     TagPicker,
     ProjectPicker,
   ],
@@ -50,7 +58,7 @@ export class EntryEditDialog {
   private readonly ref = inject(BrnDialogRef<void>);
   readonly ctx = injectBrnDialogContext<EntryEditContext>();
   private readonly entries = inject(EntriesService);
-  private readonly store = inject(TimeStore);
+  readonly store = inject(TimeStore);
 
   private readonly initialHm = timeHm(this.ctx.entry.startedAt);
   readonly desc = signal(this.ctx.entry.description);
@@ -58,6 +66,16 @@ export class EntryEditDialog {
   readonly tagIds = signal<number[]>([...this.ctx.entry.tagIds]);
   readonly projectId = signal<number | null>(this.ctx.entry.projectId);
   readonly confirming = signal(false);
+
+  // --- description autocomplete (same source as the timer header) ----
+  readonly descFocused = signal(false);
+  readonly activeSuggestion = signal(0);
+  readonly suggestions = computed(() =>
+    describeSuggestions(this.desc(), this.store.entries()),
+  );
+  readonly showSuggestions = computed(
+    () => this.descFocused() && this.suggestions().length > 0,
+  );
 
   /** Display text of the duration input; durSecs is its parsed value. */
   readonly durText = signal(durationHms(this.ctx.entry.duration));
@@ -162,6 +180,35 @@ export class EntryEditDialog {
     const e = this.end();
     this.durSecs.set(endSeconds(this.start(), d, e.getHours(), e.getMinutes()));
     this.durText.set(durationHms(this.durSecs()));
+  }
+
+  onDescInput(v: string): void {
+    this.desc.set(v);
+    this.descFocused.set(true);
+    this.activeSuggestion.set(0);
+  }
+
+  onDescKeydown(e: KeyboardEvent): void {
+    if (!this.showSuggestions()) return;
+    const n = this.suggestions().length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const d = e.key === "ArrowDown" ? 1 : -1;
+      this.activeSuggestion.update((i) => (i + d + n) % n);
+    } else if (e.key === "Escape") {
+      this.descFocused.set(false);
+    } else if (e.key === "Enter") {
+      const s = this.suggestions()[this.activeSuggestion()];
+      if (s) this.pickSuggestion(s);
+    }
+  }
+
+  /** Apply the picked suggestion; its project and tags ride along. */
+  pickSuggestion(s: Suggestion): void {
+    this.desc.set(s.description);
+    this.projectId.set(s.projectId);
+    this.tagIds.set(s.tagIds);
+    this.descFocused.set(false);
   }
 
   close(): void {

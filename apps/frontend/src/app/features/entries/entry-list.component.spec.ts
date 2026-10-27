@@ -645,6 +645,65 @@ describe("EntryList", () => {
     expect(endSeconds(start, yesterday, 23, 0)).toBe(0);
   });
 
+  it("picking a description suggestion in the dialog applies its project and tags", async () => {
+    await exec.execute("INSERT INTO projects (name) VALUES ('ACME')");
+    const srcId = await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work");
+    const acme = await exec.select<{ id: number }>(
+      "SELECT id FROM projects WHERE name = 'ACME'",
+    );
+    await exec.execute("UPDATE time_entries SET project_id = ? WHERE id = ?", [
+      acme[0].id,
+      srcId,
+    ]);
+    await seedEntry(exec, "old notes", isoAt(0, "10:00"), 600); // the one edited
+
+    const fixture = await createList();
+    const dlg = await openEditDialog(fixture);
+    fixture.detectChanges();
+
+    const d = dialogInput("(no description)");
+    expect(d.value).toBe("old notes");
+    d.value = "stand";
+    d.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+
+    const row = dlg.querySelector('ul[role="listbox"] button') as HTMLElement;
+    expect(row).toBeTruthy();
+    expect(row.textContent).toContain("standup");
+    expect(row.textContent).toContain("ACME"); // the source's project shown
+    expect(row.textContent).toContain("work"); // ... and its tag
+
+    row.click();
+    await flush();
+    fixture.detectChanges();
+    expect(dlg.querySelector('ul[role="listbox"]')).toBeNull(); // list closed
+    expect(dlg.querySelector('button[aria-label="Change project"]')?.textContent)
+      .toContain("ACME");
+    const pill = [...dlg.querySelectorAll('[data-slot="tag-pill"]')].find((p) =>
+      p.textContent?.includes("work"),
+    ) as HTMLElement;
+    expect(pill).toBeTruthy();
+
+    dialogButton("Save").click();
+    await flush();
+    fixture.detectChanges();
+
+    const rows = await exec.select(
+      "SELECT description, project_id FROM time_entries ORDER BY id",
+    );
+    expect(rows[0].description).toBe("standup"); // source untouched
+    expect(rows[1].description).toBe("standup");
+    expect(rows[1].project_id).toBe(acme[0].id);
+    const joins = await exec.select(
+      "SELECT entry_id, tag_id FROM entry_tags ORDER BY entry_id",
+    );
+    expect(joins).toEqual([
+      { entry_id: 1, tag_id: 1 },
+      { entry_id: 2, tag_id: 1 }, // applied by the pick
+    ]);
+  });
+
   it("saving persists description, duration, and start time; the end display recomputes; the list refreshes", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600); // 1h, ends 10:05
 
