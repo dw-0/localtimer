@@ -1,6 +1,10 @@
 <div class="flex min-w-0 flex-col gap-4">
   <hlm-dialog-header>
-    <div hlmDialogTitle>Edit</div>
+    @if (isEdit) {
+      <div hlmDialogTitle>Edit</div>
+    } @else {
+      <div hlmDialogTitle>New entry</div>
+    }
   </hlm-dialog-header>
 
   <div class="relative flex min-w-0 flex-col gap-1.5 text-sm">
@@ -147,33 +151,48 @@
   </div>
 
   <hlm-dialog-footer>
-    @if (confirming()) {
-      <span class="text-sm text-destructive">Delete this entry?</span>
-      <div class="flex-1"></div>
-      <button
-        hlmBtn
-        variant="outline"
-        size="sm"
-        (click)="confirming.set(false)">
-        Cancel
-      </button>
-      <button hlmBtn variant="destructive" size="sm" (click)="confirmDelete()">
-        Delete
-      </button>
+    @if (isEdit) {
+      @if (confirming()) {
+        <span class="text-sm text-destructive">Delete this entry?</span>
+        <div class="flex-1"></div>
+        <button
+          hlmBtn
+          variant="outline"
+          size="sm"
+          (click)="confirming.set(false)">
+          Cancel
+        </button>
+        <button hlmBtn variant="destructive" size="sm" (click)="confirmDelete()">
+          Delete
+        </button>
+      } @else {
+        <button
+          hlmBtn
+          variant="ghost"
+          size="sm"
+          class="text-destructive"
+          (click)="confirming.set(true)">
+          Delete
+        </button>
+        <div class="flex-1"></div>
+        <button hlmBtn variant="outline" size="sm" (click)="close()">
+          Cancel
+        </button>
+        <button hlmBtn size="sm" (click)="save()">Save</button>
+      }
     } @else {
-      <button
-        hlmBtn
-        variant="ghost"
-        size="sm"
-        class="text-destructive"
-        (click)="confirming.set(true)">
-        Delete
-      </button>
+      @if (!canAdd()) {
+        <span class="text-sm text-muted-foreground">
+          Set an end time or a duration
+        </span>
+      }
       <div class="flex-1"></div>
       <button hlmBtn variant="outline" size="sm" (click)="close()">
         Cancel
       </button>
-      <button hlmBtn size="sm" (click)="save()">Save</button>
+      <button hlmBtn size="sm" [disabled]="!canAdd()" (click)="save()">
+        Add
+      </button>
     }
   </hlm-dialog-footer>
 </div>

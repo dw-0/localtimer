@@ -1,8 +1,9 @@
 import { TestBed } from "@angular/core/testing";
 import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
-import { toLocalIso } from "../app/core/time";
+import { dayOf, toLocalIso } from "../app/core/time";
 import { EXECUTOR, type Executor, type SqlParam } from "./executor";
-import { TimeStore } from "./time-store";
+import { TimeEntry } from "./domain";
+import { TimeStore, lastEntryEndForDay } from "./time-store";
 
 describe("TimeStore", () => {
   async function setup(executor: Executor): Promise<TimeStore> {
@@ -134,5 +135,49 @@ describe("TimeStore", () => {
     release(); // the superseded refresh's stale result now resolves
     await first;
     expect(store.tags().map((t) => t.label)).toEqual(["new", "old"]);
+  });
+});
+
+describe("lastEntryEndForDay", () => {
+  const entry = (startedAt: string, duration: number): TimeEntry => ({
+    id: 0,
+    description: "",
+    startedAt,
+    duration,
+    projectId: null,
+    tagIds: [],
+  });
+
+  it("returns the max of startedAt + duration over the day's entries only", () => {
+    const d = new Date();
+    d.setHours(9, 0, 0, 0);
+    const day = dayOf(d);
+    const d2 = new Date(d);
+    d2.setHours(9, 30, 0, 0);
+    const prev = new Date(d);
+    prev.setDate(prev.getDate() - 1);
+    prev.setHours(23, 0, 0, 0); // other day; its end rolls past midnight into today
+
+    const res = lastEntryEndForDay(
+      [
+        entry(toLocalIso(d), 3600), // ends 10:00
+        entry(toLocalIso(d2), 3600), // ends 10:30
+        entry(toLocalIso(prev), 86400), // would win if other days leaked in
+      ],
+      day,
+    );
+    expect(dayOf(res)).toBe(day);
+    expect(`${res.getHours()}:${res.getMinutes()}`).toBe("10:30");
+  });
+
+  it("returns midnight of the day when it has no entries", () => {
+    const d = new Date();
+    d.setHours(9, 0, 0, 0);
+    const res = lastEntryEndForDay([], dayOf(d));
+    expect(res.getFullYear()).toBe(d.getFullYear());
+    expect(res.getMonth()).toBe(d.getMonth());
+    expect(res.getDate()).toBe(d.getDate());
+    expect(res.getHours()).toBe(0);
+    expect(res.getMinutes()).toBe(0);
   });
 });

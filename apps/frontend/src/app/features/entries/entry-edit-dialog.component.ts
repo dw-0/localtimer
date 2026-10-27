@@ -15,8 +15,14 @@ import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
 import { TimeEntry } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
-import { TimeStore } from "../../../data/time-store";
-import { clock, durationHms, parseDuration, toLocalIso } from "../../core/time";
+import { TimeStore, lastEntryEndForDay } from "../../../data/time-store";
+import {
+  clock,
+  dayOf,
+  durationHms,
+  parseDuration,
+  toLocalIso,
+} from "../../core/time";
 import {
   describeSuggestions,
   type Suggestion,
@@ -26,9 +32,14 @@ import { ProjectPicker } from "../projects/project-picker.component";
 import { TagChip } from "../tags/tag-chip.component";
 import { TagPicker } from "../tags/tag-picker.component";
 
-/** What the opener (entry list row) passes to the dialog. */
+/**
+ * What the opener passes to the dialog: with `entry` it edits that entry;
+ * without one it adds a new entry to `day` (default: today), starting at
+ * that day's append point (lastEntryEndForDay).
+ */
 export interface EntryEditContext {
-  entry: TimeEntry;
+  entry?: TimeEntry;
+  day?: string;
 }
 
 const p2 = (n: number) => String(n).padStart(2, "0");
@@ -60,11 +71,21 @@ export class EntryEditDialog {
   private readonly entries = inject(EntriesService);
   readonly store = inject(TimeStore);
 
-  private readonly initialHm = timeHm(this.ctx.entry.startedAt);
-  readonly desc = signal(this.ctx.entry.description);
-  readonly start = signal(new Date(this.ctx.entry.startedAt));
-  readonly tagIds = signal<number[]>([...this.ctx.entry.tagIds]);
-  readonly projectId = signal<number | null>(this.ctx.entry.projectId);
+  /** `entry` in the context -> edit mode; without -> add mode. */
+  readonly isEdit = this.ctx.entry !== undefined;
+  private readonly entry = this.ctx.entry;
+  /** Add mode: the day the new entry appends to (from the opener, default today). */
+  private readonly addDay = this.ctx.day ?? dayOf(new Date());
+
+  readonly desc = signal(this.entry?.description ?? "");
+  /** Add mode: seeded with the day's append point so it is visible and editable. */
+  readonly start = signal(
+    this.entry !== undefined
+      ? new Date(this.entry.startedAt)
+      : lastEntryEndForDay(this.store.entries(), this.addDay),
+  );
+  readonly tagIds = signal<number[]>([...(this.entry?.tagIds ?? [])]);
+  readonly projectId = signal<number | null>(this.entry?.projectId ?? null);
   readonly confirming = signal(false);
 
   // --- description autocomplete (same source as the timer header) ----
@@ -78,8 +99,18 @@ export class EntryEditDialog {
   );
 
   /** Display text of the duration input; durSecs is its parsed value. */
-  readonly durText = signal(durationHms(this.ctx.entry.duration));
-  private readonly durSecs = signal(this.ctx.entry.duration);
+  readonly durText = signal(
+    this.entry !== undefined ? durationHms(this.entry.duration) : "",
+  );
+  private readonly durSecs = signal(this.entry?.duration ?? 0);
+
+  /** Add mode: the entry must have a positive length, so an End time or a Duration is required. */
+  readonly canAdd = computed(() => this.durSecs() > 0);
+
+  private readonly initialHm =
+    this.entry !== undefined
+      ? timeHm(this.entry.startedAt)
+      : clock(this.start());
 
   /** Bumped when the user deselects a day: an entry always keeps its day, so
       this makes datePart()/endDay() emit a fresh reference and the calendar
@@ -216,19 +247,25 @@ export class EntryEditDialog {
   }
 
   async save(): Promise<void> {
-    await this.entries.update(this.ctx.entry.id, {
+    const fields = {
       description: this.desc(),
       startedAt: toLocalIso(this.start()),
       duration: this.durationSeconds(),
       projectId: this.projectId(),
       tagIds: this.tagIds(),
-    });
+    };
+    if (this.entry !== undefined) {
+      await this.entries.update(this.entry.id, fields);
+    } else {
+      await this.entries.create(fields);
+    }
     await this.store.refresh();
     this.ref.close();
   }
 
   async confirmDelete(): Promise<void> {
-    await this.entries.remove(this.ctx.entry.id);
+    if (this.entry === undefined) return;
+    await this.entries.remove(this.entry.id);
     await this.store.refresh();
     this.ref.close();
   }

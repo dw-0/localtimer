@@ -114,3 +114,19 @@ export class TimeStore {
     afterNextRender(() => void this.refresh());
   }
 }
+
+/**
+ * Append point for "Add entry": the max of (startedAt + duration) over the
+ * entries of `day`, or midnight of `day` when the day has no entries.
+ */
+export function lastEntryEndForDay(entries: TimeEntry[], day: string): Date {
+  let end: Date | null = null;
+  for (const e of entries) {
+    if (dayOf(e.startedAt) !== day) continue;
+    const eEnd = new Date(new Date(e.startedAt).getTime() + e.duration * 1000);
+    if (end === null || eEnd.getTime() > end.getTime()) end = eEnd;
+  }
+  if (end !== null) return end;
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}

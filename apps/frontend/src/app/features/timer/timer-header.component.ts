@@ -13,6 +13,7 @@ import {
   lucideCheck,
   lucideFolders,
   lucidePlay,
+  lucidePlus,
   lucideSettings,
   lucideSquare,
   lucideTags,
@@ -23,11 +24,13 @@ import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
 import { TimeStore } from "../../../data/time-store";
 import {
+  dayOf,
   durationHms,
   fromLocalInput,
   goalProgress,
   toLocalInput,
 } from "../../core/time";
+import { EntryEditDialog } from "../entries/entry-edit-dialog.component";
 import {
   REFERENCE_MANAGER_DESCRIPTION_ID,
   ReferenceManagerDialog,
@@ -54,6 +57,7 @@ const GOAL_SECONDS = 8 * 3600;
       lucidePlay,
       lucideSquare,
       lucideTags,
+      lucidePlus,
       lucideSettings,
       lucideFolders,
       lucideX,
@@ -155,6 +159,13 @@ export class TimerHeader {
 
   openSettings(): void {
     this.dialog.open(SettingsDialog);
+  }
+
+  /** Opens the shared entry dialog in add mode, appending after today's last entry. */
+  openNewEntry(): void {
+    this.dialog.open(EntryEditDialog, {
+      context: { day: dayOf(new Date()) },
+    });
   }
 
   onDescInput(v: string): void {

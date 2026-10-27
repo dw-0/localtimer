@@ -52,6 +52,14 @@ async function seedTodayEntry(seconds: number): Promise<void> {
   );
 }
 
+/** Today at local "HH:MM" — for the add-dialog append point. */
+function isoAtToday(hm: string): string {
+  const d = new Date();
+  const [h, m] = hm.split(":").map(Number);
+  d.setHours(h, m, 0, 0);
+  return toLocalIso(d);
+}
+
 async function createHeader() {
   const fixture = TestBed.createComponent(TimerHeader);
   fixture.detectChanges();
@@ -838,5 +846,96 @@ describe("TimerHeader", () => {
     const chip = el.querySelector("[data-day-goal]") as HTMLElement;
     expect(chip).toBeTruthy();
     expect(chip.textContent).toContain("0h 00min");
+  });
+
+  it("New entry opens the add dialog seeded with today's append point; Add stays disabled until an end time or duration is set", async () => {
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('morning', ?, 3600)",
+      [isoAtToday("09:00")], // ends 10:00
+    );
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+
+    clickButton(el, "New entry");
+    await flush();
+    fixture.detectChanges();
+
+    const dlg = dialogRoot();
+    expect(dlg.textContent).toContain("New entry");
+    expect(dlg.textContent).not.toContain("Delete");
+    expect(dlg.textContent).toContain("Set an end time or a duration");
+    expect(dialogButton("Add").disabled).toBe(true);
+    // the append point is the day's last entry's end, shown and editable
+    const startInput = dlg.querySelector(
+      'input[aria-label="start time"]',
+    ) as HTMLInputElement;
+    expect(startInput.value).toBe("10:00");
+
+    // an end time sets the duration (10:00 -> 12:00)
+    const endInput = dlg.querySelector(
+      'input[aria-label="end time"]',
+    ) as HTMLInputElement;
+    endInput.value = "12:00";
+    endInput.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+    expect(dialogButton("Add").disabled).toBe(false);
+    expect(
+      (dlg.querySelector('input[aria-label="duration"]') as HTMLInputElement)
+        .value,
+    ).toBe("02:00:00");
+
+    dialogButton("Add").click();
+    await flush();
+    fixture.detectChanges();
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+
+    const rows = await entryRows();
+    expect(rows).toHaveLength(2); // seeded + created
+    const created = rows.find((r) => r.description === "");
+    expect(created).toBeTruthy();
+    expect(created!.started_at.slice(11, 16)).toBe("10:00");
+    expect(created!.duration).toBe(7200);
+  });
+
+  it("with no entries on the day the add dialog starts at 00:00; a duration seeds the end and saves", async () => {
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+
+    clickButton(el, "New entry");
+    await flush();
+    fixture.detectChanges();
+
+    const dlg = dialogRoot();
+    const startInput = dlg.querySelector(
+      'input[aria-label="start time"]',
+    ) as HTMLInputElement;
+    expect(startInput.value).toBe("00:00");
+    expect(dialogButton("Add").disabled).toBe(true);
+
+    const durInput = dlg.querySelector(
+      'input[aria-label="duration"]',
+    ) as HTMLInputElement;
+    durInput.value = "01:30:00";
+    durInput.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+    expect(dialogButton("Add").disabled).toBe(false);
+    expect(
+      (dlg.querySelector('input[aria-label="end time"]') as HTMLInputElement)
+        .value,
+    ).toBe("01:30");
+
+    dialogButton("Add").click();
+    await flush();
+    fixture.detectChanges();
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+
+    const rows = await exec.select<{ started_at: string; duration: number }>(
+      "SELECT started_at, duration FROM time_entries",
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].started_at.slice(11, 16)).toBe("00:00");
+    expect(rows[0].duration).toBe(5400);
   });
 });
