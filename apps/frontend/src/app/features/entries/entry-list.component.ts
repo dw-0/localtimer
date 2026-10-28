@@ -5,13 +5,16 @@ import {
   ElementRef,
   inject,
   Injector,
+  OnDestroy,
   runInInjectionContext,
   signal,
+  type Signal,
   viewChild,
   afterNextRender,
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
+  lucideArrowUpToLine,
   lucideChevronDown,
   lucideChevronsDownUp,
   lucideChevronsUpDown,
@@ -46,10 +49,11 @@ import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
  * each load, so pages chain while the sentinel stays in view; it is destroyed
  * together with the @if that renders it (no older data left).
  */
-@Directive({ selector: "[loadOlderSentinel]" })
-export class LoadOlderSentinel {
+@Directive({ selector: "[appLoadOlderSentinel]" })
+export class LoadOlderSentinel implements OnDestroy {
   private static readonly PRELOAD_MARGIN = "0px 0px 600px 0px";
   private readonly store = inject(TimeStore);
+  private readonly el = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly io = new IntersectionObserver(
     (obs) => {
       if (obs.some((e) => e.isIntersecting)) void this.prefetch();
@@ -57,7 +61,7 @@ export class LoadOlderSentinel {
     { rootMargin: LoadOlderSentinel.PRELOAD_MARGIN },
   );
 
-  constructor(private readonly el: ElementRef<HTMLElement>) {
+  constructor() {
     this.io.observe(this.el.nativeElement);
   }
 
@@ -86,6 +90,7 @@ export class LoadOlderSentinel {
   selector: "app-entry-list",
   providers: [
     provideIcons({
+      lucideArrowUpToLine,
       lucideChevronDown,
       lucideChevronsDownUp,
       lucideChevronsUpDown,
@@ -116,6 +121,22 @@ export class EntryList {
   /** The entry whose duration is currently being edited inline, if any. */
   readonly editingId = signal<number | null>(null);
   readonly editText = signal("");
+  /** The scroll position past which the back-to-top button is offered. */
+  private static readonly BACK_TO_TOP_AT = 200;
+  readonly showBackToTop = signal(false);
+  private readonly list: Signal<ElementRef<Element>> = viewChild.required("list", {
+    read: ElementRef,
+  });
+
+  onScroll(): void {
+    const show = this.list().nativeElement.scrollTop > EntryList.BACK_TO_TOP_AT;
+    if (show !== this.showBackToTop()) this.showBackToTop.set(show);
+  }
+
+  scrollToTop(): void {
+    this.list().nativeElement.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   /** At most one inline duration input exists at a time (child + single rows). */
   private readonly durInput =
     viewChild<ElementRef<HTMLInputElement>>("durInput");

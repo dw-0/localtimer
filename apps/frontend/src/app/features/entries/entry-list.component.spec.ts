@@ -1152,4 +1152,34 @@ describe("EntryList", () => {
       ).toHaveLength(0);
     });
   });
+
+  it("offers a back-to-top button once scrolled down; clicking it smooth-scrolls the list to the top", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const list = el.querySelector('[data-test="entry-list"]') as HTMLElement;
+    const btn = () =>
+      el.querySelector('button[aria-label="Scroll back to top"]');
+
+    expect(btn()).toBeNull(); // not yet scrolled
+
+    list.scrollTop = 500;
+    list.dispatchEvent(new Event("scroll"));
+    fixture.detectChanges();
+    expect(btn()).toBeTruthy();
+
+    list.scrollTop = 0;
+    list.dispatchEvent(new Event("scroll"));
+    fixture.detectChanges();
+    expect(btn()).toBeNull(); // back at the top
+
+    list.scrollTop = 500;
+    list.dispatchEvent(new Event("scroll"));
+    fixture.detectChanges();
+    const scrollTo = jest.fn();
+    list.scrollTo = scrollTo;
+    (btn() as HTMLElement).click();
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
+  });
 });

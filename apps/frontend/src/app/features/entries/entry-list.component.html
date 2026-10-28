@@ -1,4 +1,5 @@
-<div class="h-full overflow-y-auto">
+<div class="relative h-full">
+  <div #list class="h-full overflow-y-auto" (scroll)="onScroll()" data-test="entry-list">
   @if (!store.hasEntries()) {
     <div class="flex justify-center p-8">
       <div hlmEmpty class="max-w-sm border-0 px-0 py-16">
@@ -251,7 +252,7 @@
     }
     @if (store.hasOlder()) {
       <div
-        loadOlderSentinel
+        appLoadOlderSentinel
         data-test="load-older-sentinel"
         aria-hidden="true"
         class="flex h-10 items-center justify-center text-xs text-muted-foreground">
@@ -262,5 +263,14 @@
         }
       </div>
     }
+  }
+  </div>
+  @if (showBackToTop()) {
+    <button
+      class="absolute bottom-4 right-4 z-10 flex size-10 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-md transition-colors hover:bg-muted hover:text-foreground"
+      aria-label="Scroll back to top"
+      (click)="scrollToTop()">
+      <ng-icon name="lucideArrowUpToLine" class="size-5" />
+    </button>
   }
 </div>
