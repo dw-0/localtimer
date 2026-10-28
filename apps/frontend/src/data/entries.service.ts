@@ -1,6 +1,10 @@
 import { Injectable, inject } from "@angular/core";
+import { dayShift } from "../app/core/time";
 import { TimeEntry } from "./domain";
 import { EXECUTOR, SqlParam } from "./executor";
+
+/** Calendar days of the initial load window and of each scroll-loaded page. */
+export const WINDOW_DAYS = 90;
 
 interface EntryRow {
   id: number;
@@ -11,25 +15,80 @@ interface EntryRow {
   tag_ids: string;
 }
 
+const rowToEntry = (r: EntryRow): TimeEntry => ({
+  id: r.id,
+  description: r.description,
+  startedAt: r.started_at,
+  duration: r.duration,
+  projectId: r.project_id,
+  tagIds: r.tag_ids ? r.tag_ids.split(",").map(Number) : [],
+});
+
 @Injectable({ providedIn: "root" })
 export class EntriesService {
   private readonly exec = inject(EXECUTOR);
 
-  async list(): Promise<TimeEntry[]> {
+  /** Full history, newest first (exports, full scans). */
+  async listAll(): Promise<TimeEntry[]> {
+    return this.selectEntries("", []);
+  }
+
+  /** Entries from the given local day (YYYY-MM-DD) onward, newest first. */
+  async listRange(fromDay: string): Promise<TimeEntry[]> {
+    return this.selectEntries("WHERE e.started_at >= ?", [`${fromDay}T`]);
+  }
+
+  /** The WINDOW_DAYS page of entries ending just before the given day. */
+  async listOlderPage(beforeDay: string): Promise<TimeEntry[]> {
+    return this.selectEntries(
+      "WHERE e.started_at < ? AND e.started_at >= ?",
+      [`${beforeDay}T`, `${dayShift(beforeDay, -WINDOW_DAYS)}T`],
+    );
+  }
+
+  private selectEntries(where: string, params: SqlParam[]): Promise<TimeEntry[]> {
+    return this.exec
+      .select<EntryRow>(
+        `SELECT e.id, e.description, e.started_at, e.duration, e.project_id,
+                COALESCE((SELECT group_concat(t.tag_id) FROM entry_tags t WHERE t.entry_id = e.id), '') AS tag_ids
+         FROM time_entries e
+         ${where}
+         ORDER BY e.started_at DESC, e.id DESC`,
+        params,
+      )
+      .then((rows) => rows.map(rowToEntry));
+  }
+
+  /** Whether any entry started strictly before the given day. */
+  async hasOlder(beforeDay: string): Promise<boolean> {
+    const rows = await this.exec.select<{ c: number }>(
+      "SELECT 1 AS c FROM time_entries WHERE started_at < ? LIMIT 1",
+      [`${beforeDay}T`],
+    );
+    return rows.length > 0;
+  }
+
+  async hasAny(): Promise<boolean> {
+    const rows = await this.exec.select<{ c: number }>(
+      "SELECT 1 AS c FROM time_entries LIMIT 1",
+    );
+    return rows.length > 0;
+  }
+
+  /**
+   * Newest entry per (description, project) pair, most recent pair first —
+   * autocomplete over the full history, independent of the loaded window.
+   */
+  async suggestionHistory(): Promise<TimeEntry[]> {
     const rows = await this.exec.select<EntryRow>(
       `SELECT e.id, e.description, e.started_at, e.duration, e.project_id,
               COALESCE((SELECT group_concat(t.tag_id) FROM entry_tags t WHERE t.entry_id = e.id), '') AS tag_ids
        FROM time_entries e
-       ORDER BY e.started_at DESC, e.id DESC`,
+       WHERE e.id IN (SELECT MAX(id) FROM time_entries GROUP BY description, project_id)
+       ORDER BY e.started_at DESC, e.id DESC
+       LIMIT 1000`,
     );
-    return rows.map((r) => ({
-      id: r.id,
-      description: r.description,
-      startedAt: r.started_at,
-      duration: r.duration,
-      projectId: r.project_id,
-      tagIds: r.tag_ids ? r.tag_ids.split(",").map(Number) : [],
-    }));
+    return rows.map(rowToEntry);
   }
 
   async create(input: {

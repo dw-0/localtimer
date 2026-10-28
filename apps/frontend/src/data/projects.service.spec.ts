@@ -105,7 +105,7 @@ describe("ProjectsService", () => {
 
     expect(await projects.list()).toEqual([]);
     expect(await projects.usageCounts()).toEqual({});
-    const list = await entries.list();
+    const list = await entries.listAll();
     expect(list).toHaveLength(2); // entries survive
     expect(list.every((e) => e.projectId === null)).toBe(true); // none keep the removed project
   });

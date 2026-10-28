@@ -69,6 +69,14 @@ export function dayOf(v: string | Date): string {
   return `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}`;
 }
 
+/** A local YYYY-MM-DD day shifted by whole days (calendar-safe). */
+export function dayShift(day: string, delta: number): string {
+  const [yy, mm, dd] = day.split("-").map(Number);
+  const d = new Date(yy, mm - 1, dd + delta);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 /** Local "YYYY-MM-DDTHH:MM:SS" for a <input type="datetime-local" step="1">. */
 export function toLocalInput(d: Date | number): string {
   const v = new Date(d);

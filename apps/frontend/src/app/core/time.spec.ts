@@ -3,6 +3,7 @@ import {
   dateTime,
   dayLabel,
   dayOf,
+dayShift,
   daySummary,
   durationHms,
   toLocalIso,
@@ -93,5 +94,16 @@ describe("toLocalIso", () => {
   it("round-trips to the same instant", () => {
     const d = new Date(2026, 0, 15, 10, 30, 45);
     expect(new Date(toLocalIso(d)).getTime()).toBe(d.getTime());
+  });
+});
+
+describe("dayShift", () => {
+  it("shifts a local YYYY-MM-DD day by whole days, across month and year boundaries", () => {
+    expect(dayShift("2026-08-01", -1)).toBe("2026-07-31");
+    expect(dayShift("2026-08-01", 1)).toBe("2026-08-02");
+    expect(dayShift("2026-03-01", -1)).toBe("2026-02-28");
+    expect(dayShift("2024-03-01", -1)).toBe("2024-02-29");
+    expect(dayShift("2027-01-01", -1)).toBe("2026-12-31");
+    expect(dayShift("2026-08-01", -90)).toBe("2026-05-03");
   });
 });

@@ -335,7 +335,7 @@ describe("CsvService", () => {
   it("round-trips: export into a fresh database restores entries, projects, and tags", async () => {
     await seed();
     const text = await csv.exportText();
-    const original = await entries.list();
+    const original = await entries.listAll();
 
     exec = new NodeSqliteExecutor(); // "fresh install"
     csv = await makeService();
@@ -350,7 +350,7 @@ describe("CsvService", () => {
       cancelled: false,
     });
 
-    const restored = await entries.list();
+    const restored = await entries.listAll();
     expect(restored).toHaveLength(2);
     for (const src of original) {
       const match = restored.find(
@@ -385,7 +385,7 @@ describe("CsvService", () => {
       fixed: 0,
       cancelled: false,
     });
-    expect((await entries.list()).map((e) => e.description)).toEqual(["ok"]);
+    expect((await entries.listAll()).map((e) => e.description)).toEqual(["ok"]);
   });
 
   it("our-format import fixes a fractional-seconds duration via onIssue", async () => {
@@ -405,7 +405,7 @@ describe("CsvService", () => {
       fixed: 1,
       cancelled: false,
     });
-    expect((await entries.list()).map((e) => e.description).sort()).toEqual([
+    expect((await entries.listAll()).map((e) => e.description).sort()).toEqual([
       "frac",
       "ok",
     ]);
@@ -421,7 +421,7 @@ describe("CsvService", () => {
       fixed: 0,
       cancelled: false,
     });
-    const all = await entries.list();
+    const all = await entries.listAll();
     expect(all).toHaveLength(4);
     expect(new Set(all.map((e) => e.id)).size).toBe(4); // fresh rows, no dedupe
   });
@@ -438,7 +438,7 @@ describe("CsvService", () => {
       fixed: 0,
       cancelled: false,
     });
-    expect((await entries.list()).map((e) => e.description)).toEqual(["ok"]);
+    expect((await entries.listAll()).map((e) => e.description)).toEqual(["ok"]);
   });
 
   // The shape of the Toggl export the user actually has: BOM, 13 columns,
@@ -482,7 +482,7 @@ describe("CsvService", () => {
       fixed: 0,
       cancelled: false,
     });
-    const list = await entries.list();
+    const list = await entries.listAll();
     expect(list).toHaveLength(2);
     expect(list[0].startedAt.slice(0, 19)).toBe("2026-09-28T07:00:50");
     expect(list[0].duration).toBe(5363);
@@ -549,7 +549,7 @@ describe("CsvService", () => {
     expect(byName("Duration").check("1:30")).toMatch(/HH:MM:SS/);
     expect(byName("Duration").check("01:30:00")).toBeNull();
 
-    const row = (await entries.list()).find(
+    const row = (await entries.listAll()).find(
       (e) => e.description === "draft spec",
     );
     expect(row?.startedAt.slice(0, 19)).toBe("2026-02-10T10:30:00");
@@ -580,7 +580,7 @@ describe("CsvService", () => {
       cancelled: false,
     });
     expect(issues).toHaveLength(1);
-    expect((await entries.list()).map((e) => e.description)).not.toContain(
+    expect((await entries.listAll()).map((e) => e.description)).not.toContain(
       "draft spec",
     );
   });
@@ -599,7 +599,7 @@ describe("CsvService", () => {
     });
     expect(res).toEqual({ imported: 1, skipped: 0, fixed: 0, cancelled: true });
     expect(calls).toBe(1);
-    expect((await entries.list()).map((e) => e.description)).toEqual([
+    expect((await entries.listAll()).map((e) => e.description)).toEqual([
       "chore | fix, docs, review",
     ]);
   });
@@ -626,7 +626,7 @@ describe("CsvService", () => {
       fixed: 0,
       cancelled: false,
     });
-    expect(await entries.list()).toHaveLength(0);
+    expect(await entries.listAll()).toHaveLength(0);
   });
 
   it("without a handler, bad rows are skipped and the import completes", async () => {
@@ -660,7 +660,7 @@ describe("CsvService", () => {
       cancelled: false,
     });
 
-    const list = await entries.list();
+    const list = await entries.listAll();
     expect(list).toHaveLength(3);
     const chore = list.find((e) => e.description.includes("chore"));
     expect(chore?.startedAt.slice(0, 19)).toBe("2026-09-28T07:00:50");
@@ -683,7 +683,7 @@ describe("CsvService", () => {
 "test@example.com","","cloud/ops","","setup laptop","No","2026-10-01","13:49:41","2026-10-01","14:04:41","00:15:00",""`;
     await csv.importText(sample);
     await csv.importText(sample);
-    expect(await entries.list()).toHaveLength(4);
+    expect(await entries.listAll()).toHaveLength(4);
     expect(await projects.list()).toHaveLength(2); // upserted, not duplicated
   });
 

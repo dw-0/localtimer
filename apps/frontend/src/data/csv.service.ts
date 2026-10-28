@@ -84,7 +84,7 @@ export class CsvService {
   /** Full history in the Localtimer format, sorted by start (spec). */
   async exportText(): Promise<string> {
     const [rows, tagRows, projectRows] = await Promise.all([
-      this.entries.list(),
+      this.entries.listAll(),
       this.tags.list(),
       this.projects.list(),
     ]);

@@ -100,7 +100,7 @@ export class TimeStore {
   async refresh(): Promise<void> {
     const id = ++this.loadId;
     const [entries, tags, projects] = await Promise.all([
-      this.entriesService.list(),
+      this.entriesService.listAll(),
       this.tagsService.list(),
       this.projectsService.list(),
     ]);
