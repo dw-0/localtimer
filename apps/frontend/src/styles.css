@@ -5,6 +5,12 @@
 
 @import "@spartan-ng/brain/hlm-tailwind-preset.css";
 
+/* Hlm controls live in libs/frontend/spartan-ui, which the production Tailwind
+   pass doesn't scan -> their rounded-[…]/--radius-* classes get dropped (square
+   corners in the built app, while `tauri:dev` scans the workspace and looks fine).
+   Add the lib as an explicit source so those utilities are generated. */
+@source "../../../libs/frontend/spartan-ui";
+
 /* Deep pulse for the running-timer dot: animate-pulse only dips to 0.5,
    which is nearly invisible on the dark background. */
 @theme {
