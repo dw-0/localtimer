@@ -5,15 +5,16 @@ import {
   inject,
   signal,
 } from "@angular/core";
-import { dayOf } from "../app/core/time";
+import { dayOf, dayShift } from "../app/core/time";
 import { Project, Tag, TimeEntry } from "./domain";
-import { EntriesService } from "./entries.service";
+import { EntriesService, WINDOW_DAYS } from "./entries.service";
 import { ProjectsService } from "./projects.service";
 import { TagsService } from "./tags.service";
 
 /**
  * The one reference-data store between the data services and the views:
- * current entries/tags/projects as signals, plus a race-guarded refresh().
+ * loaded entries (a day-aligned window, extended via loadOlder),
+ * tags/projects as signals, plus race-guarded refresh().
  * Consumers read the signals; every mutation path calls refresh().
  */
 @Injectable({ providedIn: "root" })
@@ -25,6 +26,16 @@ export class TimeStore {
   readonly entries = signal<TimeEntry[]>([]);
   readonly tags = signal<Tag[]>([]);
   readonly projects = signal<Project[]>([]);
+  /** Oldest calendar day currently loaded (cursor for loadOlder); null before the first refresh. */
+  readonly oldestLoadedDay = signal<string | null>(null);
+  /** Whether entries exist before the loaded range. */
+  readonly hasOlder = signal(false);
+  /** loadOlder in flight. */
+  readonly loadingOlder = signal(false);
+  /** Whether the DB has any entries at all (the loaded window may be empty). */
+  readonly hasEntries = signal(false);
+  /** Newest entry per (description, project) pair, full history — autocomplete source. */
+  readonly suggestionHistory = signal<TimeEntry[]>([]);
 
   private readonly tagIndex = computed(
     () => new Map(this.tags().map((t) => [t.id, t])),
@@ -94,20 +105,59 @@ export class TimeStore {
   private loadId = 0;
 
   /**
-   * Reload all three lists. A refresh superseded by a newer one discards its
-   * stale result, so overlapping refreshes never interleave.
+   * Reload the loaded range (oldestLoadedDay .. now) plus tags/projects.
+   * A refresh superseded by a newer one discards its stale result, so
+   * overlapping refreshes never interleave.
    */
   async refresh(): Promise<void> {
     const id = ++this.loadId;
-    const [entries, tags, projects] = await Promise.all([
-      this.entriesService.listAll(),
+    const fromDay =
+      this.oldestLoadedDay() ?? dayShift(dayOf(new Date()), -(WINDOW_DAYS - 1));
+    const [entries, tags, projects, older, anyEntry, history] = await Promise.all([
+      this.entriesService.listRange(fromDay),
       this.tagsService.list(),
       this.projectsService.list(),
+      this.entriesService.hasOlder(fromDay),
+      this.entriesService.hasAny(),
+      this.entriesService.suggestionHistory(),
     ]);
     if (id !== this.loadId) return;
     this.entries.set(entries);
     this.tags.set(tags);
     this.projects.set(projects);
+    // Cursor is the start of the loaded range, not the newest missing day:
+    // pages must tile [rangeStart .. now] without gaps or overlaps.
+    const oldestEntry =
+      entries.length > 0 ? dayOf(entries[entries.length - 1].startedAt) : fromDay;
+    this.oldestLoadedDay.set(oldestEntry < fromDay ? oldestEntry : fromDay);
+    this.hasOlder.set(older);
+    this.hasEntries.set(anyEntry);
+    this.suggestionHistory.set(history);
+  }
+
+  /**
+   * Prepend the next window of older entries (scroll trigger).
+   * Guarded: no-op without older data, a concurrent second call loads once.
+   */
+  async loadOlder(): Promise<void> {
+    if (this.loadingOlder() || !this.hasOlder() || this.oldestLoadedDay() === null)
+      return;
+    const id = ++this.loadId;
+    const beforeDay = this.oldestLoadedDay();
+    this.loadingOlder.set(true);
+    try {
+      const [page, older] = await Promise.all([
+        this.entriesService.listOlderPage(beforeDay),
+        this.entriesService.hasOlder(dayShift(beforeDay, -WINDOW_DAYS)),
+      ]);
+      if (id !== this.loadId) return;
+      this.entries.update((cur) => [...page, ...cur]);
+      // The page always starts exactly WINDOW_DAYS before beforeDay.
+      this.oldestLoadedDay.set(dayShift(beforeDay, -WINDOW_DAYS));
+      this.hasOlder.set(older);
+    } finally {
+      if (id === this.loadId) this.loadingOlder.set(false);
+    }
   }
 
   constructor() {

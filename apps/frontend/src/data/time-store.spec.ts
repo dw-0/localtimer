@@ -1,8 +1,9 @@
 import { TestBed } from "@angular/core/testing";
 import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
-import { dayOf, toLocalIso } from "../app/core/time";
+import { dayOf, dayShift, toLocalIso } from "../app/core/time";
 import { EXECUTOR, type Executor, type SqlParam } from "./executor";
 import { TimeEntry } from "./domain";
+import { WINDOW_DAYS } from "./entries.service";
 import { TimeStore, lastEntryEndForDay } from "./time-store";
 
 describe("TimeStore", () => {
@@ -19,8 +20,11 @@ describe("TimeStore", () => {
 
     await exec.execute("INSERT INTO tags (label, color) VALUES ('a', NULL)");
     await exec.execute("INSERT INTO projects (name, color) VALUES ('p', NULL)");
+    const recent = new Date();
+    recent.setHours(9, 0, 0, 0);
     await exec.execute(
-      "INSERT INTO time_entries (description, started_at, duration) VALUES ('work', '2026-01-01T09:00:00', 60)",
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('work', ?, 60)",
+      [toLocalIso(recent)],
     );
 
     await store.refresh();
@@ -179,5 +183,124 @@ describe("lastEntryEndForDay", () => {
     expect(res.getDate()).toBe(d.getDate());
     expect(res.getHours()).toBe(0);
     expect(res.getMinutes()).toBe(0);
+  });
+});
+
+describe("TimeStore windowed loading", () => {
+  async function setup(): Promise<{ store: TimeStore; exec: NodeSqliteExecutor }> {
+    await TestBed.configureTestingModule({
+      providers: [{ provide: EXECUTOR, useValue: new NodeSqliteExecutor() }],
+    }).compileComponents();
+    const store = TestBed.inject(TimeStore);
+    const exec = TestBed.inject(EXECUTOR) as NodeSqliteExecutor;
+    return { store, exec };
+  }
+
+  /** Local ISO at 09:00, `daysAgo` calendar days back. */
+  const iso = (daysAgo: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() - daysAgo);
+    d.setHours(9, 0, 0, 0);
+    return toLocalIso(d);
+  };
+
+  const seed = (exec: NodeSqliteExecutor, description: string, daysAgo: number) =>
+    exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES (?, ?, 60)",
+      [description, iso(daysAgo)],
+    );
+
+  /** Start of the loaded range: initial window, plus `pages` scroll-loaded pages. */
+  const rangeStart = (pages: number) => {
+    let d = dayShift(dayOf(new Date()), -(WINDOW_DAYS - 1));
+    for (let i = 0; i < pages; i++) d = dayShift(d, -WINDOW_DAYS);
+    return d;
+  };
+
+  it("refresh loads only the initial window and flags older data", async () => {
+    const { store, exec } = await setup();
+    await seed(exec, "inWindow", 1);
+    await seed(exec, "outside", WINDOW_DAYS + 2);
+
+    await store.refresh();
+    expect(store.entries().map((e) => e.description)).toEqual(["inWindow"]);
+    expect(store.hasOlder()).toBe(true);
+    expect(store.hasEntries()).toBe(true);
+    expect(store.oldestLoadedDay()).toBe(rangeStart(0));
+  });
+
+  it("hasOlder is false when everything fits the window", async () => {
+    const { store, exec } = await setup();
+    await seed(exec, "only", 1);
+    await store.refresh();
+    expect(store.hasOlder()).toBe(false);
+  });
+
+  it("hasEntries reflects data outside the window even when the window is empty", async () => {
+    const { store, exec } = await setup();
+    await seed(exec, "ancient", WINDOW_DAYS + 2);
+    await store.refresh();
+    expect(store.entries()).toHaveLength(0);
+    expect(store.hasEntries()).toBe(true);
+    expect(store.hasOlder()).toBe(true);
+  });
+
+  it("loadOlder prepends pages, advances the cursor, and ends when exhausted", async () => {
+    const { store, exec } = await setup();
+    await seed(exec, "recent", 1);
+    await seed(exec, "page1", WINDOW_DAYS + 5);
+    await seed(exec, "page2", WINDOW_DAYS * 2 + 5);
+
+    await store.refresh();
+    expect(store.entries().map((e) => e.description)).toEqual(["recent"]);
+
+    await store.loadOlder();
+    expect(store.entries().map((e) => e.description)).toEqual(["page1", "recent"]);
+    expect(store.oldestLoadedDay()).toBe(rangeStart(1));
+    expect(store.hasOlder()).toBe(true);
+
+    await store.loadOlder();
+    expect(store.entries().map((e) => e.description)).toEqual(["page2", "page1", "recent"]);
+    expect(store.oldestLoadedDay()).toBe(rangeStart(2));
+    expect(store.hasOlder()).toBe(false);
+  });
+
+  it("loadOlder is a no-op with no older data, and a concurrent second call loads once", async () => {
+    const { store, exec } = await setup();
+    await seed(exec, "recent", 1);
+    await seed(exec, "page1", WINDOW_DAYS + 5);
+    await store.refresh();
+
+    await Promise.all([store.loadOlder(), store.loadOlder()]);
+    expect(store.entries().map((e) => e.description)).toEqual(["page1", "recent"]);
+    expect(store.loadingOlder()).toBe(false);
+
+    await store.loadOlder(); // no older left
+    await store.loadOlder();
+    expect(store.entries().map((e) => e.description)).toEqual(["page1", "recent"]);
+  });
+
+  it("refresh reloads the whole loaded range, so older pages survive a mutation", async () => {
+    const { store, exec } = await setup();
+    await seed(exec, "recent", 1);
+    await seed(exec, "page1", WINDOW_DAYS + 5);
+    await store.refresh();
+    await store.loadOlder();
+
+    await seed(exec, "today", 0);
+    await store.refresh();
+    expect(store.entries().map((e) => e.description)).toEqual(["today", "recent", "page1"]);
+    expect(store.oldestLoadedDay()).toBe(rangeStart(1));
+  });
+
+  it("refresh populates suggestionHistory with full-history pairs, newest first", async () => {
+    const { store, exec } = await setup();
+    await seed(exec, "ancient", WINDOW_DAYS * 2 + 10);
+    await seed(exec, "recent", 1);
+    await store.refresh();
+    expect(store.suggestionHistory().map((e) => e.description)).toEqual([
+      "recent",
+      "ancient",
+    ]);
   });
 });

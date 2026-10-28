@@ -52,7 +52,8 @@ describe("Timer (the running-entry machine)", () => {
   });
 
   it("stop: exact seconds persisted, running null, store refreshed, no live tick left", async () => {
-    let t = Date.parse("2026-01-15T10:30:00+00:00");
+    // anchored at the real now: the store's initial window is 90 days back from today
+    let t = Date.now();
     const { exec, store, timer } = await setup(() => t);
     await exec.execute("INSERT INTO tags (label, color) VALUES ('a', NULL)");
     await store.refresh();
