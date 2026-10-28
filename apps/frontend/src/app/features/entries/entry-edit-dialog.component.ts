@@ -151,11 +151,17 @@ export class EntryEditDialog {
       this.dateVersion.update((v) => v + 1);
       return;
     }
-    this.start.update((s) => {
-      const n = new Date(s);
-      n.setFullYear(d.getFullYear(), d.getMonth(), d.getDate());
-      return n;
-    });
+    if (this.entry === undefined) {
+      // Add mode: the entry appends after the picked day's last entry, so the
+      // start re-seeds to that day's append point (not the previous time-of-day).
+      this.start.set(lastEntryEndForDay(this.store.entries(), dayOf(d)));
+    } else {
+      this.start.update((s) => {
+        const n = new Date(s);
+        n.setFullYear(d.getFullYear(), d.getMonth(), d.getDate());
+        return n;
+      });
+    }
   }
 
   onTimeChange(v: string): void {

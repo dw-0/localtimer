@@ -60,6 +60,14 @@ function isoAtToday(hm: string): string {
   return toLocalIso(d);
 }
 
+/** An arbitrary local date at "HH:MM". */
+function isoAt(date: Date, hm: string): string {
+  const d = new Date(date);
+  const [h, m] = hm.split(":").map(Number);
+  d.setHours(h, m, 0, 0);
+  return toLocalIso(d);
+}
+
 async function createHeader() {
   const fixture = TestBed.createComponent(TimerHeader);
   fixture.detectChanges();
@@ -937,5 +945,54 @@ describe("TimerHeader", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].started_at.slice(11, 16)).toBe("00:00");
     expect(rows[0].duration).toBe(5400);
+  });
+
+  it("changing the start day re-seeds the append point to that day's last entry", async () => {
+    const now = new Date();
+    const prevMid = new Date(now.getFullYear(), now.getMonth() - 1, 15); // mid-month, last month
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('today', ?, 3600)",
+      [isoAt(new Date(), "09:00")], // ends 10:00 -> today's append point
+    );
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('past', ?, 5400)",
+      [isoAt(prevMid, "14:00")], // ends 15:30 -> the past day's append point
+    );
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    const settled = async () => {
+      await flush();
+      await flush();
+      fixture.detectChanges();
+    };
+    const cal = () =>
+      document.querySelector('[data-slot="calendar"]') as HTMLElement;
+    const startInput = () =>
+      dialogRoot().querySelector('input[aria-label="start time"]') as HTMLInputElement;
+
+    clickButton(el, "New entry");
+    await settled();
+    expect(startInput().value).toBe("10:00"); // seeded with today's append point
+
+    // open the start calendar, step back a month, pick the 15th
+    [...dialogRoot().querySelectorAll("button")].find(
+      (b) => b.getAttribute("aria-label") === "Pick start day",
+    )!.click();
+    await settled();
+    expect(cal()).toBeTruthy();
+
+    [...cal().querySelectorAll("button")].find(
+      (b) => b.getAttribute("aria-label") === "Go to the previous month",
+    )!.click();
+    await settled();
+
+    const day15 = [...cal().querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "15",
+    );
+    if (!day15) throw new Error("day 15 cell not found");
+    day15.click();
+    await settled();
+
+    expect(startInput().value).toBe("15:30"); // re-seeded to the past day's append point, not today's 10:00
   });
 });
