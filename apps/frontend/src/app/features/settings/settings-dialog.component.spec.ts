@@ -5,6 +5,7 @@ import {
   buttonIn,
   dialogRoot,
   topDialogRoot,
+  waitFor,
 } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { parseCsv } from "../../../data/csv";
@@ -423,7 +424,11 @@ describe("SettingsDialog (from the header)", () => {
     await flush();
     fixture.detectChanges();
 
-    const issue = topDialogRoot();
+    const issue = await waitFor(() => {
+      const el = topDialogRoot();
+      buttonIn(el, "Auto-Fix");
+      return el;
+    });
     expect(issue.textContent).toContain("Fix row 2");
     expect(issue.textContent).toMatch(/line 3/);
     expect(issue.textContent).toContain("toggl-2025.csv");
@@ -479,7 +484,11 @@ describe("SettingsDialog (from the header)", () => {
     await pickFile(dialog, TOGGL_BAD_SAMPLE, "toggl-2025.csv");
     await flush();
     await flush();
-    const issue = topDialogRoot();
+    const issue = await waitFor(() => {
+      const el = topDialogRoot();
+      buttonIn(el, "Auto-Fix");
+      return el;
+    });
     buttonIn(issue, "Skip row").click();
     await flush();
     await flush();
@@ -498,7 +507,11 @@ describe("SettingsDialog (from the header)", () => {
     await pickFile(dialog, TOGGL_BAD_SAMPLE, "toggl-2025.csv");
     await flush();
     await flush();
-    const issue = topDialogRoot();
+    const issue = await waitFor(() => {
+      const el = topDialogRoot();
+      buttonIn(el, "Auto-Fix");
+      return el;
+    });
     issue.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     );

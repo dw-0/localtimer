@@ -37,3 +37,20 @@ export function dialogInput(placeholder: string): HTMLInputElement {
   if (!el) throw new Error(`dialog input "${placeholder}" not found`);
   return el as HTMLInputElement;
 }
+
+/** Retries `fn` (which may throw) until it succeeds, or times out. */
+export async function waitFor<T>(fn: () => T, timeoutMs = 2000): Promise<T> {
+  const start = Date.now();
+  for (;;) {
+    try {
+      return fn();
+    } catch (err) {
+      if (Date.now() - start > timeoutMs) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
+}
+
+/** The topmost dialog's button once it contains one with `label` (dialogs open async). */
+export const waitForDialogButton = (label: string) =>
+  waitFor(() => buttonIn(topDialogRoot(), label));

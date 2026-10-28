@@ -3,12 +3,15 @@ import {
   inject,
   provideAppInitializer,
   provideBrowserGlobalErrorListeners,
+  provideZonelessChangeDetection,
 } from "@angular/core";
 import { provideBrnCalendarI18n } from "@spartan-ng/brain/calendar";
 import { Timer } from "./features/timer/timer";
 
 export const appConfig: ApplicationConfig = {
   providers: [
+    // Signal-driven app; avoid the whole-app detection pass per IPC/observer callback.
+    provideZonelessChangeDetection(),
     provideBrowserGlobalErrorListeners(),
     // Brain's default calendar i18n resolves month names via the browser
     // locale; pin them to English to match the rest of the app.
