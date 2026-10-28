@@ -147,9 +147,9 @@ describe("EntryList", () => {
     const days = [...el.querySelectorAll("section")];
     expect(days).toHaveLength(2);
     expect(days[0].textContent).toContain("Today");
-    expect(days[0].textContent).toContain("1 h 30 min"); // 3600 + 1800
+    expect(days[0].textContent).toContain("01:30:00"); // 3600 + 1800
     expect(days[1].textContent).toContain("Yesterday");
-    expect(days[1].textContent).toContain("0 h 20 min");
+    expect(days[1].textContent).toContain("00:20:00");
   });
 
   it("collapses entries with the same description + tag set into one group; a different tag set splits", async () => {

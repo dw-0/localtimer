@@ -31,7 +31,6 @@ import { EntriesService } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
 import {
   dayLabel,
-  daySummary,
   durationHms,
   parseDuration,
 } from "../../core/time";
@@ -79,7 +78,7 @@ export class LoadOlderSentinel {
  * identical entries (same description + tag set, per groupedByDay) show a
  * count box; clicking it expands the individual entries, each shown as a
  * copy of the parent's description + tags. All durations render in timer
- * format (00:00:00); only the per-day summary uses "x h yy min". Clicking
+ * format (00:00:00). Clicking
  * any entry row opens the edit dialog; clicking the duration of a single or
  * child entry row edits it inline instead.
  */
@@ -187,9 +186,9 @@ export class EntryList {
     return durationHms(seconds);
   }
 
-  /** Per-day summary: "1 h 30 min". */
+  /** Per-day summary, same 00:00:00 format. */
   dayTotalFmt(seconds: number): string {
-    return daySummary(seconds);
+    return durationHms(seconds);
   }
   /** UI-only group collapse state (not persisted). Multi-entry rows start collapsed. */
   private readonly openState = signal<Record<string, boolean>>({});
