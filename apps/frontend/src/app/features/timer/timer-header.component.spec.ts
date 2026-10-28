@@ -331,6 +331,63 @@ describe("TimerHeader", () => {
     ]);
   });
 
+  it("enter while running applies the highlighted suggestion without restarting", async () => {
+    const tag = await exec.select<{ id: number }>(
+      "INSERT INTO tags (label, color) VALUES ('abc', '#3b82f6') RETURNING id",
+    );
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('test A', '2026-10-01T09:00:00+02:00', 60)",
+    );
+    const b = await exec.select<{ id: number }>(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('Testing B', '2026-10-02T09:00:00+02:00', 60) RETURNING id",
+    );
+    await exec.execute(
+      "INSERT INTO entry_tags (entry_id, tag_id) VALUES (?, ?)",
+      [b[0].id, tag[0].id],
+    );
+
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    clickButton(el, "Start");
+    fixture.detectChanges();
+
+    const input = el.querySelector(
+      'input[placeholder="no description ..."]',
+    ) as HTMLInputElement;
+    input.value = "te";
+    input.dispatchEvent(new Event("focus"));
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+
+    const key = (k: string) =>
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+    key("ArrowDown"); // "Testing B" → "test A" (wraps to the 2nd row)
+    fixture.detectChanges();
+    key("Enter");
+    await flush();
+    fixture.detectChanges();
+
+    expect(input.value).toBe("test A");
+    expect(el.querySelector('[role="listbox"]')).toBeNull(); // list closed
+    expect(el.querySelector('button[aria-label="Stop"]')).toBeTruthy(); // still running
+    // the running entry is untouched until stopped: no new row, no tag yet
+    expect(await exec.select("SELECT COUNT(*) AS c FROM time_entries")).toEqual([
+      { c: 2 },
+    ]);
+    expect(await exec.select("SELECT COUNT(*) AS c FROM entry_tags")).toEqual([
+      { c: 1 },
+    ]);
+
+    clickButton(el, "Stop");
+    fixture.detectChanges();
+    await flush();
+    const rows = await exec.select<{ description: string }>(
+      "SELECT description FROM time_entries",
+    );
+    expect(rows[rows.length - 1].description).toBe("test A");
+  });
+
   it("opens idle with a description input and a Start button", async () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;

@@ -204,9 +204,18 @@ export class TimerHeader {
     }
   }
 
-  /** Enter with the list open starts the highlighted suggestion. */
+  /** Enter with the list open starts the highlighted suggestion.
+      While running, the timer keeps running: Enter just picks it. */
   start(): void {
-    if (this.timer.running()) return;
+    if (this.timer.running()) {
+      if (this.showSuggestions()) {
+        this.pickSuggestion(
+          this.activeSuggestion(),
+          this.suggestions()[this.activeSuggestion()],
+        );
+      }
+      return;
+    }
     if (this.showSuggestions()) {
       const s = this.suggestions()[this.activeSuggestion()];
       // the click-vs-Enter asymmetry: a clicked row was highlighted first, so
