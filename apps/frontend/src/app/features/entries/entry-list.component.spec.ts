@@ -161,14 +161,14 @@ describe("EntryList", () => {
     const day = el.querySelector("section") as HTMLElement;
     const groups = [
       ...day.querySelectorAll(
-        'div[data-slot="collapsible"] div[data-slot="collapsible"]',
+        '[data-group]',
       ),
     ];
     expect(groups).toHaveLength(1); // the 1-entry group renders as a flat row
 
     const multi = groups[0];
     const trigger = multi.querySelector(
-      '[data-slot="collapsible-trigger"]',
+      'button[aria-label^="Show or hide"]',
     ) as HTMLElement;
     expect(trigger.textContent?.trim()).toBe("2"); // count box
     expect(multi.textContent).toContain("standup");
@@ -194,21 +194,19 @@ describe("EntryList", () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
 
-    const day = el.querySelector(
-      'section > div[data-slot="collapsible"]',
-    ) as HTMLElement;
-    expect(day.getAttribute("data-state")).toBe("open");
-
-    const header = day.querySelector(
-      'button[data-slot="collapsible-trigger"]',
-    ) as HTMLElement;
-    header.click();
-    fixture.detectChanges();
-    expect(day.getAttribute("data-state")).toBe("closed");
+    const day = el.querySelector("section") as HTMLElement;
+    const header = day.querySelector("button") as HTMLElement;
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+    expect(day.querySelector('[aria-label="Edit entry"]')).toBeTruthy();
 
     header.click();
     fixture.detectChanges();
-    expect(day.getAttribute("data-state")).toBe("open");
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    expect(day.querySelector('[aria-label="Edit entry"]')).toBeNull(); // content removed from the DOM
+
+    header.click();
+    fixture.detectChanges();
+    expect(day.querySelector('[aria-label="Edit entry"]')).toBeTruthy();
   });
 
   it("shows a single entry as a flat row with its duration in timer format", async () => {
@@ -218,7 +216,7 @@ describe("EntryList", () => {
     expect(el.textContent).toContain("01:00:00");
     expect(
       el.querySelector(
-        'div[data-slot="collapsible"] div[data-slot="collapsible"]',
+        '[data-group]',
       ),
     ).toBeNull(); // no group collapse affordance for single entries
   });
@@ -229,29 +227,28 @@ describe("EntryList", () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
 
-    const group = el.querySelector(
-      'div[data-slot="collapsible"] div[data-slot="collapsible"]',
+    const group = el.querySelector("[data-group]") as HTMLElement;
+    expect(group).toBeTruthy();
+    expect(
+      group.querySelector('[aria-label="Edit duration"]'),
+    ).toBeNull(); // collapsed: children removed from the DOM
+    const countBox = group.querySelector(
+      'button[aria-label^="Show or hide"]',
     ) as HTMLElement;
-    expect(group.getAttribute("data-state")).toBe("closed");
-    // content stays mounted; the `data-[state=closed]:hidden` class hides it
-    const content = group.querySelector(
-      '[data-slot="collapsible-content"]',
-    ) as HTMLElement;
-    expect(content.getAttribute("data-state")).toBe("closed");
+    expect(countBox.textContent?.trim()).toBe("2");
+    expect(countBox.getAttribute("aria-expanded")).toBe("false");
 
-    const trigger = group.querySelector(
-      'button[data-slot="collapsible-trigger"]',
-    ) as HTMLElement;
-    expect(trigger.textContent?.trim()).toBe("2"); // count box, not the day header
-    trigger.click();
+    countBox.click();
     fixture.detectChanges();
-    expect(group.getAttribute("data-state")).toBe("open");
+    expect(countBox.getAttribute("aria-expanded")).toBe("true");
     expect(el.textContent).toContain("01:00:00"); // 3600s entry
     expect(el.textContent).toContain("00:30:00"); // 1800s entry
 
-    trigger.click();
+    countBox.click();
     fixture.detectChanges();
-    expect(group.getAttribute("data-state")).toBe("closed");
+    expect(
+      group.querySelector('[aria-label="Edit duration"]'),
+    ).toBeNull();
   });
 
   it("day headers take a right-click context menu; Collapse/Expand all set every day", async () => {
@@ -260,18 +257,14 @@ describe("EntryList", () => {
     await seedEntry(exec, "deep", isoAt(2, "10:00"), 900);
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
-    const daySections = [
-      ...el.querySelectorAll("section > div[data-slot=\"collapsible\"]"),
-    ] as HTMLElement[];
+    const daySections = [...el.querySelectorAll("section")] as HTMLElement[];
     expect(daySections).toHaveLength(3);
     expect(
-      daySections.every((d) => d.getAttribute("data-state") === "open"),
-    ).toBe(true);
+      daySections.every((d) => d.querySelector('[aria-label="Edit entry"]')),
+    ).toBe(true); // all days start open
 
     // right-clicking a day header opens the context menu (CDK overlay in body)
-    const dayHeader = daySections[0].querySelector(
-      'button[data-slot="collapsible-trigger"]',
-    ) as HTMLElement;
+    const dayHeader = daySections[0].querySelector("button") as HTMLElement;
     dayHeader.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -284,12 +277,11 @@ describe("EntryList", () => {
     list.collapseAll();
     fixture.detectChanges();
     expect(
-      daySections.every((d) => d.getAttribute("data-state") === "closed"),
+      daySections.every((d) => !d.querySelector('[aria-label="Edit entry"]')),
     ).toBe(true);
 
     // re-open one day, then the menu offers Expand all again
-    daySections[1].querySelector('button[data-slot="collapsible-trigger"]')!
-      .click();
+    daySections[1].querySelector("button")!.click();
     fixture.detectChanges();
     dayHeader.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
@@ -301,7 +293,7 @@ describe("EntryList", () => {
     list.expandAll();
     fixture.detectChanges();
     expect(
-      daySections.every((d) => d.getAttribute("data-state") === "open"),
+      daySections.every((d) => d.querySelector('[aria-label="Edit entry"]')),
     ).toBe(true);
   });
 
@@ -317,7 +309,7 @@ describe("EntryList", () => {
     }
     const el = (await createList()).nativeElement as HTMLElement;
     const trigger = el.querySelector(
-      'div[data-slot="collapsible"] div[data-slot="collapsible"] button[data-slot="collapsible-trigger"]',
+      '[data-group] button[aria-label^="Show or hide"]',
     ) as HTMLElement;
     expect(trigger.textContent?.trim()).toBe("9+");
     expect(trigger.getAttribute("aria-label")).toBe("Show or hide 10 entries");
@@ -363,7 +355,7 @@ describe("EntryList", () => {
     const el = fixture.nativeElement as HTMLElement;
 
     const group = el.querySelector(
-      'div[data-slot="collapsible"] div[data-slot="collapsible"] > div[aria-label="Edit group"]',
+      '[data-group] > div[aria-label="Edit group"]',
     ) as HTMLElement;
     expect(group).toBeTruthy();
     group.click();
@@ -389,16 +381,19 @@ describe("EntryList", () => {
     const el = fixture.nativeElement as HTMLElement;
 
     const group = el.querySelector(
-      'div[data-slot="collapsible"] div[data-slot="collapsible"]',
+      '[data-group]',
     ) as HTMLElement;
     const trigger = group.querySelector(
-      'button[data-slot="collapsible-trigger"]',
+      'button[aria-label^="Show or hide"]',
     ) as HTMLElement;
     trigger.click();
     await flush();
     fixture.detectChanges();
 
-    expect(group.getAttribute("data-state")).toBe("open");
+    expect(group.getAttribute("data-state")).toBeNull(); // no spartan collapsible any more
+    expect(
+      group.querySelector('[aria-label="Edit entry"]'),
+    ).toBeTruthy(); // children now in the DOM
     expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
   });
 
@@ -415,7 +410,7 @@ describe("EntryList", () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
     const group = el.querySelector(
-      'div[data-slot="collapsible"] div[data-slot="collapsible"] > div[aria-label="Edit group"]',
+      '[data-group] > div[aria-label="Edit group"]',
     ) as HTMLElement;
     group.click();
     await flush();
@@ -473,7 +468,7 @@ describe("EntryList", () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
     const group = el.querySelector(
-      'div[data-slot="collapsible"] div[data-slot="collapsible"] > div[aria-label="Edit group"]',
+      '[data-group] > div[aria-label="Edit group"]',
     ) as HTMLElement;
     group.click();
     await flush();
@@ -497,7 +492,7 @@ describe("EntryList", () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
     const group = el.querySelector(
-      'div[data-slot="collapsible"] div[data-slot="collapsible"] > div[aria-label="Edit group"]',
+      '[data-group] > div[aria-label="Edit group"]',
     ) as HTMLElement;
     group.click();
     await flush();
@@ -573,11 +568,11 @@ describe("EntryList", () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
     const group = el.querySelector(
-      'div[data-slot="collapsible"] div[data-slot="collapsible"]',
+      '[data-group]',
     ) as HTMLElement;
     (
       group.querySelector(
-        'button[data-slot="collapsible-trigger"]',
+        'button[aria-label^="Show or hide"]',
       ) as HTMLElement
     ).click();
     await flush();
@@ -613,7 +608,7 @@ describe("EntryList", () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
     const group = el.querySelector(
-      'div[data-slot="collapsible"] div[data-slot="collapsible"] > div[aria-label="Edit group"]',
+      '[data-group] > div[aria-label="Edit group"]',
     ) as HTMLElement;
     group.click();
     await flush();
@@ -919,11 +914,11 @@ describe("EntryList", () => {
 
     // two groups: the 2-entry ACME group + the flat project-less row
     const multi = day.querySelector(
-      'div[data-slot="collapsible"] div[data-slot="collapsible"]',
+      '[data-group]',
     ) as HTMLElement;
     expect(multi).toBeTruthy();
     const trigger = multi.querySelector(
-      'button[data-slot="collapsible-trigger"]',
+      'button[aria-label^="Show or hide"]',
     ) as HTMLElement;
     expect(trigger.textContent?.trim()).toBe("2");
     expect(multi.textContent).toContain("ACME"); // project badge in the group row
@@ -950,7 +945,7 @@ describe("EntryList", () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
     const group = el.querySelector(
-      'div[data-slot="collapsible"] div[data-slot="collapsible"] > div[aria-label="Edit group"]',
+      '[data-group] > div[aria-label="Edit group"]',
     ) as HTMLElement;
     group.click();
     await flush();

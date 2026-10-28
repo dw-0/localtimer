@@ -17,11 +17,6 @@ import {
   lucideChevronsUpDown,
   lucidePlay,
 } from "@ng-icons/lucide";
-import {
-  HlmCollapsible,
-  HlmCollapsibleContent,
-  HlmCollapsibleTrigger,
-} from "@spartan-ng/helm/collapsible";
 import { HlmContextMenuImports } from "@spartan-ng/helm/context-menu";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmDropdownMenuImports } from "@spartan-ng/helm/dropdown-menu";
@@ -103,9 +98,6 @@ export class LoadOlderSentinel {
     NgIcon,
     ProjectBadge,
     TagChip,
-    HlmCollapsible,
-    HlmCollapsibleContent,
-    HlmCollapsibleTrigger,
     HlmContextMenuImports,
     HlmDropdownMenuImports,
     HlmEmpty,

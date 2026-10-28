@@ -140,10 +140,10 @@ export class TimeStore {
    * Guarded: no-op without older data, a concurrent second call loads once.
    */
   async loadOlder(): Promise<void> {
-    if (this.loadingOlder() || !this.hasOlder() || this.oldestLoadedDay() === null)
+    const beforeDay = this.oldestLoadedDay();
+    if (this.loadingOlder() || !this.hasOlder() || beforeDay === null)
       return;
     const id = ++this.loadId;
-    const beforeDay = this.oldestLoadedDay();
     this.loadingOlder.set(true);
     try {
       const [page, older] = await Promise.all([
