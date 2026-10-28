@@ -122,13 +122,21 @@ fn main() {
             tauri_plugin_sql::Builder::new()
                 .add_migrations(
                     sql_database(),
-                    vec![tauri_plugin_sql::Migration {
-                        version: 1,
-                        description: "init schema v1",
-                        // v1 DDL is shared with the test adapter via migrations/ — one schema source of truth.
-                        sql: include_str!("../../../migrations/0001_init.sql"),
-                        kind: tauri_plugin_sql::MigrationKind::Up,
-                    }],
+                    vec![
+                        tauri_plugin_sql::Migration {
+                            version: 1,
+                            description: "init schema v1",
+                            // v1 DDL is shared with the test adapter via migrations/ — one schema source of truth.
+                            sql: include_str!("../../../migrations/0001_init.sql"),
+                            kind: tauri_plugin_sql::MigrationKind::Up,
+                        },
+                        tauri_plugin_sql::Migration {
+                            version: 2,
+                            description: "index time_entries(started_at) for windowed loads",
+                            sql: include_str!("../../../migrations/0002_index_entries_started_at.sql"),
+                            kind: tauri_plugin_sql::MigrationKind::Up,
+                        },
+                    ],
                 )
                 .build(),
         )
