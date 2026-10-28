@@ -167,7 +167,8 @@ export class SettingsDialog {
     viewChild.required<ElementRef<HTMLInputElement>>("importFile");
   readonly themeOptions = THEME_OPTIONS;
   readonly accentOptions = ACCENT_OPTIONS;
-  readonly hasEntries = computed(() => this.store.entries().length > 0);
+  /** DB may hold entries outside the loaded window, so this is a dedicated signal. */
+  readonly hasEntries = computed(() => this.store.hasEntries());
   /** True while an import is running (issue dialogs may be open). */
   readonly importing = signal(false);
 

@@ -7,12 +7,37 @@ import {
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { toLocalIso } from "../../../app/core/time";
 import { EXECUTOR } from "../../../data/executor";
+import { WINDOW_DAYS } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
 import { Timer } from "../timer/timer";
 import { endSeconds } from "./entry-edit-dialog.component";
 import { EntryList } from "./entry-list.component";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** Minimal IntersectionObserver stand-in: JSDOM has none; observe() fires the callback immediately. */
+class FakeIntersectionObserver {
+  static instances: FakeIntersectionObserver[] = [];
+  observed: Element[] = [];
+  constructor(
+    private cb: IntersectionObserverCallback,
+    _opts?: IntersectionObserverInit,
+  ) {
+    FakeIntersectionObserver.instances.push(this);
+  }
+  observe(t: Element): void {
+    this.observed.push(t);
+    this.cb(
+      [{ isIntersecting: true, target: t } as IntersectionObserverEntry],
+      this as unknown as IntersectionObserver,
+    );
+  }
+  unobserve(): void {}
+  disconnect(): void {}
+  takeRecords(): IntersectionObserverEntry[] {
+    return [];
+  }
+}
 
 /** Local-offset ISO for `offsetDays` days ago at local time "HH:MM". */
 function isoAt(offsetDays: number, hm: string): string {
@@ -95,11 +120,17 @@ async function createList() {
 describe("EntryList", () => {
   beforeEach(async () => {
     exec = new NodeSqliteExecutor();
+    FakeIntersectionObserver.instances = [];
+    Object.assign(globalThis, { IntersectionObserver: FakeIntersectionObserver });
     await TestBed.configureTestingModule({
       imports: [EntryList],
       providers: [{ provide: EXECUTOR, useValue: exec }],
     }).compileComponents();
     store = TestBed.inject(TimeStore);
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, "IntersectionObserver");
   });
 
   it("shows the empty state when there are no entries", async () => {
@@ -1083,5 +1114,47 @@ describe("EntryList", () => {
     );
     expect(badge.getAttribute("style")).toContain("rgb(59, 130, 246)");
     expect(badge.getAttribute("style")).toContain("border-color");
+  });
+
+  describe("load older on scroll", () => {
+    it("watches the footer sentinel and prepends the next page when it enters view", async () => {
+      await seedEntry(exec, "recent", isoAt(0, "09:00"), 600);
+      await seedEntry(exec, "older", isoAt(WINDOW_DAYS + 5, "09:00"), 600);
+
+      const fixture = await createList();
+      const el = fixture.nativeElement as HTMLElement;
+      expect(store.entries().map((e) => e.description)).toEqual(["recent"]);
+      expect(el.querySelector('[data-test="load-older-sentinel"]')).toBeTruthy();
+
+      await flush(); // the fake fires on observe → loadOlder runs
+      fixture.detectChanges();
+      expect(store.entries().map((e) => e.description)).toEqual([
+        "older",
+        "recent",
+      ]);
+      // window exhausted: the sentinel goes away with it
+      expect(
+        el.querySelector('[data-test="load-older-sentinel"]'),
+      ).toBeNull();
+    });
+
+    it("watches nothing when all data fits the window", async () => {
+      await seedEntry(exec, "recent", isoAt(0, "09:00"), 600);
+
+      await createList();
+      await flush();
+      expect(store.entries().map((e) => e.description)).toEqual(["recent"]);
+      expect(
+        FakeIntersectionObserver.instances.flatMap((i) => i.observed),
+      ).toHaveLength(0);
+    });
+
+    it("watches nothing in the empty state", async () => {
+      await createList();
+      await flush();
+      expect(
+        FakeIntersectionObserver.instances.flatMap((i) => i.observed),
+      ).toHaveLength(0);
+    });
   });
 });

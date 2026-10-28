@@ -1,5 +1,5 @@
 <div class="h-full overflow-y-auto">
-  @if (store.entries().length === 0) {
+  @if (!store.hasEntries()) {
     <div class="flex justify-center p-8">
       <div hlmEmpty class="max-w-sm border-0 px-0 py-16">
         <hlm-empty-content class="gap-1">
@@ -249,6 +249,19 @@
           </div>
         </div>
       </section>
+    }
+    @if (store.hasOlder()) {
+      <div
+        loadOlderSentinel
+        data-test="load-older-sentinel"
+        aria-hidden="true"
+        class="flex h-10 items-center justify-center text-xs text-muted-foreground">
+        @if (store.loadingOlder()) {
+          Loading older entries…
+        } @else {
+          Scroll for older entries
+        }
+      </div>
     }
   }
 </div>

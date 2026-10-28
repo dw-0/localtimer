@@ -2,6 +2,7 @@ import { TestBed } from "@angular/core/testing";
 import { dialogButton, dialogRoot } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { EXECUTOR } from "../../../data/executor";
+import { WINDOW_DAYS } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
 import { toLocalInput, toLocalIso } from "../../core/time";
 import { Timer } from "./timer";
@@ -712,6 +713,40 @@ describe("TimerHeader", () => {
       "SELECT p.name FROM time_entries e LEFT JOIN projects p ON p.id = e.project_id ORDER BY e.id",
     );
     expect(rows).toEqual([{ name: null }, { name: "ACME" }, { name: "ACME" }]);
+  });
+
+  it("suggestions span the full history, not just the loaded window", async () => {
+    await exec.execute("INSERT INTO projects (name) VALUES ('ACME')");
+    const p = await exec.select<{ id: number }>(
+      "SELECT id FROM projects WHERE name = 'ACME'",
+    );
+    const old = new Date();
+    old.setDate(old.getDate() - (WINDOW_DAYS + 10));
+    old.setHours(9, 0, 0, 0);
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration, project_id) VALUES ('ancient', ?, 60, ?)",
+      [toLocalIso(old), p[0].id],
+    );
+
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(store.entries()).toHaveLength(0); // the window is empty
+
+    const input = el.querySelector(
+      'input[placeholder^="What are you working on"]',
+    ) as HTMLInputElement;
+    input.value = "anc";
+    input.dispatchEvent(new Event("focus"));
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+
+    const row = el.querySelector(
+      '[role="listbox"] [role="option"] button',
+    ) as HTMLElement;
+    expect(row).toBeTruthy();
+    expect(row.textContent).toContain("ancient");
+    expect(row.textContent).toContain("ACME");
   });
 
   it("the Projects button opens the project manager with usage counts", async () => {

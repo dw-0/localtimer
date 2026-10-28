@@ -95,7 +95,7 @@ export class TimerHeader {
   /** elapsed() is ms; the shared formatter takes whole seconds. */
   readonly fmtHms = (ms: number) => durationHms(Math.round(ms / 1000));
 
-  readonly history = this.store.entries;
+  readonly history = this.store.suggestionHistory;
   /** UI-only total view: false = week, true = month. */
   readonly showMonth = signal(false);
   readonly totalText = computed(() =>

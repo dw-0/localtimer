@@ -1,13 +1,14 @@
 import {
-  afterNextRender,
   Component,
   computed,
+  Directive,
   ElementRef,
   inject,
   Injector,
   runInInjectionContext,
   signal,
   viewChild,
+  afterNextRender,
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
@@ -46,6 +47,39 @@ import { EntryEditDialog } from "./entry-edit-dialog.component";
 import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
 
 /**
+ * Footer sentinel: watches its element and loads the next page of older
+ * entries when it enters the view (plus a preload margin). Re-observes after
+ * each load, so pages chain while the sentinel stays in view; it is destroyed
+ * together with the @if that renders it (no older data left).
+ */
+@Directive({ selector: "[loadOlderSentinel]" })
+export class LoadOlderSentinel {
+  private static readonly PRELOAD_MARGIN = "0px 0px 600px 0px";
+  private readonly store = inject(TimeStore);
+  private readonly io = new IntersectionObserver(
+    (obs) => {
+      if (obs.some((e) => e.isIntersecting)) void this.prefetch();
+    },
+    { rootMargin: LoadOlderSentinel.PRELOAD_MARGIN },
+  );
+
+  constructor(private readonly el: ElementRef<HTMLElement>) {
+    this.io.observe(this.el.nativeElement);
+  }
+
+  ngOnDestroy(): void {
+    this.io.disconnect();
+  }
+
+  private async prefetch(): Promise<void> {
+    if (!this.store.hasOlder()) return;
+    await this.store.loadOlder();
+    this.io.unobserve(this.el.nativeElement);
+    this.io.observe(this.el.nativeElement);
+  }
+}
+
+/**
  * Ledger: description-first, one row per group. Groups of multiple
  * identical entries (same description + tag set, per groupedByDay) show a
  * count box; clicking it expands the individual entries, each shown as a
@@ -65,6 +99,7 @@ import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
     }),
   ],
   imports: [
+    LoadOlderSentinel,
     NgIcon,
     ProjectBadge,
     TagChip,

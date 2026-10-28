@@ -96,7 +96,7 @@ export class EntryEditDialog {
   readonly descFocused = signal(false);
   readonly activeSuggestion = signal(0);
   readonly suggestions = computed(() =>
-    describeSuggestions(this.desc(), this.store.entries()),
+    describeSuggestions(this.desc(), this.store.suggestionHistory()),
   );
   readonly showSuggestions = computed(
     () =>
