@@ -19,7 +19,7 @@
         [value]="desc()"
         (input)="onDescInput($any($event.target).value)"
         (keydown)="onDescKeydown($event)"
-        (focus)="descFocused.set(true)"
+        (focus)="onDescFocus()"
         (blur)="descFocused.set(false)" />
     </label>
     @if (showSuggestions()) {

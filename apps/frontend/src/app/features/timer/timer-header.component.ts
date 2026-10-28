@@ -135,12 +135,18 @@ export class TimerHeader {
   }
 
   readonly inputFocused = signal(false);
+  /** Value at focus time; the list opens only on a real change, not on
+      focusing an input that already holds a matching description. */
+  private baselineDesc = "";
   readonly activeSuggestion = signal(0);
   readonly suggestions = computed(() =>
     describeSuggestions(this.timer.description(), this.history()),
   );
   readonly showSuggestions = computed(
-    () => this.inputFocused() && this.suggestions().length > 0,
+    () =>
+      this.inputFocused() &&
+      this.timer.description() !== this.baselineDesc &&
+      this.suggestions().length > 0,
   );
 
   openTags(): void {
@@ -166,6 +172,11 @@ export class TimerHeader {
     this.dialog.open(EntryEditDialog, {
       context: { day: dayOf(new Date()) },
     });
+  }
+
+  onDescFocus(): void {
+    this.inputFocused.set(true);
+    this.baselineDesc = this.timer.description();
   }
 
   onDescInput(v: string): void {

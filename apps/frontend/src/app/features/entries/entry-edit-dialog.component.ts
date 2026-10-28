@@ -89,13 +89,20 @@ export class EntryEditDialog {
   readonly confirming = signal(false);
 
   // --- description autocomplete (same source as the timer header) ----
+  /** Value at focus time; suggestions only appear once the user actually
+      changes it, so the autofocused input opens without a list for its
+      own value. */
+  private baselineDesc = "";
   readonly descFocused = signal(false);
   readonly activeSuggestion = signal(0);
   readonly suggestions = computed(() =>
     describeSuggestions(this.desc(), this.store.entries()),
   );
   readonly showSuggestions = computed(
-    () => this.descFocused() && this.suggestions().length > 0,
+    () =>
+      this.descFocused() &&
+      this.desc() !== this.baselineDesc &&
+      this.suggestions().length > 0,
   );
 
   /** Display text of the duration input; durSecs is its parsed value. */
@@ -217,6 +224,11 @@ export class EntryEditDialog {
     const e = this.end();
     this.durSecs.set(endSeconds(this.start(), d, e.getHours(), e.getMinutes()));
     this.durText.set(durationHms(this.durSecs()));
+  }
+
+  onDescFocus(): void {
+    this.descFocused.set(true);
+    this.baselineDesc = this.desc();
   }
 
   onDescInput(v: string): void {
