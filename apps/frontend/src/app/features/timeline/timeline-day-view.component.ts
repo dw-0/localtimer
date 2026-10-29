@@ -1,4 +1,5 @@
-// ponytail: throwaway showcase — timeline overview variant B: single-day inspector.
+// ponytail: throwaway showcase — timeline overview, day variant: single-day
+// inspector with labeled blocks on a working-hours axis.
 import { Component, computed, input, inject, output } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
@@ -16,11 +17,14 @@ import {
   durationHms,
 } from "../../core/time";
 import { EntryEditDialog } from "../entries/entry-edit-dialog.component";
-import { secClock, timelineForDay } from "./timeline";
+import {
+  secClock,
+  timelineForDay,
+  windowForDays,
+} from "./timeline";
 
-/** 64px per hour; 24 * 64 = 1536px scroll body. */
+/** 64px per hour. */
 const HOUR_PX = 64;
-const toPx = (sec: number) => (sec / 86400) * 24 * HOUR_PX;
 
 @Component({
   selector: "app-timeline-day-view",
@@ -34,8 +38,6 @@ export class TimelineDayView {
   readonly store = inject(TimeStore);
   private readonly dialog = inject(HlmDialogService);
 
-  readonly HOUR_PX = HOUR_PX;
-  readonly hours = Array.from({ length: 23 }, (_, i) => i + 1);
   readonly todayDay = dayOf(new Date());
   readonly dayLabel = dayLabel;
   readonly secClock = secClock;
@@ -44,15 +46,16 @@ export class TimelineDayView {
   readonly tl = computed(() =>
     timelineForDay(this.selectedDay(), this.store.entries()),
   );
-  readonly gapTotal = computed(() =>
-    this.tl().gaps.reduce((s, g) => s + g.seconds, 0),
+  /** Axis window: 06:00–18:00, widened on the hour when needed. */
+  readonly win = computed(() =>
+    windowForDays([this.selectedDay()], this.store.entries()),
   );
-  /** "09:00 – 17:30" of the active window; null when the day is empty. */
-  windowLabel(): string | null {
-    const { windowStart, windowEnd } = this.tl();
-    if (windowStart === null || windowEnd === null) return null;
-    return `${secClock(windowStart)} – ${secClock(windowEnd)}`;
-  }
+  readonly hours = computed(() => {
+    const { startSec, endSec } = this.win();
+    const first = Math.ceil(startSec / 3600);
+    const last = Math.floor(endSec / 3600);
+    return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
+  });
 
   nav(delta: number): void {
     this.dayChange.emit(dayShift(this.selectedDay(), delta));
@@ -62,16 +65,21 @@ export class TimelineDayView {
     this.dayChange.emit(this.todayDay);
   }
 
+  bodyHeight(): number {
+    const { startSec, endSec } = this.win();
+    return ((endSec - startSec) / 3600) * HOUR_PX;
+  }
+
   top(sec: number): number {
-    return toPx(sec);
+    return ((sec - this.win().startSec) / 3600) * HOUR_PX;
   }
 
   height(sec: number): number {
-    return toPx(sec);
+    return (sec / 3600) * HOUR_PX;
   }
 
   blockHeight(sec: number): number {
-    return Math.max(8, toPx(sec));
+    return Math.max(8, this.height(sec));
   }
 
   hourLabel(h: number): string {
@@ -79,7 +87,9 @@ export class TimelineDayView {
   }
 
   colorOf(projectId: number | null): string {
-    return projectId === null ? "" : (this.store.projectById(projectId)?.color ?? "");
+    return projectId === null
+      ? ""
+      : (this.store.projectById(projectId)?.color ?? "");
   }
 
   bgOf(projectId: number | null): string {

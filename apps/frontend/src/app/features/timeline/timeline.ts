@@ -4,6 +4,46 @@ import { dayOf, dayShift } from "../../core/time";
 /** Seconds in a day — the day-local axis of every timeline variant. */
 export const DAY_SECONDS = 86400;
 
+/** Default display window (working hours) in day-local seconds. */
+export const DEFAULT_WINDOW = { startSec: 6 * 3600, endSec: 18 * 3600 };
+
+export interface TimeWindow {
+  startSec: number;
+  endSec: number;
+}
+
+/**
+ * Display window covering `days`: at least 06:00–18:00, extended on the hour
+ * when entries run outside it.
+ */
+export function windowForDays(days: string[], entries: TimeEntry[]): TimeWindow {
+  let { startSec, endSec } = DEFAULT_WINDOW;
+  for (const day of days) {
+    for (const b of timelineForDay(day, entries).blocks) {
+      if (b.startSec < startSec) startSec = b.startSec;
+      if (b.endSec > endSec) endSec = b.endSec;
+    }
+  }
+  return {
+    startSec: Math.floor(startSec / 3600) * 3600,
+    endSec: Math.ceil(endSec / 3600) * 3600,
+  };
+}
+
+/** Per-project tracked seconds of a day, largest first. */
+export function projectBreakdown(
+  tl: DayTimeline,
+): { projectId: number | null; seconds: number }[] {
+  const byProject = new Map<number | null, number>();
+  for (const b of tl.blocks) {
+    const key = b.entry.projectId;
+    byProject.set(key, (byProject.get(key) ?? 0) + b.entry.duration);
+  }
+  return [...byProject.entries()]
+    .map(([projectId, seconds]) => ({ projectId, seconds }))
+    .sort((a, b) => b.seconds - a.seconds);
+}
+
 export interface TimelineBlock {
   entry: TimeEntry;
   /** Day-local seconds of the (clamped) start. */

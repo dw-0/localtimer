@@ -1,4 +1,5 @@
-// ponytail: throwaway showcase — timeline overview variant A: Outlook-style week grid.
+// ponytail: throwaway showcase — timeline overview, week variant: Outlook-style
+// 7-day grid on a shared time axis.
 import { Component, computed, input, inject, output } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
@@ -15,11 +16,11 @@ import {
   secClock,
   timelineForDay,
   weekDays,
+  windowForDays,
 } from "./timeline";
 
-/** 48px per hour; 24 * 48 = 1152px scroll body. */
+/** 48px per hour. */
 const HOUR_PX = 48;
-const toPx = (sec: number) => (sec / 86400) * 24 * HOUR_PX;
 
 interface DayCell {
   day: string;
@@ -38,20 +39,28 @@ export class TimelineWeekGrid {
   readonly store = inject(TimeStore);
   private readonly dialog = inject(HlmDialogService);
 
-  readonly HOUR_PX = HOUR_PX;
-  /** Hour lines/labels 1..23. */
-  readonly hours = Array.from({ length: 23 }, (_, i) => i + 1);
   readonly todayDay = dayOf(new Date());
   readonly dayLabel = dayLabel;
   readonly fmt = durationHms;
 
   readonly week = computed(() => weekDays(this.selectedDay()));
+  /** Shared axis window: 06:00–18:00, widened on the hour when needed. */
+  readonly win = computed(() =>
+    windowForDays(this.week(), this.store.entries()),
+  );
   readonly days = computed<DayCell[]>(() =>
     this.week().map((day) => ({
       day,
       tl: timelineForDay(day, this.store.entries()),
     })),
   );
+  /** Whole hours inside the window, for gridlines + labels. */
+  readonly hours = computed(() => {
+    const { startSec, endSec } = this.win();
+    const first = Math.ceil(startSec / 3600);
+    const last = Math.floor(endSec / 3600);
+    return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
+  });
   readonly weekTotal = computed(() =>
     this.days().reduce((s, d) => s + d.tl.trackedSeconds, 0),
   );
@@ -76,16 +85,21 @@ export class TimelineWeekGrid {
     this.dayChange.emit(this.todayDay);
   }
 
-  blockHeight(sec: number): number {
-    return Math.max(6, toPx(sec));
+  bodyHeight(): number {
+    const { startSec, endSec } = this.win();
+    return ((endSec - startSec) / 3600) * HOUR_PX;
   }
 
   top(sec: number): number {
-    return toPx(sec);
+    return ((sec - this.win().startSec) / 3600) * HOUR_PX;
   }
 
   height(sec: number): number {
-    return toPx(sec);
+    return (sec / 3600) * HOUR_PX;
+  }
+
+  blockHeight(sec: number): number {
+    return Math.max(6, this.height(sec));
   }
 
   hourLabel(h: number): string {
@@ -93,7 +107,9 @@ export class TimelineWeekGrid {
   }
 
   colorOf(projectId: number | null): string {
-    return projectId === null ? "" : (this.store.projectById(projectId)?.color ?? "");
+    return projectId === null
+      ? ""
+      : (this.store.projectById(projectId)?.color ?? "");
   }
 
   /** Tinted block with a solid left edge in the project color. */

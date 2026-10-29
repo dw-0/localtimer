@@ -177,10 +177,12 @@ override blocks:
 These were the Phase-1 design intents and are deliberately **not** in the
 shipped app:
 
-- **Timeline overview (statistics page).** Four showcase variants live on
-  branch `feature/timeline-overview` (week grid, day inspector, month grid,
-  sequence strips); entry point is the header's **Overview** toggle, an
-  in-place view swap (no router). Variant not yet chosen.
+- **Timeline overview (statistics page).** Three integrated variants live on
+  branch `feature/timeline-overview` (week grid, day inspector, month grid);
+  entry point is the header's **Overview** toggle, an in-place view swap (no
+  router). Axis defaults to 06:00–18:00 and widens on the hour when entries
+  run outside it; the month grid shows total tracked hours per day as a
+  project-colored stack; clicking a month day opens the day overview.
 
 - **`max-w-3xl` content column.** The ledger stretches edge-to-edge on wide
   screens.

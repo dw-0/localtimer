@@ -1,4 +1,5 @@
-// ponytail: throwaway showcase — timeline overview variant C: month grid.
+// ponytail: throwaway showcase — timeline overview, month variant: 7×6 grid
+// where each cell shows total tracked hours as a project-colored stack.
 import { Component, computed, inject, input, output } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
@@ -10,25 +11,22 @@ import { TimeStore } from "../../../data/time-store";
 import {
   dayLabel,
   dayOf,
-  durationHms,
 } from "../../core/time";
 import {
   monthGridDays,
+  projectBreakdown,
   timelineForDay,
   type DayTimeline,
 } from "./timeline";
 
-/** 8h day goal — the tracked-share bar's denominator. */
-const GOAL_SECONDS = 8 * 3600;
+/** Neutral fill for entries without a project / unknown ids. */
+const NO_PROJECT_COLOR = "#9ca3af";
 
 interface MonthCell {
   day: string;
   tl: DayTimeline;
   inMonth: boolean;
-  /** Tracked seconds over the 8h day goal, capped at 1. */
-  trackedShare: number;
-  /** Untracked share of the day's active window (first start → last end). */
-  gapShare: number;
+  breakdown: { projectId: number | null; seconds: number }[];
 }
 
 @Component({
@@ -41,12 +39,11 @@ export class TimelineMonthGrid {
   readonly selectedDay = input.required<string>();
   /** Nav (month steps). */
   readonly dayChange = output<string>();
-  /** Cell click: open that day in the day inspector. */
+  /** Cell click: open that day in the day overview. */
   readonly daySelected = output<string>();
 
   readonly store = inject(TimeStore);
   readonly dayLabel = dayLabel;
-  readonly fmt = durationHms;
   readonly todayDay = dayOf(new Date());
   readonly weekdayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -55,21 +52,19 @@ export class TimelineMonthGrid {
     const entries = this.store.entries();
     return monthGridDays(this.selectedDay()).map((day) => {
       const tl = timelineForDay(day, entries);
-      const span =
-        tl.windowStart !== null && tl.windowEnd !== null
-          ? Math.max(1, tl.windowEnd - tl.windowStart)
-          : 0;
       return {
         day,
         tl,
         inMonth: day.slice(0, 7) === month,
-        trackedShare: Math.min(1, tl.trackedSeconds / GOAL_SECONDS),
-        gapShare: span
-          ? tl.gaps.reduce((s, g) => s + g.seconds, 0) / span
-          : 0,
+        breakdown: projectBreakdown(tl),
       };
     });
   });
+
+  /** Largest tracked total in the grid — the stacked bar's scale. */
+  readonly monthMax = computed(() =>
+    Math.max(1, ...this.cells().map((c) => c.tl.trackedSeconds)),
+  );
 
   readonly monthLabel = computed(() => {
     const [y, m] = this.selectedDay().split("-").map(Number);
@@ -98,8 +93,28 @@ export class TimelineMonthGrid {
     return Number(day.slice(8, 10));
   }
 
+  /** Compact "6h 20m" total for the cell. */
+  short(total: number): string {
+    const h = Math.floor(total / 3600);
+    const m = Math.round((total % 3600) / 60);
+    if (h === 0) return `${m}m`;
+    return m === 0 ? `${h}h` : `${h}h ${m}m`;
+  }
+
+  colorOf(projectId: number | null): string {
+    if (projectId === null) return NO_PROJECT_COLOR;
+    return this.store.projectById(projectId)?.color ?? NO_PROJECT_COLOR;
+  }
+
   titleOf(c: MonthCell): string {
-    const gapSec = c.tl.gaps.reduce((s, g) => s + g.seconds, 0);
-    return `${this.dayLabel(c.day)} · ${this.fmt(c.tl.trackedSeconds)} tracked · ${this.fmt(gapSec)} untracked in window (${c.tl.gaps.length} gaps)`;
+    if (!c.tl.blocks.length) return this.dayLabel(c.day);
+    const parts = c.breakdown.map((s) => {
+      const name =
+        s.projectId === null
+          ? "No project"
+          : (this.store.projectById(s.projectId)?.name ?? "?");
+      return `${name} ${this.short(s.seconds)}`;
+    });
+    return `${this.dayLabel(c.day)} · ${this.short(c.tl.trackedSeconds)} — ${parts.join(", ")}`;
   }
 }

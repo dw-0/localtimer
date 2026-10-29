@@ -21,14 +21,8 @@
     </button>
     <button hlmBtn variant="ghost" size="sm" (click)="today()">Today</button>
     <span class="text-sm font-semibold">{{ monthLabel() }}</span>
-    <span class="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
-      <span class="flex items-center gap-1.5">
-        <span class="h-1 w-4 rounded-full bg-primary/80"></span>tracked vs 8h
-      </span>
-      <span class="flex items-center gap-1.5">
-        <span class="h-1 w-4 rounded-full bg-muted-foreground/30"></span>untracked
-        share of window
-      </span>
+    <span class="ml-auto text-xs text-muted-foreground">
+      Bar length = total tracked · color = project
     </span>
   </div>
 
@@ -44,32 +38,41 @@
     @for (c of cells(); track c.day) {
       <button
         type="button"
-        class="flex flex-col items-start gap-1 rounded-md border p-1.5 text-left transition-colors hover:bg-muted/40"
+        class="flex flex-col items-start gap-1.5 rounded-md border p-1.5 text-left transition-colors hover:bg-muted/40"
         [class.border-primary]="c.day === todayDay"
         [class.opacity-45]="!c.inMonth"
         [attr.title]="titleOf(c)"
         (click)="onCell(c)">
-        <span
-          class="text-xs tabular-nums"
-          [class.font-semibold]="c.inMonth"
-          [class.text-primary]="c.day === todayDay">
-          {{ dayNum(c.day) }}
+        <span class="flex w-full items-baseline justify-between">
+          <span
+            class="text-xs tabular-nums"
+            [class.font-semibold]="c.inMonth"
+            [class.text-primary]="c.day === todayDay">
+            {{ dayNum(c.day) }}
+          </span>
+          @if (c.tl.trackedSeconds > 0) {
+            <span class="text-[11px] text-muted-foreground tabular-nums">
+              {{ short(c.tl.trackedSeconds) }}
+            </span>
+          }
         </span>
-        <div class="h-1 w-full overflow-hidden rounded-full bg-muted">
+        <div class="h-2 w-full overflow-hidden rounded-full bg-muted">
           <div
-            class="h-full rounded-full bg-primary/80"
-            [style.width.%]="c.trackedShare * 100"></div>
-        </div>
-        <div class="h-1 w-full overflow-hidden rounded-full bg-muted">
-          <div
-            class="h-full rounded-full bg-muted-foreground/30"
-            [style.width.%]="c.gapShare * 100"></div>
+            class="flex h-full overflow-hidden rounded-full"
+            [style.width.%]="c.tl.trackedSeconds / monthMax() * 100">
+            @for (s of c.breakdown; track s.projectId) {
+              <div
+                class="h-full"
+                [style.width.%]="s.seconds / c.tl.trackedSeconds * 100"
+                [style.background]="colorOf(s.projectId)"></div>
+            }
+          </div>
         </div>
       </button>
     }
   </div>
 
   <div class="shrink-0 border-t px-4 py-1.5 text-xs text-muted-foreground">
-    Click a day to open it in the day inspector.
+    Click a day to open the day overview.
   </div>
 </div>

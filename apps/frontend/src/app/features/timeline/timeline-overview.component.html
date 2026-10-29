@@ -1,6 +1,6 @@
 <div class="flex h-full flex-col text-foreground">
   <div class="flex shrink-0 items-center gap-3 border-b px-4 py-2">
-    <div class="grid w-fit grid-cols-4 gap-0.5 rounded-md bg-muted p-0.5">
+    <div class="grid w-fit grid-cols-3 gap-0.5 rounded-md bg-muted p-0.5">
       @for (v of variants; track v.key) {
         <button
           type="button"
@@ -15,9 +15,6 @@
         </button>
       }
     </div>
-    <span class="text-xs text-muted-foreground">
-      4 showcase variants — switch to compare
-    </span>
   </div>
   <div class="min-h-0 flex-1">
     @switch (variant()) {
@@ -36,11 +33,6 @@
           [selectedDay]="selectedDay()"
           (dayChange)="onDayChange($event)"
           (daySelected)="onMonthDaySelected($event)" />
-      }
-      @case ("sequence") {
-        <app-timeline-sequence
-          [selectedDay]="selectedDay()"
-          (dayChange)="onDayChange($event)" />
       }
     }
   </div>
