@@ -33,7 +33,7 @@
         <div class="flex items-stretch border-t bg-muted/30">
           <button
             [hlmContextMenuTrigger]="groupMenu"
-            class="flex flex-1 items-center gap-2 px-2 py-1.5 text-left"
+            class="flex flex-1 items-center gap-2 py-1.5 pl-2 pr-2.5 text-left"
             (click)="setDayOpen(day.day, !isDayOpen(day.day))"
             [attr.aria-expanded]="isDayOpen(day.day)">
             <span class="text-base font-semibold">
@@ -44,7 +44,7 @@
             </span>
           </button>
           <button
-            class="flex w-8 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            class="mr-2 flex size-8 shrink-0 items-center justify-center self-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             [attr.aria-label]="'Open day report: ' + dayLabel(day.day)"
             (click)="openReport(day)">
             <ng-icon name="lucideBarChart3" class="size-4" />
@@ -56,7 +56,7 @@
               @if (g.entries.length > 1) {
                 <div data-group>
                   <div
-                    class="group flex w-full cursor-pointer items-center gap-2 border-t border-border bg-muted/30 px-2 py-2 transition-colors hover:bg-muted/50"
+                    class="group flex w-full cursor-pointer items-center gap-3 border-t border-border bg-muted/30 py-2 pr-2.5 pl-2 transition-colors hover:bg-muted/50"
                     role="button"
                     tabindex="0"
                     [attr.aria-label]="'Edit group'"
@@ -119,7 +119,7 @@
                     <div class="flex flex-col">
                     @for (e of g.entries; track e.id) {
                       <div
-                        class="group flex w-full cursor-pointer items-center gap-2 border-t border-border bg-muted/15 py-2 pr-2 pl-11 text-left transition-colors hover:bg-muted/30"
+                        class="group flex w-full cursor-pointer items-center gap-3 border-t border-border bg-muted/15 py-2 pr-2.5 pl-11 text-left transition-colors hover:bg-muted/30"
                         role="button"
                         tabindex="0"
                         [attr.aria-label]="'Edit entry'"
@@ -185,7 +185,7 @@
                 </div>
               } @else {
                 <div
-                  class="group flex w-full cursor-pointer items-center gap-2 border-t border-border bg-muted/30 px-2 py-2 transition-colors hover:bg-muted/50"
+                  class="group flex w-full cursor-pointer items-center gap-3 border-t border-border bg-muted/30 py-2 pr-2.5 pl-2 transition-colors hover:bg-muted/50"
                   role="button"
                   tabindex="0"
                   [attr.aria-label]="'Edit entry'"
