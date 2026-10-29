@@ -9,7 +9,7 @@
     <div class="flex h-3 w-full overflow-hidden rounded-full bg-muted">
       @for (pt of totals; track pt.projectId) {
         <div class="h-full" [style.width.%]="share(pt)" [style.background]="colorOf(pt.projectId)">
-          <span class="sr-only">{{ nameOf(pt.projectId) }} {{ short(pt.totalSeconds) }}</span>
+          <span class="sr-only">{{ nameOf(pt.projectId) }} {{ fmt(pt.totalSeconds) }}</span>
         </div>
       }
     </div>
@@ -18,7 +18,7 @@
         <span class="flex items-center gap-1.5 text-xs">
           <span class="size-2 rounded-full" [style.background]="colorOf(pt.projectId)"></span>
           {{ nameOf(pt.projectId) }}
-          <span class="text-muted-foreground tabular-nums">{{ short(pt.totalSeconds) }} · {{ share(pt) }}%</span>
+          <span class="text-muted-foreground tabular-nums">{{ fmt(pt.totalSeconds) }} · {{ share(pt) }}%</span>
         </span>
       }
     </div>
@@ -37,14 +37,14 @@
           </span>
         }
         <span class="text-xs text-muted-foreground tabular-nums">× {{ pt.groupCount }}</span>
-        <span class="ml-auto tabular-nums">{{ short(pt.totalSeconds) }}</span>
+        <span class="ml-auto tabular-nums">{{ fmt(pt.totalSeconds) }}</span>
         <span class="w-9 text-right text-xs text-muted-foreground tabular-nums">{{ share(pt) }}%</span>
       </div>
     }
   </div>
 
   <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-    <span class="text-muted-foreground">8 h day: </span>
+    <span class="text-muted-foreground">8h day: </span>
     <span class="tabular-nums">{{ budgetLine() }}</span>
   </div>
 

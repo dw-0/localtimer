@@ -89,12 +89,12 @@ describe("ProjectDayDialog", () => {
     expect(dlg.textContent).toContain("03:15:00"); // day total, timer format
     expect(dlg.textContent).toContain("Website");
     expect(dlg.textContent).toContain("× 2"); // two groups
-    expect(dlg.textContent).toContain("2 h 45 min"); // 7200 + 2700
+    expect(dlg.textContent).toContain("02:45:00"); // 7200 + 2700
     expect(dlg.textContent).toContain("85%"); // 9900/11700
     expect(dlg.textContent).toContain("No project");
     expect(dlg.textContent).toContain("15%"); // 1800/11700
     expect(dlg.textContent).toContain(
-      "4 h 45 min left of the 8 h 00 min budget",
+      "04:45:00 left of the 08:00:00 budget",
     );
 
     dialogButton("Close").click();
@@ -110,7 +110,7 @@ describe("ProjectDayDialog", () => {
       groups: [group("Overtime", null, 9 * 3600)],
       totalSeconds: 9 * 3600,
     });
-    expect(dlg.textContent).toContain("1 h 00 min over the 8 h 00 min budget");
+    expect(dlg.textContent).toContain("01:00:00 over the 08:00:00 budget");
   });
 
   it("a day at exactly the budget reads 'right on'", async () => {
@@ -119,6 +119,6 @@ describe("ProjectDayDialog", () => {
       groups: [group("Full day", null, 8 * 3600)],
       totalSeconds: 8 * 3600,
     });
-    expect(dlg.textContent).toContain("8 h 00 min budget — right on");
+    expect(dlg.textContent).toContain("08:00:00 budget — right on");
   });
 });

@@ -63,21 +63,14 @@ export class ProjectDayDialog {
     return this.store.projectById(id)?.name ?? "?";
   }
   fmt = durationHms;
-  /** "3 h 05 min" — summary form for the report rows. */
-  short(secs: number): string {
-    const h = Math.floor(secs / 3600);
-    const m = Math.floor((secs % 3600) / 60);
-    return h > 0 ? `${h} h ${String(m).padStart(2, "0")} min` : `${m} min`;
-  }
   /** Budget line vs. the 8 h day. */
   readonly budgetLine = computed(() => {
     const diff = BUDGET_SECONDS - this.day.totalSeconds;
-    if (diff === 0) return "8 h 00 min budget — right on";
-    const s = Math.abs(diff);
-    const t = this.short(s);
+    if (diff === 0) return `${durationHms(BUDGET_SECONDS)} budget — right on`;
+    const t = durationHms(Math.abs(diff));
     return diff > 0
-      ? `${t} left of the 8 h 00 min budget`
-      : `${t} over the 8 h 00 min budget`;
+      ? `${t} left of the ${durationHms(BUDGET_SECONDS)} budget`
+      : `${t} over the ${durationHms(BUDGET_SECONDS)} budget`;
   });
   close(): void {
     this.ref.close();
