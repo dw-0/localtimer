@@ -61,6 +61,11 @@ export class TimelineDayView {
     return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
   });
 
+  /** Forward nav stops at today. */
+  readonly canNext = computed(
+    () => dayShift(this.selectedDay(), 1) <= this.todayDay,
+  );
+
   nav(delta: number): void {
     this.dayChange.emit(dayShift(this.selectedDay(), delta));
   }

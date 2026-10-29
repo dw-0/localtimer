@@ -70,6 +70,18 @@ export class TimelineMonthGrid {
     Math.max(1, ...this.cells().map((c) => c.tl.trackedSeconds)),
   );
 
+  /** Forward nav stops at the month containing today. */
+  readonly canNext = computed(() => {
+    const [y, m] = this.selectedDay().split("-").map(Number);
+    const d = new Date(y, m, 1);
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-01` <= this.todayDay;
+  });
+
+  isFuture(day: string): boolean {
+    return day > this.todayDay;
+  }
+
   readonly monthLabel = computed(() => {
     const [y, m] = this.selectedDay().split("-").map(Number);
     return new Date(y, m - 1, 1).toLocaleDateString("en-US", {
@@ -90,7 +102,7 @@ export class TimelineMonthGrid {
   }
 
   onCell(c: MonthCell): void {
-    if (c.inMonth) this.daySelected.emit(c.day);
+    if (c.inMonth && !this.isFuture(c.day)) this.daySelected.emit(c.day);
   }
 
   dayNum(day: string): number {

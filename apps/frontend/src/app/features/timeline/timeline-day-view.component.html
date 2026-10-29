@@ -16,6 +16,7 @@
       size="icon"
       class="size-7"
       [attr.aria-label]="'Next day'"
+      [disabled]="!canNext()"
       (click)="nav(1)">
       <ng-icon name="lucideChevronRight" />
     </button>

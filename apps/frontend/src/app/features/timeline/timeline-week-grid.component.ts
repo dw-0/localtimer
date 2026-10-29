@@ -48,6 +48,10 @@ export class TimelineWeekGrid {
   readonly fmt = durationHms;
 
   readonly week = computed(() => weekDays(this.selectedDay()));
+  /** Forward nav stops at the week containing today. */
+  readonly canNext = computed(() =>
+    weekDays(dayShift(this.selectedDay(), 7))[0] <= this.todayDay,
+  );
   /** Shared axis window: 06:00–18:00, widened on the hour when needed. */
   readonly win = computed(() =>
     windowForDays(this.week(), this.store.entries()),

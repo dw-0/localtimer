@@ -16,6 +16,7 @@
       size="icon"
       class="size-7"
       [attr.aria-label]="'Next month'"
+      [disabled]="!canNext()"
       (click)="monthNav(1)">
       <ng-icon name="lucideChevronRight" />
     </button>
@@ -42,6 +43,8 @@
         class="flex flex-col items-start gap-1.5 rounded-md border p-1.5 text-left transition-colors hover:bg-muted/40"
         [class.border-primary]="c.day === todayDay"
         [class.opacity-45]="!c.inMonth"
+        [class.opacity-60]="c.inMonth && isFuture(c.day)"
+        [class.pointer-events-none]="isFuture(c.day)"
         [attr.title]="titleOf(c)"
         (click)="onCell(c)">
         <span class="flex w-full items-baseline justify-between">
