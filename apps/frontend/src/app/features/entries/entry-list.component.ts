@@ -15,7 +15,7 @@ import {
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideArrowUpToLine,
-  lucideChevronDown,
+  lucideBarChart3,
   lucideChevronsDownUp,
   lucideChevronsUpDown,
   lucidePlay,
@@ -29,7 +29,13 @@ import {
   HlmEmptyDescription,
   HlmEmptyTitle,
 } from "@spartan-ng/helm/empty";
-import { EntryGroup, groupedByDay, TimeEntry } from "../../../data/domain";
+import {
+  DayGroup,
+  EntryGroup,
+  groupedByDay,
+  projectTotalsForDay,
+  TimeEntry,
+} from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
 import {
@@ -42,6 +48,7 @@ import { TagChip } from "../tags/tag-chip.component";
 import { Timer } from "../timer/timer";
 import { EntryEditDialog } from "./entry-edit-dialog.component";
 import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
+import { ProjectDayDialog } from "./project-day-dialog.component";
 
 /**
  * Footer sentinel: watches its element and loads the next page of older
@@ -91,7 +98,7 @@ export class LoadOlderSentinel implements OnDestroy {
   providers: [
     provideIcons({
       lucideArrowUpToLine,
-      lucideChevronDown,
+      lucideBarChart3,
       lucideChevronsDownUp,
       lucideChevronsUpDown,
       lucidePlay,
@@ -224,6 +231,13 @@ export class EntryList {
   openEditGroup(g: EntryGroup): void {
     this.dialog.open(EntryGroupEditDialog, {
       context: { group: g },
+    });
+  }
+
+  /** The per-project breakdown of a day (stacked bar, rows, budget line). */
+  openReport(day: DayGroup): void {
+    this.dialog.open(ProjectDayDialog, {
+      context: { day, totals: projectTotalsForDay(day) },
     });
   }
 

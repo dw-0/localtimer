@@ -107,3 +107,31 @@ export function groupedByDay(entries: TimeEntry[]): DayGroup[] {
   }
   return [...days.values()].sort((a, b) => b.day.localeCompare(a.day));
 }
+
+/**
+ * One project's share of a day, derived from the day's groups.
+ * `projectId` null = "No project". Sorted by most time first.
+ */
+export interface ProjectTotal {
+  projectId: number | null;
+  totalSeconds: number;
+  /** How many separate groups this project had that day. */
+  groupCount: number;
+}
+
+/** Per-project totals of a day, most time first. null = "No project". */
+export function projectTotalsForDay(day: DayGroup): ProjectTotal[] {
+  const map = new Map<number, ProjectTotal>();
+  const key = (p: number | null) => p ?? -1;
+  for (const g of day.groups) {
+    const t = map.get(key(g.projectId)) ?? {
+      projectId: g.projectId,
+      totalSeconds: 0,
+      groupCount: 0,
+    };
+    t.totalSeconds += g.totalSeconds;
+    t.groupCount += 1;
+    map.set(key(g.projectId), t);
+  }
+  return [...map.values()].sort((a, b) => b.totalSeconds - a.totalSeconds);
+}

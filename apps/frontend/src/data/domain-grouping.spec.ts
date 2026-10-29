@@ -1,4 +1,11 @@
-import { TimeEntry, entryGroupKey, groupedByDay } from "./domain";
+import {
+  DayGroup,
+  EntryGroup,
+  TimeEntry,
+  entryGroupKey,
+  groupedByDay,
+  projectTotalsForDay,
+} from "./domain";
 
 function entry(overrides: Partial<TimeEntry> & { id: number }): TimeEntry {
   return {
@@ -169,5 +176,60 @@ describe("groupedByDay", () => {
 
   it("returns an empty list for no entries", () => {
     expect(groupedByDay([])).toEqual([]);
+  });
+});
+
+describe("projectTotalsForDay", () => {
+  function group(
+    projectId: number | null,
+    totalSeconds: number,
+  ): EntryGroup {
+    return {
+      key: `g\u0000${projectId ?? 0}`,
+      description: "d",
+      projectId,
+      tagIds: [],
+      entries: [],
+      totalSeconds,
+    };
+  }
+  function day(groups: EntryGroup[]): DayGroup {
+    return {
+      day: "2026-10-02",
+      groups,
+      totalSeconds: groups.reduce((s, g) => s + g.totalSeconds, 0),
+    };
+  }
+
+  it("splits the day by project, most time first, with group counts", () => {
+    const totals = projectTotalsForDay(
+      day([
+        group(1, 3600),
+        group(2, 1800),
+        group(1, 900), // second Website group
+      ]),
+    );
+    expect(totals.map((t) => t.projectId)).toEqual([1, 2]);
+    expect(totals[0].totalSeconds).toBe(4500); // 3600 + 900
+    expect(totals[0].groupCount).toBe(2);
+    expect(totals[1].totalSeconds).toBe(1800);
+    expect(totals[1].groupCount).toBe(1);
+  });
+
+  it("keeps unassigned time (projectId null) as its own bucket", () => {
+    const totals = projectTotalsForDay(
+      day([
+        group(1, 1800),
+        group(null, 900),
+      ]),
+    );
+    expect(totals).toHaveLength(2);
+    const none = totals.find((t) => t.projectId === null);
+    expect(none?.totalSeconds).toBe(900);
+    expect(none?.groupCount).toBe(1);
+  });
+
+  it("returns an empty list for an empty day", () => {
+    expect(projectTotalsForDay(day([]))).toEqual([]);
   });
 });

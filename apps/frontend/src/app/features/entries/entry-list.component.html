@@ -30,24 +30,26 @@
     </ng-template>
     @for (day of days(); track day.day) {
       <section class="px-4 py-2">
-        <button
-          [hlmContextMenuTrigger]="groupMenu"
-          class="flex w-full items-center gap-2 border-t bg-muted/30 px-2 py-1.5 text-left"
-          (click)="setDayOpen(day.day, !isDayOpen(day.day))"
-          [attr.aria-expanded]="isDayOpen(day.day)">
+        <div class="flex items-stretch border-t bg-muted/30">
+          <button
+            [hlmContextMenuTrigger]="groupMenu"
+            class="flex flex-1 items-center gap-2 px-2 py-1.5 text-left"
+            (click)="setDayOpen(day.day, !isDayOpen(day.day))"
+            [attr.aria-expanded]="isDayOpen(day.day)">
             <span class="text-base font-semibold">
               {{ dayLabel(day.day) }}
             </span>
             <span class="ml-auto text-base font-semibold tabular-nums">
               {{ dayTotalFmt(day.totalSeconds) }}
             </span>
-            <span class="flex w-7 shrink-0 items-center justify-center">
-              <ng-icon
-                name="lucideChevronDown"
-                class="h-4 w-4 text-muted-foreground transition-transform"
-                [class.rotate-180]="!isDayOpen(day.day)" />
-            </span>
-        </button>
+          </button>
+          <button
+            class="flex w-8 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            [attr.aria-label]="'Open day report: ' + dayLabel(day.day)"
+            (click)="openReport(day)">
+            <ng-icon name="lucideBarChart3" class="size-4" />
+          </button>
+        </div>
         @if (isDayOpen(day.day)) {
           <div class="flex flex-col">
             @for (g of day.groups; track g.key) {

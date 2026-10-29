@@ -27,8 +27,9 @@ test.describe("inline duration editing", () => {
     await seedDefaultData();
     const { errors } = await boot(page);
     await expect(page.getByText("Today", { exact: true })).toBeVisible();
-    // day total: 3600 + 3600 + 1800 = 9000 s
-    await expect(page.getByText("2 h 30 min")).toBeVisible();
+    // day total: 3600 + 3600 + 1800 = 9000 s (scoped to the day header — the
+    // week total button shows the same HH:MM:SS value when all data is today)
+    await expect(page.getByRole("button", { name: "Today 02:30:00" })).toBeVisible();
     const groupRow = page.locator("div[aria-label='Edit group']");
     await expect(groupRow).toBeVisible();
     await expect(groupRow).toContainText("01:30:00"); // group total 5400 s
@@ -65,7 +66,7 @@ test.describe("inline duration editing", () => {
       "00:05:00",
     );
     // day total now 300 + 3600 + 1800 = 5700 s
-    await expect(page.getByText("1 h 35 min")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Today 01:35:00" })).toBeVisible();
     const rows = await selectSql<{ duration: number }>(
       "SELECT duration FROM time_entries WHERE id = ?",
       [standup],
@@ -161,9 +162,9 @@ test.describe("inline duration editing", () => {
     await expect(children.last().locator("span[aria-label='Edit duration']")).toHaveText(
       "01:00:00",
     );
-    // group total 330 + 3600 = 3930 s; day total + standup 3600 = 7530 s -> "2 h 05 min"
+    // group total 330 + 3600 = 3930 s; day total + standup 3600 = 7530 s -> "02:05:30"
     await expect(groupRow).toContainText("01:05:30");
-    await expect(page.getByText("2 h 05 min")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Today 02:05:30" })).toBeVisible();
     const rows = await selectSql<{ id: number; duration: number }>(
       "SELECT id, duration FROM time_entries ORDER BY id",
     );

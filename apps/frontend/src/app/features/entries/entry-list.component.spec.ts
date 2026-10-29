@@ -209,6 +209,72 @@ describe("EntryList", () => {
     expect(day.querySelector('[aria-label="Edit entry"]')).toBeTruthy();
   });
 
+  it("the day header offers a report button that opens the per-project day report", async () => {
+    await seedProjectEntry(
+      exec,
+      "Auth flow",
+      isoAt(0, "09:00"),
+      7200,
+      "Website",
+    );
+    await seedProjectEntry(
+      exec,
+      "Crash fix",
+      isoAt(0, "10:30"),
+      2700,
+      "Mobile",
+    );
+    await seedEntry(exec, "Chores", isoAt(0, "11:00"), 1800); // no project
+
+    const el = (await createList()).nativeElement as HTMLElement;
+    const report = el.querySelector(
+      'section button[aria-label^="Open day report"]',
+    ) as HTMLButtonElement;
+    expect(report).toBeTruthy();
+    report.click();
+    await flush();
+
+    const dlg = dialogRoot();
+    expect(dlg.textContent).toContain("Today"); // title
+    expect(dlg.textContent).toContain("03:15:00"); // day total
+    expect(dlg.textContent).toContain("Website");
+    expect(dlg.textContent).toContain("Mobile");
+    expect(dlg.textContent).toContain("No project");
+    expect(dlg.textContent).toContain("2 h 00 min"); // Website 7200s
+    expect(dlg.textContent).toContain("45 min"); // Mobile 2700s
+    expect(dlg.textContent).toContain("30 min"); // unassigned 1800s
+    expect(dlg.textContent).toContain("62%"); // 7200/11700
+    expect(dlg.textContent).toContain(
+      "4 h 45 min left of the 8 h 00 min budget",
+    );
+
+    dialogButton("Close").click();
+    await flush();
+    expect(
+      document.querySelector('[data-slot="dialog-content"]'),
+    ).toBeNull();
+  });
+
+  it("clicking the report button does not collapse the day", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const day = el.querySelector("section") as HTMLElement;
+    const header = day.querySelector("button") as HTMLElement; // collapse button
+    const report = day.querySelector(
+      'button[aria-label^="Open day report"]',
+    ) as HTMLButtonElement;
+
+    report.click();
+    await flush();
+    dialogButton("Close").click();
+    await flush();
+
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+    expect(day.querySelector('[aria-label="Edit entry"]')).toBeTruthy();
+  });
+
   it("shows a single entry as a flat row with its duration in timer format", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
 

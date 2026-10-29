@@ -1,0 +1,54 @@
+<div class="flex min-w-0 flex-col gap-4">
+  <hlm-dialog-header>
+    <div hlmDialogTitle>{{ title }}</div>
+    <div class="text-sm text-muted-foreground tabular-nums">{{ total }}</div>
+  </hlm-dialog-header>
+
+  <div class="flex flex-col gap-1.5">
+    <!-- composition -->
+    <div class="flex h-3 w-full overflow-hidden rounded-full bg-muted">
+      @for (pt of totals; track pt.projectId) {
+        <div class="h-full" [style.width.%]="share(pt)" [style.background]="colorOf(pt.projectId)">
+          <span class="sr-only">{{ nameOf(pt.projectId) }} {{ short(pt.totalSeconds) }}</span>
+        </div>
+      }
+    </div>
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      @for (pt of totals; track pt.projectId) {
+        <span class="flex items-center gap-1.5 text-xs">
+          <span class="size-2 rounded-full" [style.background]="colorOf(pt.projectId)"></span>
+          {{ nameOf(pt.projectId) }}
+          <span class="text-muted-foreground tabular-nums">{{ short(pt.totalSeconds) }} · {{ share(pt) }}%</span>
+        </span>
+      }
+    </div>
+  </div>
+
+  <!-- rows -->
+  <div class="flex flex-col">
+    @for (pt of totals; track pt.projectId) {
+      <div class="flex items-center gap-2 border-t border-border py-2 text-sm">
+        @if (pt.projectId !== null) {
+          <app-project-badge [project]="store.projectDisplay(pt.projectId)" />
+        } @else {
+          <span class="flex h-7 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground">
+            <span class="size-2 rounded-full bg-muted-foreground/40"></span>
+            No project
+          </span>
+        }
+        <span class="text-xs text-muted-foreground tabular-nums">× {{ pt.groupCount }}</span>
+        <span class="ml-auto tabular-nums">{{ short(pt.totalSeconds) }}</span>
+        <span class="w-9 text-right text-xs text-muted-foreground tabular-nums">{{ share(pt) }}%</span>
+      </div>
+    }
+  </div>
+
+  <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+    <span class="text-muted-foreground">8 h day: </span>
+    <span class="tabular-nums">{{ budgetLine() }}</span>
+  </div>
+
+  <hlm-dialog-footer>
+    <button hlmBtn variant="outline" size="sm" (click)="close()">Close</button>
+  </hlm-dialog-footer>
+</div>
