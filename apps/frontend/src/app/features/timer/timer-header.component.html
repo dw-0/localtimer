@@ -50,34 +50,21 @@
           <span>{{ goalProgressFmt(todaySeconds()) }}</span>
         }
       </div>
-      <div class="flex items-center gap-0.5" role="group" aria-label="View">
-        <button
-          hlmBtn
-          variant="ghost"
-          size="sm"
-          [class]="
-            view() === 'ledger'
-              ? 'bg-secondary text-foreground'
-              : 'text-muted-foreground'
-          "
-          [attr.aria-pressed]="view() === 'ledger'"
-          (click)="viewChange.emit('ledger')">
+      <button
+        hlmBtn
+        variant="ghost"
+        size="sm"
+        [class]="view() === 'overview' ? 'bg-secondary text-foreground' : ''"
+        [attr.aria-pressed]="view() === 'overview'"
+        (click)="viewChange.emit(view() === 'overview' ? 'ledger' : 'overview')">
+        @if (view() === 'overview') {
+          <ng-icon name="lucideList" />
           Ledger
-        </button>
-        <button
-          hlmBtn
-          variant="ghost"
-          size="sm"
-          [class]="
-            view() === 'overview'
-              ? 'bg-secondary text-foreground'
-              : 'text-muted-foreground'
-          "
-          [attr.aria-pressed]="view() === 'overview'"
-          (click)="viewChange.emit('overview')">
+        } @else {
+          <ng-icon name="lucideCalendarRange" />
           Overview
-        </button>
-      </div>
+        }
+      </button>
     </div>
     <div class="flex items-center gap-1">
       <button hlmBtn variant="ghost" size="sm" (click)="openNewEntry()">

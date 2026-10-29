@@ -12,8 +12,10 @@ import {
 
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
+  lucideCalendarRange,
   lucideCheck,
   lucideFolders,
+  lucideList,
   lucidePlay,
   lucidePlus,
   lucideSettings,
@@ -58,7 +60,9 @@ export type AppView = "ledger" | "overview";
   selector: "app-timer-header",
   providers: [
     provideIcons({
+      lucideCalendarRange,
       lucideCheck,
+      lucideList,
       lucidePlay,
       lucideSquare,
       lucideTags,
