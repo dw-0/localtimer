@@ -177,6 +177,11 @@ override blocks:
 These were the Phase-1 design intents and are deliberately **not** in the
 shipped app:
 
+- **Timeline overview (statistics page).** Four showcase variants live on
+  branch `feature/timeline-overview` (week grid, day inspector, month grid,
+  sequence strips); entry point is the header's **Overview** toggle, an
+  in-place view swap (no router). Variant not yet chosen.
+
 - **`max-w-3xl` content column.** The ledger stretches edge-to-edge on wide
   screens.
 - **Quiet idle timer.** The idle elapsed clock is the same size and treatment

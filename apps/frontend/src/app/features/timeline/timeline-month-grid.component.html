@@ -1,0 +1,75 @@
+<div class="flex h-full flex-col">
+  <!-- nav -->
+  <div class="flex shrink-0 items-center gap-2 border-b px-4 py-2">
+    <button
+      hlmBtn
+      variant="ghost"
+      size="icon"
+      class="size-7"
+      [attr.aria-label]="'Previous month'"
+      (click)="monthNav(-1)">
+      <ng-icon name="lucideChevronLeft" />
+    </button>
+    <button
+      hlmBtn
+      variant="ghost"
+      size="icon"
+      class="size-7"
+      [attr.aria-label]="'Next month'"
+      (click)="monthNav(1)">
+      <ng-icon name="lucideChevronRight" />
+    </button>
+    <button hlmBtn variant="ghost" size="sm" (click)="today()">Today</button>
+    <span class="text-sm font-semibold">{{ monthLabel() }}</span>
+    <span class="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
+      <span class="flex items-center gap-1.5">
+        <span class="h-1 w-4 rounded-full bg-primary/80"></span>tracked vs 8h
+      </span>
+      <span class="flex items-center gap-1.5">
+        <span class="h-1 w-4 rounded-full bg-muted-foreground/30"></span>untracked
+        share of window
+      </span>
+    </span>
+  </div>
+
+  <!-- weekday header -->
+  <div class="grid shrink-0 grid-cols-7 gap-1.5 px-4 pt-2 text-center text-xs text-muted-foreground">
+    @for (d of weekdayNames; track d) {
+      <div>{{ d }}</div>
+    }
+  </div>
+
+  <!-- cells -->
+  <div class="grid min-h-0 flex-1 auto-rows-fr grid-cols-7 gap-1.5 p-4">
+    @for (c of cells(); track c.day) {
+      <button
+        type="button"
+        class="flex flex-col items-start gap-1 rounded-md border p-1.5 text-left transition-colors hover:bg-muted/40"
+        [class.border-primary]="c.day === todayDay"
+        [class.opacity-45]="!c.inMonth"
+        [attr.title]="titleOf(c)"
+        (click)="onCell(c)">
+        <span
+          class="text-xs tabular-nums"
+          [class.font-semibold]="c.inMonth"
+          [class.text-primary]="c.day === todayDay">
+          {{ dayNum(c.day) }}
+        </span>
+        <div class="h-1 w-full overflow-hidden rounded-full bg-muted">
+          <div
+            class="h-full rounded-full bg-primary/80"
+            [style.width.%]="c.trackedShare * 100"></div>
+        </div>
+        <div class="h-1 w-full overflow-hidden rounded-full bg-muted">
+          <div
+            class="h-full rounded-full bg-muted-foreground/30"
+            [style.width.%]="c.gapShare * 100"></div>
+        </div>
+      </button>
+    }
+  </div>
+
+  <div class="shrink-0 border-t px-4 py-1.5 text-xs text-muted-foreground">
+    Click a day to open it in the day inspector.
+  </div>
+</div>

@@ -1,23 +1,31 @@
-import { Component } from "@angular/core";
+import { Component, signal } from "@angular/core";
 import { HlmToasterImports } from "@spartan-ng/helm/sonner";
 import { EntryList } from "./features/entries/entry-list.component";
 import { TimerHeader } from "./features/timer/timer-header.component";
+import { TimelineOverview } from "./features/timeline/timeline-overview.component";
 
 @Component({
   selector: "app-home",
-  imports: [TimerHeader, EntryList, HlmToasterImports],
+  imports: [TimerHeader, EntryList, TimelineOverview, HlmToasterImports],
   template: `
     <div class="flex h-screen flex-col text-foreground">
       <header class="shrink-0 border-b">
-        <app-timer-header />
+        <app-timer-header
+          (toggleOverview)="
+            view.set(view() === 'ledger' ? 'overview' : 'ledger')" />
       </header>
       <main class="min-h-0 flex-1">
-        <div class="h-full w-full">
+        @if (view() === "ledger") {
           <app-entry-list />
-        </div>
+        } @else {
+          <app-timeline-overview />
+        }
       </main>
       <hlm-toaster />
     </div>
   `,
 })
-export class HomeView {}
+export class HomeView {
+  // ponytail: throwaway showcase — in-place view swap, no router.
+  readonly view = signal<"ledger" | "overview">("ledger");
+}

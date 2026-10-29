@@ -1,0 +1,133 @@
+<div class="flex h-full flex-col">
+  <!-- nav -->
+  <div class="flex shrink-0 items-center gap-2 border-b px-4 py-2">
+    <button
+      hlmBtn
+      variant="ghost"
+      size="icon"
+      class="size-7"
+      [attr.aria-label]="'Previous day'"
+      (click)="nav(-1)">
+      <ng-icon name="lucideChevronLeft" />
+    </button>
+    <button
+      hlmBtn
+      variant="ghost"
+      size="icon"
+      class="size-7"
+      [attr.aria-label]="'Next day'"
+      (click)="nav(1)">
+      <ng-icon name="lucideChevronRight" />
+    </button>
+    <button hlmBtn variant="ghost" size="sm" (click)="today()">Today</button>
+    <span class="text-sm font-semibold">{{ dayLabel(selectedDay()) }}</span>
+    <span class="ml-auto text-sm text-muted-foreground tabular-nums">
+      {{ fmt(tl().trackedSeconds) }} tracked
+    </span>
+  </div>
+
+  <!-- gap list -->
+  @if (tl().gaps.length || tl().overlapSeconds > 0) {
+    <div class="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-4 py-2">
+      <span class="text-xs font-semibold text-muted-foreground">gaps</span>
+      @for (g of tl().gaps; track g.startSec) {
+        <span
+          class="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground tabular-nums">
+          {{ secClock(g.startSec) }} – {{ secClock(g.endSec) }} ·
+          {{ fmt(g.seconds) }}
+        </span>
+      }
+      @if (tl().overlapSeconds > 0) {
+        <span
+          class="rounded-full bg-destructive/10 px-2.5 py-1 text-xs text-destructive tabular-nums">
+          overlap {{ fmt(tl().overlapSeconds) }}
+        </span>
+      }
+      <span class="ml-auto text-xs text-muted-foreground tabular-nums">
+        {{ fmt(gapTotal()) }} untracked in window
+        @if (windowLabel(); as w) {
+          ({{ w }})
+        }
+      </span>
+    </div>
+  }
+
+  <!-- timeline -->
+  <div class="min-h-0 flex-1 overflow-auto">
+    <div class="flex">
+      <div class="w-12 shrink-0">
+        <div class="relative" [style.height.px]="24 * HOUR_PX">
+          @for (h of hours; track h) {
+            <div
+              class="absolute right-2 -translate-y-1/2 text-xs text-muted-foreground tabular-nums"
+              [style.top.px]="top(h * 3600)">
+              {{ hourLabel(h) }}
+            </div>
+          }
+        </div>
+      </div>
+      <div class="min-w-0 flex-1 border-l border-border">
+        <div class="relative" [style.height.px]="24 * HOUR_PX">
+          @for (h of hours; track h) {
+            <div
+              class="pointer-events-none absolute inset-x-0 border-t border-border/60"
+              [style.top.px]="top(h * 3600)"></div>
+          }
+          @if (!tl().blocks.length) {
+            <div
+              class="absolute inset-x-0 top-1/3 text-center text-sm text-muted-foreground">
+              No tracked time on {{ dayLabel(selectedDay()) }}.
+            </div>
+          }
+          @for (g of tl().gaps; track g.startSec) {
+            <div
+              class="absolute inset-x-1 flex items-center justify-center bg-muted/60"
+              [style.top.px]="top(g.startSec)"
+              [style.height.px]="height(g.seconds)"
+              [attr.title]="'untracked ' + fmt(g.seconds)">
+              @if (height(g.seconds) >= 16) {
+                <span class="text-xs text-muted-foreground tabular-nums">
+                  untracked {{ fmt(g.seconds) }}
+                </span>
+              }
+            </div>
+          }
+          @for (b of tl().blocks; track b.entry.id) {
+            <button
+              type="button"
+              class="absolute z-10 block overflow-hidden rounded px-2 text-left"
+              [style.top.px]="top(b.startSec) - 1"
+              [style.height.px]="blockHeight(b.endSec - b.startSec)"
+              [style.left.%]="b.lane * (100 / tl().laneCount)"
+              [style.width.%]="100 / tl().laneCount - 0.5"
+              [style.background]="bgOf(b.entry.projectId)"
+              [style.border-left]="borderOf(b.entry.projectId)"
+              [class.bg-muted-foreground/15]="b.entry.projectId === null"
+              [attr.title]="b.entry.description"
+              [attr.aria-label]="b.entry.description"
+              (click)="openEdit(b.entry)">
+              <div class="flex items-baseline gap-2 py-0.5">
+                <span class="min-w-0 truncate text-sm">
+                  {{ b.entry.description }}
+                </span>
+                <span
+                  class="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
+                  {{ fmt(b.entry.duration) }}
+                </span>
+              </div>
+              <div class="text-xs text-muted-foreground tabular-nums">
+                {{ secClock(b.startSec) }} – {{ secClock(b.endSec) }}
+              </div>
+            </button>
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+
+  @if (olderNote(); as note) {
+    <div class="shrink-0 border-t px-4 py-1.5 text-xs text-muted-foreground">
+      {{ note }}
+    </div>
+  }
+</div>

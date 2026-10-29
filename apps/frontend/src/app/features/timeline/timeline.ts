@@ -1,0 +1,119 @@
+import { TimeEntry } from "../../../data/domain";
+import { dayOf, dayShift } from "../../core/time";
+
+/** Seconds in a day — the day-local axis of every timeline variant. */
+export const DAY_SECONDS = 86400;
+
+export interface TimelineBlock {
+  entry: TimeEntry;
+  /** Day-local seconds of the (clamped) start. */
+  startSec: number;
+  /** Day-local seconds of the (clamped) end; clamped to the next midnight. */
+  endSec: number;
+  /** Parallel lane for overlapping entries, 0 = front. */
+  lane: number;
+}
+
+export interface DayGap {
+  /** Day-local seconds of the untracked window between two consecutive entries. */
+  startSec: number;
+  endSec: number;
+  seconds: number;
+}
+
+export interface DayTimeline {
+  day: string;
+  blocks: TimelineBlock[];
+  /** Parallel lanes in use (1 when nothing overlaps). */
+  laneCount: number;
+  /** Untracked windows between consecutive entries, within the active window only. */
+  gaps: DayGap[];
+  /** Seconds of pairwise overlap between consecutive entries. */
+  overlapSeconds: number;
+  /** Raw sum of entry durations (matches the ledger's day total). */
+  trackedSeconds: number;
+  /** Day-local seconds of first start / last end; null when the day is empty. */
+  windowStart: number | null;
+  windowEnd: number | null;
+}
+
+function localSeconds(iso: string): number {
+  const d = new Date(iso);
+  return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+}
+
+/**
+ * One day's entries on a day-local 24h axis. Entry day follows the app
+ * convention (calendar day of started_at); entries crossing midnight are
+ * clamped to that day's boundaries, so the axis never exceeds 24h.
+ */
+export function timelineForDay(day: string, entries: TimeEntry[]): DayTimeline {
+  const placed = entries
+    .filter((e) => dayOf(e.startedAt) === day)
+    .map((e) => {
+      const startSec = localSeconds(e.startedAt);
+      return { entry: e, startSec, endSec: Math.min(DAY_SECONDS, startSec + e.duration) };
+    })
+    .sort((a, b) => a.startSec - b.startSec || a.entry.id - b.entry.id);
+
+  // Greedy lane assignment: first lane whose last block ended by this start.
+  const laneEnds: number[] = [];
+  const blocks: TimelineBlock[] = placed.map((p) => {
+    let lane = laneEnds.findIndex((end) => end <= p.startSec);
+    if (lane === -1) {
+      lane = laneEnds.length;
+      laneEnds.push(0);
+    }
+    laneEnds[lane] = p.endSec;
+    return { entry: p.entry, startSec: p.startSec, endSec: p.endSec, lane };
+  });
+
+  const gaps: DayGap[] = [];
+  let overlapSeconds = 0;
+  for (let i = 1; i < placed.length; i++) {
+    const prevEnd = placed[i - 1].endSec;
+    if (placed[i].startSec > prevEnd) {
+      gaps.push({
+        startSec: prevEnd,
+        endSec: placed[i].startSec,
+        seconds: placed[i].startSec - prevEnd,
+      });
+    } else if (placed[i].startSec < prevEnd) {
+      overlapSeconds += prevEnd - placed[i].startSec;
+    }
+  }
+
+  return {
+    day,
+    blocks,
+    laneCount: Math.max(1, laneEnds.length),
+    gaps,
+    overlapSeconds,
+    trackedSeconds: placed.reduce((s, p) => s + p.entry.duration, 0),
+    windowStart: placed.length ? placed[0].startSec : null,
+    windowEnd: placed.length ? Math.max(...placed.map((p) => p.endSec)) : null,
+  };
+}
+
+/** Monday..Sunday of the week containing `anchorDay` (the app's week). */
+export function weekDays(anchorDay: string): string[] {
+  const [yy, mm, dd] = anchorDay.split("-").map(Number);
+  const monday = new Date(yy, mm - 1, dd);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  return Array.from({ length: 7 }, (_, i) => dayShift(dayOf(monday), i));
+}
+
+/** 42 Monday-aligned cells covering the month of `anchorDay`. */
+export function monthGridDays(anchorDay: string): string[] {
+  const [yy, mm] = anchorDay.split("-").map(Number);
+  const first = new Date(yy, mm - 1, 1);
+  const start = new Date(first);
+  start.setDate(first.getDate() - ((first.getDay() + 6) % 7));
+  return Array.from({ length: 42 }, (_, i) => dayShift(dayOf(start), i));
+}
+
+/** "09:05" for day-local seconds (minute precision). */
+export function secClock(sec: number): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(Math.floor(sec / 3600))}:${p(Math.floor((sec % 3600) / 60))}`;
+}

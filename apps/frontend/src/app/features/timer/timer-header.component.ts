@@ -5,11 +5,13 @@ import {
   afterNextRender,
   computed,
   inject,
+  output,
   signal,
 } from "@angular/core";
 
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
+  lucideCalendarRange,
   lucideCheck,
   lucideFolders,
   lucidePlay,
@@ -53,6 +55,7 @@ const GOAL_SECONDS = 8 * 3600;
   selector: "app-timer-header",
   providers: [
     provideIcons({
+      lucideCalendarRange,
       lucideCheck,
       lucidePlay,
       lucideSquare,
@@ -75,6 +78,8 @@ const GOAL_SECONDS = 8 * 3600;
   templateUrl: "./timer-header.component.html",
 })
 export class TimerHeader {
+  /** ponytail: throwaway showcase — toggles the timeline overview view. */
+  readonly toggleOverview = output<void>();
   readonly timer = inject(Timer);
   readonly store = inject(TimeStore);
   private readonly dialog = inject(HlmDialogService);
