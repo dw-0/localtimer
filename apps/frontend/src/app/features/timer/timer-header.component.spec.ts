@@ -897,7 +897,7 @@ describe("TimerHeader", () => {
     expect(store.tags()).toHaveLength(0); // the store reloaded with the deletion
   });
 
-  it("the day-goal chip sits right of the week total and shows joined value+unit progress", async () => {
+  it("the day-goal chip sits right of the week total and shows clock-form progress", async () => {
     await seedTodayEntry(4 * 3600);
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
@@ -913,10 +913,10 @@ describe("TimerHeader", () => {
     const kids = [...chip.parentElement!.children] as HTMLElement[];
     expect(kids.indexOf(chip)).toBeGreaterThan(kids.indexOf(weekBtn));
 
-    // "4h 00min" — no "of 8h", no whitespace between value and unit
-    expect(chip.textContent).toContain("4h 00min");
+    // "04:00" — unit-less clock form, no "of 8h"
+    expect(chip.textContent).toContain("04:00");
     expect(chip.textContent).not.toContain("of 8");
-    expect(chip.textContent).not.toMatch(/\d h\b/);
+    expect(chip.textContent).not.toMatch(/\d(h|min)\b/);
 
     // below the goal: progress ring, no check, no green
     expect(chip.querySelector("circle")).toBeTruthy();
@@ -940,12 +940,12 @@ describe("TimerHeader", () => {
     expect(chip.textContent).not.toMatch(/\d h\b/); // "8h", not "8 h"
   });
 
-  it("the chip shows 0h 00min when nothing is tracked today", async () => {
+  it("the chip shows 00:00 when nothing is tracked today", async () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
     const chip = el.querySelector("[data-day-goal]") as HTMLElement;
     expect(chip).toBeTruthy();
-    expect(chip.textContent).toContain("0h 00min");
+    expect(chip.textContent).toContain("00:00");
   });
 
   it("New entry opens the add dialog seeded with today's append point; Add stays disabled until an end time or duration is set", async () => {
