@@ -24,6 +24,9 @@
     <span class="ml-auto text-sm text-muted-foreground tabular-nums">
       {{ fmt(tl().trackedSeconds) }} tracked
     </span>
+    <app-variant-switcher
+      [variant]="variant()"
+      (switched)="variantChange.emit($event)" />
   </div>
 
   <!-- timeline -->

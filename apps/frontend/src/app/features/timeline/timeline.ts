@@ -157,3 +157,11 @@ export function secClock(sec: number): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${p(Math.floor(sec / 3600))}:${p(Math.floor((sec % 3600) / 60))}`;
 }
+
+export type TimelineVariant = "week" | "day" | "month";
+
+export const TIMELINE_VARIANTS: { key: TimelineVariant; label: string }[] = [
+  { key: "week", label: "Week" },
+  { key: "day", label: "Day" },
+  { key: "month", label: "Month" },
+];

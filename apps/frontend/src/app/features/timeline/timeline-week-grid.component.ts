@@ -17,7 +17,9 @@ import {
   timelineForDay,
   weekDays,
   windowForDays,
+  type TimelineVariant,
 } from "./timeline";
+import { VariantSwitcher } from "./variant-switcher.component";
 
 /** 48px per hour. */
 const HOUR_PX = 48;
@@ -30,12 +32,14 @@ interface DayCell {
 @Component({
   selector: "app-timeline-week-grid",
   providers: [provideIcons({ lucideChevronLeft, lucideChevronRight })],
-  imports: [HlmButton, NgIcon],
+  imports: [HlmButton, NgIcon, VariantSwitcher],
   templateUrl: "./timeline-week-grid.component.html",
 })
 export class TimelineWeekGrid {
   readonly selectedDay = input.required<string>();
   readonly dayChange = output<string>();
+  readonly variant = input.required<TimelineVariant>();
+  readonly variantChange = output<TimelineVariant>();
   readonly store = inject(TimeStore);
   private readonly dialog = inject(HlmDialogService);
 

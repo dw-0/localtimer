@@ -17,7 +17,9 @@ import {
   projectBreakdown,
   timelineForDay,
   type DayTimeline,
+  type TimelineVariant,
 } from "./timeline";
+import { VariantSwitcher } from "./variant-switcher.component";
 
 /** Neutral fill for entries without a project / unknown ids. */
 const NO_PROJECT_COLOR = "#9ca3af";
@@ -32,7 +34,7 @@ interface MonthCell {
 @Component({
   selector: "app-timeline-month-grid",
   providers: [provideIcons({ lucideChevronLeft, lucideChevronRight })],
-  imports: [HlmButton, NgIcon],
+  imports: [HlmButton, NgIcon, VariantSwitcher],
   templateUrl: "./timeline-month-grid.component.html",
 })
 export class TimelineMonthGrid {
@@ -41,6 +43,8 @@ export class TimelineMonthGrid {
   readonly dayChange = output<string>();
   /** Cell click: open that day in the day overview. */
   readonly daySelected = output<string>();
+  readonly variant = input.required<TimelineVariant>();
+  readonly variantChange = output<TimelineVariant>();
 
   readonly store = inject(TimeStore);
   readonly dayLabel = dayLabel;

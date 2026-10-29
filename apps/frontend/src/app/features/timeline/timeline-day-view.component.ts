@@ -21,7 +21,9 @@ import {
   secClock,
   timelineForDay,
   windowForDays,
+  type TimelineVariant,
 } from "./timeline";
+import { VariantSwitcher } from "./variant-switcher.component";
 
 /** 64px per hour. */
 const HOUR_PX = 64;
@@ -29,12 +31,14 @@ const HOUR_PX = 64;
 @Component({
   selector: "app-timeline-day-view",
   providers: [provideIcons({ lucideChevronLeft, lucideChevronRight })],
-  imports: [HlmButton, NgIcon],
+  imports: [HlmButton, NgIcon, VariantSwitcher],
   templateUrl: "./timeline-day-view.component.html",
 })
 export class TimelineDayView {
   readonly selectedDay = input.required<string>();
   readonly dayChange = output<string>();
+  readonly variant = input.required<TimelineVariant>();
+  readonly variantChange = output<TimelineVariant>();
   readonly store = inject(TimeStore);
   private readonly dialog = inject(HlmDialogService);
 

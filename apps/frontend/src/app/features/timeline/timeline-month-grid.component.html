@@ -21,6 +21,10 @@
     </button>
     <button hlmBtn variant="ghost" size="sm" (click)="today()">Today</button>
     <span class="text-sm font-semibold">{{ monthLabel() }}</span>
+    <app-variant-switcher
+      class="ml-auto"
+      [variant]="variant()"
+      (switched)="variantChange.emit($event)" />
   </div>
 
   <!-- weekday header -->

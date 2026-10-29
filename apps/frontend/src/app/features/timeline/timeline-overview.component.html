@@ -1,37 +1,26 @@
-<div class="flex h-full flex-col text-foreground">
-  <div class="flex shrink-0 items-center gap-1 px-4">
-    @for (v of variants; track v.key) {
-      <button
-        type="button"
-        class="-mb-px border-b-2 px-3 py-2 text-sm transition-colors"
-        [class]="
-          variant() === v.key
-            ? 'border-primary text-foreground'
-            : 'border-transparent text-muted-foreground hover:text-foreground'
-        "
-        (click)="variant.set(v.key)">
-        {{ v.label }}
-      </button>
+<div class="h-full text-foreground">
+  @switch (variant()) {
+    @case ("week") {
+      <app-timeline-week-grid
+        [selectedDay]="selectedDay()"
+        [variant]="variant()"
+        (dayChange)="onDayChange($event)"
+        (variantChange)="variant.set($event)" />
     }
-  </div>
-  <div class="min-h-0 flex-1">
-    @switch (variant()) {
-      @case ("week") {
-        <app-timeline-week-grid
-          [selectedDay]="selectedDay()"
-          (dayChange)="onDayChange($event)" />
-      }
-      @case ("day") {
-        <app-timeline-day-view
-          [selectedDay]="selectedDay()"
-          (dayChange)="onDayChange($event)" />
-      }
-      @case ("month") {
-        <app-timeline-month-grid
-          [selectedDay]="selectedDay()"
-          (dayChange)="onDayChange($event)"
-          (daySelected)="onMonthDaySelected($event)" />
-      }
+    @case ("day") {
+      <app-timeline-day-view
+        [selectedDay]="selectedDay()"
+        [variant]="variant()"
+        (dayChange)="onDayChange($event)"
+        (variantChange)="variant.set($event)" />
     }
-  </div>
+    @case ("month") {
+      <app-timeline-month-grid
+        [selectedDay]="selectedDay()"
+        [variant]="variant()"
+        (dayChange)="onDayChange($event)"
+        (variantChange)="variant.set($event)"
+        (daySelected)="onMonthDaySelected($event)" />
+    }
+  }
 </div>
