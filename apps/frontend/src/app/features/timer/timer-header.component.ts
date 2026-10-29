@@ -5,13 +5,13 @@ import {
   afterNextRender,
   computed,
   inject,
+  input,
   output,
   signal,
 } from "@angular/core";
 
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
-  lucideCalendarRange,
   lucideCheck,
   lucideFolders,
   lucidePlay,
@@ -51,11 +51,13 @@ import { Timer } from "./timer";
 /** The 8 h day goal the header chip celebrates. */
 const GOAL_SECONDS = 8 * 3600;
 
+/** The two content views the header's segmented control switches between. */
+export type AppView = "ledger" | "overview";
+
 @Component({
   selector: "app-timer-header",
   providers: [
     provideIcons({
-      lucideCalendarRange,
       lucideCheck,
       lucidePlay,
       lucideSquare,
@@ -78,8 +80,9 @@ const GOAL_SECONDS = 8 * 3600;
   templateUrl: "./timer-header.component.html",
 })
 export class TimerHeader {
-  /** ponytail: throwaway showcase — toggles the timeline overview view. */
-  readonly toggleOverview = output<void>();
+  /** The content view the header controls; mirrored by the segmented control. */
+  readonly view = input<AppView>("ledger");
+  readonly viewChange = output<AppView>();
   readonly timer = inject(Timer);
   readonly store = inject(TimeStore);
   private readonly dialog = inject(HlmDialogService);
