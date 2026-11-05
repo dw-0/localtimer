@@ -73,6 +73,18 @@ test.describe("entry right-click menu: project and tags", () => {
     await expect(item(page, "Tags")).toBeVisible();
     await expect(item(page, "Delete")).toBeVisible();
     expect(await dialog(page).count()).toBe(0);
+
+    // The sub-menu opens adjacent (to the right) of a vertical parent menu —
+    // top-aligned with its trigger, never below it, so it cannot cover the
+    // items under the trigger (Tags / Delete).
+    await openSubmenu(page, "Project");
+    const sub = await page
+      .locator('[data-slot="dropdown-menu-sub"]')
+      .first()
+      .boundingBox();
+    const tags = await item(page, "Tags").boundingBox();
+    expect(sub!.x).toBeGreaterThan(tags!.x);
+    expect(sub!.y).toBeLessThan(tags!.y);
   });
 
   test("picking a project assigns it to the entry and closes the menu", async ({
