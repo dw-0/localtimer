@@ -31,6 +31,22 @@ async function shim(path: string, method: "GET" | "POST", body?: unknown) {
 export const selectSql = <T = Record<string, unknown>>(sql: string, params: unknown[] = []) =>
   shim("/sql", "POST", { cmd: "select", sql, params }).then((r: { rows: T[] }) => r.rows);
 
+/** Insert a project; returns its id. */
+export async function seedProject(name: string): Promise<number> {
+  return selectSql<{ id: number }>(
+    "INSERT INTO projects (name) VALUES (?) RETURNING id",
+    [name],
+  ).then((rows) => rows[0].id);
+}
+
+/** Insert a tag; returns its id. */
+export async function seedTag(label: string): Promise<number> {
+  return selectSql<{ id: number }>(
+    "INSERT INTO tags (label) VALUES (?) RETURNING id",
+    [label],
+  ).then((rows) => rows[0].id);
+}
+
 export const sqlLog = () => shim("/sql-log", "GET").then((r: { sql: string[] }) => r.sql);
 
 /**

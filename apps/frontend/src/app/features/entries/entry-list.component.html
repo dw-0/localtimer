@@ -28,12 +28,89 @@
         </hlm-dropdown-menu-group>
       </hlm-dropdown-menu>
     </ng-template>
+    <ng-template #projectSubMenu>
+      <hlm-dropdown-menu-sub>
+        <hlm-dropdown-menu-group>
+          <button
+            hlmDropdownMenuCheckbox
+            [keepOpen]="false"
+            [checked]="menuProjectId() === null"
+            (click)="setEntryProject(null)">
+            <span class="text-muted-foreground">No project</span>
+            <hlm-dropdown-menu-checkbox-indicator />
+          </button>
+          @for (p of store.projects(); track p.id) {
+            <button
+              hlmDropdownMenuCheckbox
+              [keepOpen]="false"
+              [checked]="menuProjectId() === p.id"
+              (click)="setEntryProject(p.id)">
+              <span
+                class="size-2 shrink-0 rounded-full"
+                [style.background]="p.color"
+                [class.bg-muted-foreground/30]="!p.color"></span>
+              {{ p.name }}
+              <hlm-dropdown-menu-checkbox-indicator />
+            </button>
+          }
+          <hlm-dropdown-menu-separator />
+          <button hlmDropdownMenuItem (click)="createProjectForEntry()">
+            <ng-icon name="lucidePlus" />
+            New project…
+          </button>
+        </hlm-dropdown-menu-group>
+      </hlm-dropdown-menu-sub>
+    </ng-template>
+    <ng-template #tagSubMenu>
+      <hlm-dropdown-menu-sub>
+        <hlm-dropdown-menu-group>
+          @if (store.tags().length === 0) {
+            <div hlmDropdownMenuLabel>No tags yet</div>
+          }
+          @for (t of store.tags(); track t.id) {
+            <button
+              hlmDropdownMenuCheckbox
+              [checked]="menuTagIds().includes(t.id)"
+              (click)="toggleEntryTag(t.id)">
+              <span
+                class="size-2 shrink-0 rounded-full"
+                [style.background]="t.color"
+                [class.bg-muted-foreground/30]="!t.color"></span>
+              {{ t.label }}
+              <hlm-dropdown-menu-checkbox-indicator />
+            </button>
+          }
+          <hlm-dropdown-menu-separator />
+          <button hlmDropdownMenuItem (click)="createTagForEntry()">
+            <ng-icon name="lucidePlus" />
+            New tag…
+          </button>
+        </hlm-dropdown-menu-group>
+      </hlm-dropdown-menu-sub>
+    </ng-template>
     <ng-template #entryMenu>
       <hlm-dropdown-menu>
         <hlm-dropdown-menu-group>
           <button hlmDropdownMenuItem (click)="duplicateEntry()">
             <ng-icon name="lucideCopy" />
             Duplicate
+          </button>
+          <hlm-dropdown-menu-separator />
+          <button
+            hlmDropdownMenuSubTrigger
+            hlmDropdownMenuItem
+            [hlmDropdownMenuSubTrigger]="projectSubMenuRef()">
+            <ng-icon name="lucideFolder" />
+            Project
+            <hlm-dropdown-menu-item-sub-indicator />
+          </button>
+          <button
+            hlmDropdownMenuSubTrigger
+            hlmDropdownMenuItem
+            [hlmDropdownMenuSubTrigger]="tagSubMenuRef()">
+            <ng-icon name="lucideTag" />
+            Tags
+            <hlm-dropdown-menu-item-sub-indicator />
           </button>
           <hlm-dropdown-menu-separator />
           <button

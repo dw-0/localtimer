@@ -8,6 +8,7 @@ import {
   OnDestroy,
   runInInjectionContext,
   signal,
+  TemplateRef,
   type Signal,
   viewChild,
   afterNextRender,
@@ -19,7 +20,10 @@ import {
   lucideChevronsDownUp,
   lucideChevronsUpDown,
   lucideCopy,
+  lucideFolder,
   lucidePlay,
+  lucidePlus,
+  lucideTag,
   lucideTrash2,
 } from "@ng-icons/lucide";
 import { HlmContextMenuImports } from "@spartan-ng/helm/context-menu";
@@ -51,6 +55,7 @@ import { Timer } from "../timer/timer";
 import { EntryEditDialog } from "./entry-edit-dialog.component";
 import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
 import { ProjectDayDialog } from "./project-day-dialog.component";
+import { ReferenceCreateDialog } from "../../shared/reference-create-dialog.component";
 
 /**
  * Footer sentinel: watches its element and loads the next page of older
@@ -104,7 +109,10 @@ export class LoadOlderSentinel implements OnDestroy {
       lucideChevronsDownUp,
       lucideChevronsUpDown,
       lucideCopy,
+      lucideFolder,
       lucidePlay,
+      lucidePlus,
+      lucideTag,
       lucideTrash2,
     }),
   ],
@@ -140,6 +148,9 @@ export class EntryList {
   private readonly list: Signal<ElementRef<Element>> = viewChild.required("list", {
     read: ElementRef,
   });
+  /** Sub-menu templates for the entry context menu (project / tags). */
+  readonly projectSubMenuRef = viewChild<TemplateRef<unknown>>("projectSubMenu");
+  readonly tagSubMenuRef = viewChild<TemplateRef<unknown>>("tagSubMenu");
 
   onScroll(): void {
     const show = this.list().nativeElement.scrollTop > EntryList.BACK_TO_TOP_AT;
@@ -215,6 +226,66 @@ export class EntryList {
   /** Right-click on an entry row: remember which entry the shared menu acts on. */
   setContextMenuEntry(entry: TimeEntry): void {
     this.contextMenuEntry.set(entry);
+  }
+
+  /** The context entry's current project (null = none) — the menu checkmarks. */
+  readonly menuProjectId = computed(
+    () => this.contextMenuEntry()?.projectId ?? null,
+  );
+  /** The context entry's current tag ids — the menu checkmarks. */
+  readonly menuTagIds = computed(() => this.contextMenuEntry()?.tagIds ?? []);
+
+  /** Assign (or clear, null) the context entry's project from the menu. */
+  setEntryProject(projectId: number | null): void {
+    const e = this.contextMenuEntry();
+    if (!e || e.projectId === projectId) return;
+    void this.entries.update(e.id, { projectId }).then(() => this.store.refresh());
+  }
+
+  /** Toggle one tag on the context entry. The toggle re-keys the row's group,
+   * re-rendering it and closing the menu with it. */
+  toggleEntryTag(tagId: number): void {
+    const e = this.contextMenuEntry();
+    if (!e) return;
+    const has = e.tagIds.includes(tagId);
+    const tagIds = has
+      ? e.tagIds.filter((id) => id !== tagId)
+      : [...e.tagIds, tagId];
+    void this.entries.update(e.id, { tagIds }).then(() => this.store.refresh());
+  }
+
+  /** Create (or reuse) a project and assign it to the context entry. */
+  createProjectForEntry(): void {
+    const e = this.contextMenuEntry();
+    if (!e) return;
+    this.dialog.open(ReferenceCreateDialog, {
+      context: {
+        kind: "projects",
+        onCreated: async (id: number) => {
+          await this.entries.update(e.id, { projectId: id });
+          await this.store.refresh();
+        },
+      },
+      contentClass: "sm:max-w-xs",
+    });
+  }
+
+  /** Create (or reuse) a tag and add it to the context entry. */
+  createTagForEntry(): void {
+    const e = this.contextMenuEntry();
+    if (!e) return;
+    this.dialog.open(ReferenceCreateDialog, {
+      context: {
+        kind: "tags",
+        onCreated: async (id: number) => {
+          if (!e.tagIds.includes(id)) {
+            await this.entries.update(e.id, { tagIds: [...e.tagIds, id] });
+          }
+          await this.store.refresh();
+        },
+      },
+      contentClass: "sm:max-w-xs",
+    });
   }
 
   /** New entry that is an exact copy of the right-clicked entry (same day + group). */

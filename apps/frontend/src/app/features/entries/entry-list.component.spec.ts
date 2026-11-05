@@ -249,12 +249,12 @@ describe("EntryList", () => {
     expect(dlg.textContent).toContain("Website");
     expect(dlg.textContent).toContain("Mobile");
     expect(dlg.textContent).toContain("No project");
-    expect(dlg.textContent).toContain("2 h 00 min"); // Website 7200s
-    expect(dlg.textContent).toContain("45 min"); // Mobile 2700s
-    expect(dlg.textContent).toContain("30 min"); // unassigned 1800s
+    expect(dlg.textContent).toContain("02:00:00"); // Website 7200s
+    expect(dlg.textContent).toContain("00:45:00"); // Mobile 2700s
+    expect(dlg.textContent).toContain("00:30:00"); // unassigned 1800s
     expect(dlg.textContent).toContain("62%"); // 7200/11700
     expect(dlg.textContent).toContain(
-      "4 h 45 min left of the 8 h 00 min budget",
+      "04:45:00 left of the 08:00:00 budget",
     );
 
     dialogButton("Close").click();

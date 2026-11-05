@@ -1,0 +1,220 @@
+import { test, expect } from "./test";
+import {
+  seedDefaultData,
+  seedProject,
+  seedTag,
+  selectSql,
+} from "./seed";
+
+type Page = import("@playwright/test").Page;
+
+/**
+ * The right-click menu is a CDK menu:
+ *  - regular items (Duplicate, Project, Tags, Delete, "New …") expose role="menuitem"
+ *  - project/tag pickers are checkboxes: role="menuitemcheckbox"
+ *
+ * Sub-menus (Project / Tags) live in a *vertical* menu, so CDK opens them on
+ * hover with a menu-aim trajectory heuristic that is unreliable headless. The
+ * deterministic path is keyboard: focus the sub-trigger and press ArrowRight,
+ * which calls CdkMenuTrigger.open() directly.
+ */
+const item = (page: Page, name: string) =>
+  page.getByRole("menuitem", { name, exact: true });
+const check = (page: Page, name: string) =>
+  page.getByRole("menuitemcheckbox", { name, exact: true });
+
+/** Boots the app against the seeded shim and waits for ledger data to render. */
+async function boot(page: Page) {
+  await page.goto("/");
+  await page
+    .locator("div[aria-label='Edit entry']", { hasText: "standup" })
+    .waitFor();
+}
+
+const standupRow = (page: Page) =>
+  page.locator("div[aria-label='Edit entry']", { hasText: "standup" });
+
+/** Right-click the standup row and wait for the menu to render. */
+async function openEntryMenu(page: Page) {
+  await standupRow(page).click({ button: "right" });
+  await item(page, "Duplicate").waitFor();
+}
+
+/** Focus a sub-trigger (Project/Tags) and open its submenu via keyboard. */
+async function openSubmenu(page: Page, triggerName: string) {
+  await item(page, triggerName).focus();
+  await page.keyboard.press("ArrowRight");
+  await page
+    .locator('[data-slot="dropdown-menu-sub"]')
+    .first()
+    .waitFor({ state: "visible" });
+}
+
+const dialog = (page: Page) => page.locator('[data-slot="dialog-content"]');
+const projectIdOf = (standup: number) =>
+  selectSql<{ project_id: number | null }>(
+    "SELECT project_id FROM time_entries WHERE id = ?",
+    [standup],
+  ).then((rows) => rows[0].project_id);
+const tagCountOf = (standup: number) =>
+  selectSql<{ c: number }>(
+    "SELECT COUNT(*) AS c FROM entry_tags WHERE entry_id = ?",
+    [standup],
+  ).then((rows) => rows[0].c);
+
+test.describe("entry right-click menu: project and tags", () => {
+  test("shows Duplicate, Project, Tags and Delete — no dialog opens", async ({
+    page,
+  }) => {
+    await seedDefaultData();
+    await boot(page);
+    await openEntryMenu(page);
+    await expect(item(page, "Project")).toBeVisible();
+    await expect(item(page, "Tags")).toBeVisible();
+    await expect(item(page, "Delete")).toBeVisible();
+    expect(await dialog(page).count()).toBe(0);
+  });
+
+  test("picking a project assigns it to the entry and closes the menu", async ({
+    page,
+  }) => {
+    const { standup } = await seedDefaultData();
+    const alpha = await seedProject("Alpha");
+    await boot(page);
+    await openEntryMenu(page);
+    await openSubmenu(page, "Project");
+    await check(page, "Alpha").click();
+    expect(await dialog(page).count()).toBe(0);
+    await expect(item(page, "Project")).toBeHidden();
+    expect(await projectIdOf(standup)).toBe(alpha);
+    await expect(standupRow(page)).toContainText("Alpha");
+  });
+
+  test('"No project" clears a previous assignment', async ({ page }) => {
+    const { standup } = await seedDefaultData();
+    const beta = await seedProject("Beta");
+    await boot(page);
+    await openEntryMenu(page);
+    await openSubmenu(page, "Project");
+    await check(page, "Beta").click();
+    await expect(standupRow(page)).toContainText("Beta");
+    expect(await projectIdOf(standup)).toBe(beta);
+    await openEntryMenu(page);
+    await openSubmenu(page, "Project");
+    await check(page, "No project").click();
+    await expect(standupRow(page)).not.toContainText("Beta");
+    expect(await dialog(page).count()).toBe(0);
+    expect(await projectIdOf(standup)).toBeNull();
+  });
+
+  test("toggling a tag adds it; toggling again removes it", async ({ page }) => {
+    const { standup } = await seedDefaultData();
+    await seedTag("v1");
+    await boot(page);
+    await openEntryMenu(page);
+    await openSubmenu(page, "Tags");
+    // tags submenu stays open after a toggle (keepOpen), so toggle both ways in one open
+    await check(page, "v1").click();
+    await expect(standupRow(page)).toContainText("v1");
+    expect(await tagCountOf(standup)).toBe(1);
+    // a tag toggle re-keys the entry's group (key includes tag ids), the row
+    // re-renders, and the menu's anchor element is replaced — the menu closes
+    await expect(item(page, "Project")).toBeHidden();
+    await openEntryMenu(page);
+    await openSubmenu(page, "Tags");
+    await check(page, "v1").click();
+    await expect(standupRow(page)).not.toContainText("v1");
+    expect(await dialog(page).count()).toBe(0);
+    expect(await tagCountOf(standup)).toBe(0);
+  });
+
+  test("New project… creates the project, assigns it, no regular edit dialog", async ({
+    page,
+  }) => {
+    const { standup } = await seedDefaultData();
+    await boot(page);
+    await openEntryMenu(page);
+    await openSubmenu(page, "Project");
+    await item(page, "New project…").click();
+    const box = dialog(page);
+    await expect(box).toBeVisible();
+    // the small create prompt, not the regular edit dialog
+    await expect(box).toContainText("New project");
+    await expect(box).not.toContainText("Edit");
+    const input = box.locator("input[aria-label='Project name']");
+    await expect(input).toBeFocused();
+    await input.fill("Beta");
+    await input.press("Enter");
+    await expect(box).toBeHidden();
+    const beta = await selectSql<{ id: number }>(
+      "SELECT id FROM projects WHERE name = ?",
+      ["Beta"],
+    );
+    expect(beta).toHaveLength(1);
+    expect(await projectIdOf(standup)).toBe(beta[0].id);
+    await expect(standupRow(page)).toContainText("Beta");
+  });
+
+  test("New project… reuses a same-spelling project instead of duplicating", async ({
+    page,
+  }) => {
+    const { standup } = await seedDefaultData();
+    const alpha = await seedProject("Alpha");
+    await boot(page);
+    await openEntryMenu(page);
+    await openSubmenu(page, "Project");
+    await item(page, "New project…").click();
+    const box = dialog(page);
+    const input = box.locator("input[aria-label='Project name']");
+    await input.fill("alpha");
+    await input.press("Enter");
+    await expect(box).toBeHidden();
+    const count = await selectSql<{ c: number }>(
+      "SELECT COUNT(*) AS c FROM projects",
+    );
+    expect(count[0].c).toBe(1);
+    expect(await projectIdOf(standup)).toBe(alpha);
+  });
+
+  test("New tag… creates the tag and adds it to the entry", async ({ page }) => {
+    const { standup } = await seedDefaultData();
+    await boot(page);
+    await openEntryMenu(page);
+    await openSubmenu(page, "Tags");
+    await item(page, "New tag…").click();
+    const box = dialog(page);
+    await expect(box).toBeVisible();
+    await expect(box).toContainText("New tag");
+    await expect(box).not.toContainText("Edit");
+    const input = box.locator("input[aria-label='Tag name']");
+    await expect(input).toBeFocused();
+    await input.fill("v2");
+    await input.press("Enter");
+    await expect(box).toBeHidden();
+    const v2 = await selectSql<{ id: number }>(
+      "SELECT id FROM tags WHERE label = ?",
+      ["v2"],
+    );
+    expect(v2).toHaveLength(1);
+    const joined = await selectSql<{ tag_id: number }>(
+      "SELECT tag_id FROM entry_tags WHERE entry_id = ?",
+      [standup],
+    );
+    expect(joined.map((r) => r.tag_id)).toEqual([v2[0].id]);
+    await expect(standupRow(page)).toContainText("v2");
+  });
+
+  test("the regular edit dialog only opens from a left click on the row", async ({
+    page,
+  }) => {
+    await seedDefaultData();
+    await boot(page);
+    await openEntryMenu(page);
+    await expect(dialog(page)).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(item(page, "Project")).toBeHidden();
+    await standupRow(page).click();
+    await expect(dialog(page)).toBeVisible();
+    await expect(dialog(page)).toContainText("Edit");
+  });
+});
