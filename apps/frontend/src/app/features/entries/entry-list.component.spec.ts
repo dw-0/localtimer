@@ -15,6 +15,15 @@ import { EntryList } from "./entry-list.component";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
+/** A context-menu item rendered in the CDK overlay (document.body). */
+function bodyMenuButton(label: string): HTMLButtonElement {
+  const btn = [...document.body.querySelectorAll("button")].find(
+    (b) => b.textContent?.trim() === label,
+  );
+  if (!btn) throw new Error(`menu button "${label}" not found`);
+  return btn;
+}
+
 /** Minimal IntersectionObserver stand-in: JSDOM has none; observe() fires the callback immediately. */
 class FakeIntersectionObserver {
   static instances: FakeIntersectionObserver[] = [];
@@ -361,6 +370,89 @@ describe("EntryList", () => {
     expect(
       daySections.every((d) => d.querySelector('[aria-label="Edit entry"]')),
     ).toBe(true);
+  });
+
+  it("right-clicking a single entry row offers Duplicate and Delete", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const row = el.querySelector('[aria-label="Edit entry"]') as HTMLElement;
+    row.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    await flush();
+    expect(document.body.textContent).toContain("Duplicate");
+    expect(document.body.textContent).toContain("Delete");
+  });
+
+  it("right-clicking a child entry inside an expanded group offers the menu", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 600, "work");
+    await seedEntry(exec, "focus", isoAt(0, "09:30"), 600, "work");
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    (
+      el.querySelector(
+        '[data-group] button[aria-label^="Show or hide"]',
+      ) as HTMLElement
+    ).click(); // expand the group to reveal its child rows
+    fixture.detectChanges();
+    const child = el.querySelector(
+      '[data-group] [aria-label="Edit entry"]',
+    ) as HTMLElement;
+    child.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    await flush();
+    expect(document.body.textContent).toContain("Duplicate");
+    expect(document.body.textContent).toContain("Delete");
+  });
+
+  it("Duplicate from the entry context menu adds an identical copy", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, "work");
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const original = store.entries()[0];
+    const before = store.entries().length;
+    const row = el.querySelector('[aria-label="Edit entry"]') as HTMLElement;
+    row.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    await flush();
+    bodyMenuButton("Duplicate").click();
+    fixture.detectChanges();
+    await flush();
+    fixture.detectChanges();
+    expect(store.entries().length).toBe(before + 1);
+    const copies = store.entries().filter(
+      (e) =>
+        e.description === original.description &&
+        e.duration === original.duration &&
+        e.startedAt === original.startedAt &&
+        e.projectId === original.projectId,
+    );
+    expect(copies.length).toBe(2);
+  });
+
+  it("Delete from the entry context menu removes the entry", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(store.entries().length).toBe(1);
+    const row = el.querySelector('[aria-label="Edit entry"]') as HTMLElement;
+    row.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    await flush();
+    bodyMenuButton("Delete").click();
+    fixture.detectChanges();
+    await flush();
+    fixture.detectChanges();
+    expect(store.entries().length).toBe(0);
+    expect(el.textContent).toContain("No entries yet");
   });
 
   it("caps the count box at '9+' while the aria-label keeps the exact count", async () => {

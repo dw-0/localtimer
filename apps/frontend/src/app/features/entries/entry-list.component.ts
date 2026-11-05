@@ -18,7 +18,9 @@ import {
   lucideBarChart3,
   lucideChevronsDownUp,
   lucideChevronsUpDown,
+  lucideCopy,
   lucidePlay,
+  lucideTrash2,
 } from "@ng-icons/lucide";
 import { HlmContextMenuImports } from "@spartan-ng/helm/context-menu";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
@@ -101,7 +103,9 @@ export class LoadOlderSentinel implements OnDestroy {
       lucideBarChart3,
       lucideChevronsDownUp,
       lucideChevronsUpDown,
+      lucideCopy,
       lucidePlay,
+      lucideTrash2,
     }),
   ],
   imports: [
@@ -128,6 +132,8 @@ export class EntryList {
   /** The entry whose duration is currently being edited inline, if any. */
   readonly editingId = signal<number | null>(null);
   readonly editText = signal("");
+  /** The entry a right-click context menu was opened on, if any. */
+  readonly contextMenuEntry = signal<TimeEntry | null>(null);
   /** The scroll position past which the back-to-top button is offered. */
   private static readonly BACK_TO_TOP_AT = 200;
   readonly showBackToTop = signal(false);
@@ -204,6 +210,33 @@ export class EntryList {
     projectId: number | null,
   ): void {
     this.timer.start(description, tagIds, projectId);
+  }
+
+  /** Right-click on an entry row: remember which entry the shared menu acts on. */
+  setContextMenuEntry(entry: TimeEntry): void {
+    this.contextMenuEntry.set(entry);
+  }
+
+  /** New entry that is an exact copy of the right-clicked entry (same day + group). */
+  async duplicateEntry(): Promise<void> {
+    const e = this.contextMenuEntry();
+    if (!e) return;
+    await this.entries.create({
+      description: e.description,
+      startedAt: e.startedAt,
+      duration: e.duration,
+      projectId: e.projectId,
+      tagIds: e.tagIds,
+    });
+    await this.store.refresh();
+  }
+
+  /** Permanently remove the right-clicked entry. */
+  async deleteEntry(): Promise<void> {
+    const e = this.contextMenuEntry();
+    if (!e) return;
+    await this.entries.remove(e.id);
+    await this.store.refresh();
   }
 
   readonly days = computed(() => groupedByDay(this.store.entries()));

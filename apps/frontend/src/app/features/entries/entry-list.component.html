@@ -28,6 +28,24 @@
         </hlm-dropdown-menu-group>
       </hlm-dropdown-menu>
     </ng-template>
+    <ng-template #entryMenu>
+      <hlm-dropdown-menu>
+        <hlm-dropdown-menu-group>
+          <button hlmDropdownMenuItem (click)="duplicateEntry()">
+            <ng-icon name="lucideCopy" />
+            Duplicate
+          </button>
+          <hlm-dropdown-menu-separator />
+          <button
+            hlmDropdownMenuItem
+            variant="destructive"
+            (click)="deleteEntry()">
+            <ng-icon name="lucideTrash2" />
+            Delete
+          </button>
+        </hlm-dropdown-menu-group>
+      </hlm-dropdown-menu>
+    </ng-template>
     @for (day of days(); track day.day) {
       <section class="px-4 py-2">
         <div class="flex items-stretch border-t bg-muted/30">
@@ -123,6 +141,8 @@
                         role="button"
                         tabindex="0"
                         [attr.aria-label]="'Edit entry'"
+                        [hlmContextMenuTrigger]="entryMenu"
+                        (contextmenu)="setContextMenuEntry(e)"
                         (click)="openEdit(e)"
                         (keydown)="onEntryRowKeydown($event, e)">
                         <div
@@ -189,6 +209,8 @@
                   role="button"
                   tabindex="0"
                   [attr.aria-label]="'Edit entry'"
+                  [hlmContextMenuTrigger]="entryMenu"
+                  (contextmenu)="setContextMenuEntry(g.entries[0])"
                   (click)="openEdit(g.entries[0])"
                   (keydown)="onEntryRowKeydown($event, g.entries[0])">
                   <div
