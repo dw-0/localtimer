@@ -1,6 +1,17 @@
 // ponytail: throwaway showcase — timeline overview, week variant: Outlook-style
 // 7-day grid on a shared time axis.
-import { Component, computed, input, inject, output } from "@angular/core";
+import {
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  inject,
+  input,
+  output,
+  untracked,
+  viewChild,
+  type Signal,
+} from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideCalendar,
@@ -15,17 +26,22 @@ import {
   dayLabel,
   dayOf,
   dayShift,
+  daySummary,
   durationHms,
   plainDayLabel,
 } from "../../core/time";
 import { EntryEditDialog } from "../entries/entry-edit-dialog.component";
+import { AppSettings } from "../settings/app-settings";
 import {
   isoWeekOf,
+  isWeekendDay,
   secClock,
   timelineForDay,
   weekDays,
+  weekendStats,
   windowForDays,
   type TimelineVariant,
+  type TimeWindow,
 } from "./timeline";
 import { VariantSwitcher } from "./variant-switcher.component";
 
@@ -39,7 +55,9 @@ interface DayCell {
 
 @Component({
   selector: "app-timeline-week-grid",
-  providers: [provideIcons({ lucideCalendar, lucideChevronLeft, lucideChevronRight })],
+  providers: [
+    provideIcons({ lucideCalendar, lucideChevronLeft, lucideChevronRight }),
+  ],
   imports: [HlmButton, NgIcon, VariantSwitcher],
   templateUrl: "./timeline-week-grid.component.html",
 })
@@ -49,7 +67,10 @@ export class TimelineWeekGrid {
   readonly variant = input.required<TimelineVariant>();
   readonly variantChange = output<TimelineVariant>();
   readonly store = inject(TimeStore);
+  readonly s = inject(AppSettings);
   private readonly dialog = inject(HlmDialogService);
+  private readonly scrollEl =
+    viewChild.required<ElementRef<HTMLDivElement>>("scroll");
 
   readonly todayDay = dayOf(new Date());
   readonly dayLabel = dayLabel;
@@ -58,25 +79,43 @@ export class TimelineWeekGrid {
 
   readonly week = computed(() => weekDays(this.selectedDay()));
   /** Forward nav stops at the week containing today. */
-  readonly canNext = computed(() =>
-    weekDays(dayShift(this.selectedDay(), 7))[0] <= this.todayDay,
+  readonly canNext = computed(
+    () => weekDays(dayShift(this.selectedDay(), 7))[0] <= this.todayDay,
   );
   /** Shared axis window: 06:00–18:00, widened on the hour when needed. */
   readonly win = computed(() =>
-    windowForDays(this.week(), this.store.entries()),
+    windowForDays(this.week(), this.store.entries(), this.s.coreWindow()),
   );
-  readonly days = computed<DayCell[]>(() =>
-    this.week().map((day) => ({
+  /** Core working time band/lines on the axis. */
+  readonly core: Signal<TimeWindow> = this.s.coreWindow;
+  readonly weekendVisible = this.s.weekendVisible;
+  readonly weekendHidden = computed(() => !this.weekendVisible());
+  readonly isWeekend = isWeekendDay;
+  readonly daySummary = daySummary;
+  readonly days = computed<DayCell[]>(() => {
+    const all = this.week().map((day) => ({
       day,
       tl: timelineForDay(day, this.store.entries()),
-    })),
+    }));
+    return this.weekendVisible()
+      ? all
+      : all.filter((c) => !isWeekendDay(c.day));
+  });
+  /** Weekend entries hidden by the setting; null when none or visible. */
+  readonly hiddenWeekend = computed(() =>
+    this.weekendVisible()
+      ? null
+      : weekendStats(this.week(), this.store.entries()),
   );
   /** Whole hours inside the window, for gridlines + labels. */
   readonly hours = computed(() => {
     const { startSec, endSec } = this.win();
     const first = Math.ceil(startSec / 3600);
     const last = Math.floor(endSec / 3600);
-    return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
+    return Array.from(
+      { length: Math.max(0, last - first + 1) },
+      (_, i) => first + i,
+    );
   });
   readonly weekTotal = computed(() =>
     this.days().reduce((s, d) => s + d.tl.trackedSeconds, 0),
@@ -100,6 +139,30 @@ export class TimelineWeekGrid {
 
   today(): void {
     this.dayChange.emit(this.todayDay);
+  }
+
+  /** Weekend entries live on Saturday first — jump there in the day view. */
+  jumpToWeekend(): void {
+    this.variantChange.emit("day");
+    this.dayChange.emit(this.week()[5]);
+  }
+
+  /** On load/navigation the view centers on the core working time; manual
+   *  scrolling sticks until the next navigation (entries stay untracked). */
+  private readonly coreCentering = effect(() => {
+    this.selectedDay();
+    this.s.coreWindow();
+    this.centerOnCore();
+  });
+
+  centerOnCore(): void {
+    const el = this.scrollEl().nativeElement;
+    const core = untracked(() => this.s.coreWindow());
+    const win = untracked(() => this.win());
+    const center = (core.startSec + core.endSec) / 2;
+    const target =
+      ((center - win.startSec) / 3600) * HOUR_PX - el.clientHeight / 2;
+    el.scrollTop = Math.max(0, target);
   }
 
   bodyHeight(): number {
@@ -140,7 +203,11 @@ export class TimelineWeekGrid {
     return c ? `3px solid ${c}` : "3px solid transparent";
   }
 
-  blockLabel(b: { entry: TimeEntry; startSec: number; endSec: number }): string {
+  blockLabel(b: {
+    entry: TimeEntry;
+    startSec: number;
+    endSec: number;
+  }): string {
     return `${b.entry.description} · ${secClock(b.startSec)}–${secClock(b.endSec)}`;
   }
 

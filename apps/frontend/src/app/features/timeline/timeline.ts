@@ -4,20 +4,25 @@ import { dayOf, dayShift } from "../../core/time";
 /** Seconds in a day — the day-local axis of every timeline variant. */
 export const DAY_SECONDS = 86400;
 
-/** Default display window (working hours) in day-local seconds. */
-export const DEFAULT_WINDOW = { startSec: 6 * 3600, endSec: 18 * 3600 };
-
 export interface TimeWindow {
   startSec: number;
   endSec: number;
 }
 
+/** Hours of display padding added around the core working time. */
+export const CORE_PADDING_SEC = 3600;
+
 /**
- * Display window covering `days`: at least 06:00–18:00, extended on the hour
- * when entries run outside it.
+ * Display window covering `days`: at least `core` plus one hour of padding
+ * on each side, extended on the hour when entries run outside it.
  */
-export function windowForDays(days: string[], entries: TimeEntry[]): TimeWindow {
-  let { startSec, endSec } = DEFAULT_WINDOW;
+export function windowForDays(
+  days: string[],
+  entries: TimeEntry[],
+  core: TimeWindow,
+): TimeWindow {
+  let startSec = Math.max(0, core.startSec - CORE_PADDING_SEC);
+  let endSec = Math.min(DAY_SECONDS, core.endSec + CORE_PADDING_SEC);
   for (const day of days) {
     for (const b of timelineForDay(day, entries).blocks) {
       if (b.startSec < startSec) startSec = b.startSec;
@@ -92,7 +97,11 @@ export function timelineForDay(day: string, entries: TimeEntry[]): DayTimeline {
     .filter((e) => dayOf(e.startedAt) === day)
     .map((e) => {
       const startSec = localSeconds(e.startedAt);
-      return { entry: e, startSec, endSec: Math.min(DAY_SECONDS, startSec + e.duration) };
+      return {
+        entry: e,
+        startSec,
+        endSec: Math.min(DAY_SECONDS, startSec + e.duration),
+      };
     })
     .sort((a, b) => a.startSec - b.startSec || a.entry.id - b.entry.id);
 
@@ -150,7 +159,10 @@ export function isoWeekOf(day: string): number {
   thursday.setDate(thursday.getDate() + 3 - ((thursday.getDay() + 6) % 7));
   const firstThursday = new Date(thursday.getFullYear(), 0, 4);
   firstThursday.setDate(4 + 3 - ((firstThursday.getDay() + 6) % 7));
-  return 1 + Math.round((thursday.getTime() - firstThursday.getTime()) / (7 * 86400000));
+  return (
+    1 +
+    Math.round((thursday.getTime() - firstThursday.getTime()) / (7 * 86400000))
+  );
 }
 
 /** 42 Monday-aligned cells covering the month of `anchorDay`. */
@@ -160,6 +172,40 @@ export function monthGridDays(anchorDay: string): string[] {
   const start = new Date(first);
   start.setDate(first.getDate() - ((first.getDay() + 6) % 7));
   return Array.from({ length: 42 }, (_, i) => dayShift(dayOf(start), i));
+}
+
+/** Day-local seconds of "HH:MM"; falls back to 00:00 when unparseable. */
+export function timeToSec(hhmm: string): number {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!m) return 0;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  return h > 23 || min > 59 ? 0 : h * 3600 + min * 60;
+}
+
+/** Saturday or Sunday of a local YYYY-MM-DD day. */
+export function isWeekendDay(day: string): boolean {
+  const [yy, mm, dd] = day.split("-").map(Number);
+  const wd = new Date(yy, mm - 1, dd).getDay();
+  return wd === 0 || wd === 6;
+}
+
+/**
+ * Entries falling on Sat/Sun of `days`; null when there are none.
+ */
+export function weekendStats(
+  days: string[],
+  entries: TimeEntry[],
+): { count: number; seconds: number } | null {
+  let count = 0;
+  let seconds = 0;
+  for (const day of days) {
+    if (!isWeekendDay(day)) continue;
+    const tl = timelineForDay(day, entries);
+    count += tl.blocks.length;
+    seconds += tl.trackedSeconds;
+  }
+  return count === 0 ? null : { count, seconds };
 }
 
 /** "09:05" for day-local seconds (minute precision). */

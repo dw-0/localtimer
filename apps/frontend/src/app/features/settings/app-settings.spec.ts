@@ -44,3 +44,48 @@ describe("AppSettings.load", () => {
     expect(app.accent()).toBe("ember");
   });
 });
+
+describe("AppSettings core time & weekend", () => {
+  it("defaults to 08:00–18:00 with weekends visible when unset", async () => {
+    const app = await makeApp({});
+    expect(app.coreStart()).toBe("08:00");
+    expect(app.coreEnd()).toBe("18:00");
+    expect(app.weekendVisible()).toBe(true);
+    expect(app.coreWindow()).toEqual({
+      startSec: 8 * 3600,
+      endSec: 18 * 3600,
+    });
+  });
+
+  it("applies valid stored core times", async () => {
+    const app = await makeApp({ coreStart: "09:00", coreEnd: "17:30" });
+    expect(app.coreWindow()).toEqual({
+      startSec: 9 * 3600,
+      endSec: 17 * 3600 + 30 * 60,
+    });
+  });
+
+  it("drops inverted or corrupted stored core times, keeping the defaults", async () => {
+    const inverted = await makeApp({ coreStart: "18:00", coreEnd: "08:00" });
+    expect(inverted.coreStart()).toBe("08:00");
+    expect(inverted.coreEnd()).toBe("18:00");
+    const corrupted = await makeApp({ coreStart: "garbage", coreEnd: "18:00" });
+    expect(corrupted.coreStart()).toBe("08:00");
+    expect(corrupted.coreEnd()).toBe("18:00");
+  });
+
+  it("applies a stored weekendVisible of 0", async () => {
+    const app = await makeApp({ weekendVisible: "0" });
+    expect(app.weekendVisible()).toBe(false);
+  });
+
+  it("setCoreTimes rejects start >= end and persists valid pairs", async () => {
+    const app = await makeApp({});
+    expect(app.setCoreTimes("12:00", "11:00")).toBe(false);
+    expect(app.coreStart()).toBe("08:00");
+    expect(app.coreEnd()).toBe("18:00");
+    expect(app.setCoreTimes("09:00", "17:00")).toBe(true);
+    expect(app.coreStart()).toBe("09:00");
+    expect(app.coreEnd()).toBe("17:00");
+  });
+});

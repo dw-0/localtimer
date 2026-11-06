@@ -102,6 +102,9 @@
       ],
       "@spartan-ng/helm/context-menu": [
         "./libs/frontend/spartan-ui/context-menu/src/index.ts"
+      ],
+      "@spartan-ng/helm/checkbox": [
+        "./libs/frontend/spartan-ui/checkbox/src/index.ts"
       ]
     }
   },

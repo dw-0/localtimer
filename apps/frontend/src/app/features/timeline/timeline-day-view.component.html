@@ -35,7 +35,7 @@
   </div>
 
   <!-- timeline -->
-  <div class="min-h-0 flex-1 overflow-auto">
+  <div #scroll class="min-h-0 flex-1 overflow-auto">
     <div class="flex pt-1.5 pb-4">
       <div class="w-12 shrink-0">
         <div class="h-9"></div>
@@ -49,9 +49,21 @@
           }
         </div>
       </div>
-      <div class="min-w-0 flex-1 border-l border-border">
+      <div
+        class="min-w-0 flex-1 border-l border-border"
+        [class.bg-muted/50]="weekend()">
         <div class="h-9"></div>
         <div class="relative" [style.height.px]="bodyHeight()">
+          <div
+            class="pointer-events-none absolute inset-x-0 bg-primary/5"
+            [style.top.px]="top(core().startSec)"
+            [style.height.px]="height(core().endSec - core().startSec)"></div>
+          <div
+            class="pointer-events-none absolute inset-x-0 border-t border-primary/30"
+            [style.top.px]="top(core().startSec)"></div>
+          <div
+            class="pointer-events-none absolute inset-x-0 border-t border-primary/30"
+            [style.top.px]="top(core().endSec)"></div>
           @for (h of hours(); track h) {
             <div
               class="pointer-events-none absolute inset-x-0 border-t border-border/60"

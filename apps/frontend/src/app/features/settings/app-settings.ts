@@ -1,6 +1,10 @@
-import { Injectable, inject, signal } from "@angular/core";
+import { computed, inject, Injectable, signal } from "@angular/core";
 import { SettingsService } from "../../../data/settings.service";
-import type { TimelineVariant } from "../timeline/timeline";
+import {
+  timeToSec,
+  type TimelineVariant,
+  type TimeWindow,
+} from "../timeline/timeline";
 
 export type Theme = "system" | "light" | "dark";
 export type Accent = "ember" | "moss" | "sky" | "slate";
@@ -22,6 +26,11 @@ const DARK_QUERY = "(prefers-color-scheme: dark)";
 const isTheme = (v: unknown): v is Theme =>
   v === "dark" || v === "light" || v === "system";
 
+export const CORE_TIME_DEFAULTS = { start: "08:00", end: "18:00" };
+
+const isHhMm = (v: unknown): v is string =>
+  typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+
 /**
  * Reactive view over the `settings` table: loaded at startup, persisted
  * on change. Constructed at bootstrap (AppComponent), so the persisted
@@ -35,6 +44,14 @@ export class AppSettings {
   readonly theme = signal<Theme>("system");
   readonly accent = signal<Accent>("ember");
   readonly timelineVariant = signal<TimelineVariant>("week");
+  readonly coreStart = signal<string>(CORE_TIME_DEFAULTS.start);
+  readonly coreEnd = signal<string>(CORE_TIME_DEFAULTS.end);
+  readonly weekendVisible = signal(true);
+  /** Core working time in day-local seconds. */
+  readonly coreWindow = computed<TimeWindow>(() => ({
+    startSec: timeToSec(this.coreStart()),
+    endSec: timeToSec(this.coreEnd()),
+  }));
 
   constructor() {
     this.media.addEventListener("change", () => this.applyTheme());
@@ -58,19 +75,47 @@ export class AppSettings {
     void this.settings.set("timelineVariant", variant);
   }
 
+  /** Validates and persists both core times; false (and unchanged) when invalid. */
+  setCoreTimes(start: string, end: string): boolean {
+    if (!isHhMm(start) || !isHhMm(end) || start >= end) return false;
+    this.coreStart.set(start);
+    this.coreEnd.set(end);
+    void this.settings.set("coreStart", start);
+    void this.settings.set("coreEnd", end);
+    return true;
+  }
+
+  setWeekendVisible(visible: boolean): void {
+    this.weekendVisible.set(visible);
+    void this.settings.set("weekendVisible", visible ? "1" : "0");
+  }
+
   private async load(): Promise<void> {
-    const [theme, accent, timelineVariant] = await Promise.all([
-      this.settings.get("theme"),
-      this.settings.get("accent"),
-      this.settings.get("timelineVariant"),
-    ]);
+    const [theme, accent, timelineVariant, coreStart, coreEnd, weekendVisible] =
+      await Promise.all([
+        this.settings.get("theme"),
+        this.settings.get("accent"),
+        this.settings.get("timelineVariant"),
+        this.settings.get("coreStart"),
+        this.settings.get("coreEnd"),
+        this.settings.get("weekendVisible"),
+      ]);
     if (isTheme(theme)) this.theme.set(theme);
     if (accent !== null && ACCENT_OPTIONS.some((a) => a.value === accent)) {
       this.accent.set(accent as Accent);
     }
-    if (timelineVariant === "day" || timelineVariant === "week" || timelineVariant === "month") {
+    if (
+      timelineVariant === "day" ||
+      timelineVariant === "week" ||
+      timelineVariant === "month"
+    ) {
       this.timelineVariant.set(timelineVariant);
     }
+    if (isHhMm(coreStart) && isHhMm(coreEnd) && coreStart < coreEnd) {
+      this.coreStart.set(coreStart);
+      this.coreEnd.set(coreEnd);
+    }
+    if (weekendVisible === "0") this.weekendVisible.set(false);
     this.applyTheme();
     this.applyAccent();
   }

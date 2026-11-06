@@ -25,6 +25,17 @@
       <ng-icon name="lucideCalendar" />
       Today
     </button>
+    @if (hiddenWeekend(); as hw) {
+      <button
+        hlmBtn
+        variant="outline"
+        size="sm"
+        class="shrink-0"
+        (click)="jumpToWeekend()"
+        [attr.aria-label]="'Show hidden weekend entries'">
+        Weekend hidden · {{ hw.count }} · {{ daySummary(hw.seconds) }}
+      </button>
+    }
     <span class="flex-1 text-center text-sm text-muted-foreground tabular-nums">
       {{ fmt(weekTotal()) }} tracked
     </span>
@@ -35,7 +46,7 @@
   </div>
 
   <!-- grid -->
-  <div class="min-h-0 flex-1 overflow-auto">
+  <div #scroll class="min-h-0 flex-1 overflow-auto">
     <div class="flex pt-1.5 pb-4">
       <!-- hour gutter -->
       <div class="w-12 shrink-0">
@@ -51,10 +62,16 @@
         </div>
       </div>
       <!-- day columns -->
-      <div class="grid flex-1 grid-cols-7">
+      <div
+        class="grid flex-1"
+        [class.grid-cols-5]="weekendHidden()"
+        [class.grid-cols-7]="weekendVisible()">
         @for (d of days(); track d.day) {
-          <div class="min-w-0 border-l border-border">
-            <div class="flex h-9 items-center justify-between gap-1 border-b border-border px-2">
+          <div
+            class="min-w-0 border-l border-border"
+            [class.bg-muted/50]="isWeekend(d.day)">
+            <div
+              class="flex h-9 items-center justify-between gap-1 border-b border-border px-2">
               <span
                 class="truncate text-xs"
                 [class.font-semibold]="d.day === todayDay"
@@ -68,6 +85,18 @@
               }
             </div>
             <div class="relative" [style.height.px]="bodyHeight()">
+              <div
+                class="pointer-events-none absolute inset-x-0 bg-primary/5"
+                [style.top.px]="top(core().startSec)"
+                [style.height.px]="
+                  height(core().endSec - core().startSec)
+                "></div>
+              <div
+                class="pointer-events-none absolute inset-x-0 border-t border-primary/30"
+                [style.top.px]="top(core().startSec)"></div>
+              <div
+                class="pointer-events-none absolute inset-x-0 border-t border-primary/30"
+                [style.top.px]="top(core().endSec)"></div>
               @for (h of hours(); track h) {
                 <div
                   class="pointer-events-none absolute inset-x-0 border-t border-border/60"
