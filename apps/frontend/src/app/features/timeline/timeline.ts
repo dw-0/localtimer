@@ -143,6 +143,16 @@ export function weekDays(anchorDay: string): string[] {
   return Array.from({ length: 7 }, (_, i) => dayShift(dayOf(monday), i));
 }
 
+/** ISO calendar week number (KW) of the ISO week containing `day`. */
+export function isoWeekOf(day: string): number {
+  const [yy, mm, dd] = day.split("-").map(Number);
+  const thursday = new Date(yy, mm - 1, dd);
+  thursday.setDate(thursday.getDate() + 3 - ((thursday.getDay() + 6) % 7));
+  const firstThursday = new Date(thursday.getFullYear(), 0, 4);
+  firstThursday.setDate(4 + 3 - ((firstThursday.getDay() + 6) % 7));
+  return 1 + Math.round((thursday.getTime() - firstThursday.getTime()) / (7 * 86400000));
+}
+
 /** 42 Monday-aligned cells covering the month of `anchorDay`. */
 export function monthGridDays(anchorDay: string): string[] {
   const [yy, mm] = anchorDay.split("-").map(Number);

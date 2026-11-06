@@ -14,6 +14,7 @@ import { TimeStore } from "../../../data/time-store";
 import { dayLabel, dayOf, dayShift, durationHms } from "../../core/time";
 import { EntryEditDialog } from "../entries/entry-edit-dialog.component";
 import {
+  isoWeekOf,
   secClock,
   timelineForDay,
   weekDays,
@@ -83,7 +84,7 @@ export class TimelineWeekGrid {
       });
     };
     const [y] = days[6].split("-").map(Number);
-    return `${fmtDay(days[0])} – ${fmtDay(days[6])}, ${y}`;
+    return `${fmtDay(days[0])} – ${fmtDay(days[6])}, ${y} · KW ${isoWeekOf(days[0])}`;
   });
 
   nav(delta: number): void {
