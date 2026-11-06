@@ -17,8 +17,10 @@
         </span>
         {{ showMonth() ? "Month" : "Week" }} total: {{ totalText() }}
       </button>
+      <!-- sm hlmBtn carries 10px inner left padding; ±5px keeps the chip optically equidistant to the text and the icon -->
       <div
         data-day-goal
+        class="ml-[5px]"
         [class]="goalChipClass()"
         [attr.title]="goalReached() ? '8h day goal reached' : '8h day goal'">
         @if (goalReached()) {
@@ -54,6 +56,7 @@
         hlmBtn
         variant="ghost"
         size="sm"
+        class="-ml-[5px]"
         [class]="view() === 'overview' ? 'bg-secondary text-foreground' : ''"
         [attr.aria-pressed]="view() === 'overview'"
         (click)="viewChange.emit(view() === 'overview' ? 'ledger' : 'overview')">
