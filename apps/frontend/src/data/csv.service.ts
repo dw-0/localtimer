@@ -9,8 +9,8 @@ import {
   serializeCsv,
   specFor,
 } from "./csv";
-import { EntriesService } from "./entries.service";
 import { Project, Tag } from "./domain";
+import { EntriesService } from "./entries.service";
 import { ProjectsService } from "./projects.service";
 import { TagsService } from "./tags.service";
 
@@ -173,7 +173,13 @@ export class CsvService {
       }
       const recheck = checkRow(spec, resolution.values);
       if (recheck.ok) {
-        await this.insertRow(format, header, resolution.values, tagCache, projectCache);
+        await this.insertRow(
+          format,
+          header,
+          resolution.values,
+          tagCache,
+          projectCache,
+        );
         result.imported++;
         result.fixed++;
       } else {
@@ -234,9 +240,11 @@ export class CsvService {
     const iDesc = i("description");
     const projectName = iProject < 0 ? "" : (values[iProject] ?? "").trim();
     const projectId = projectName
-      ? (await this.cachedEnsure(projectCache, projectName, (n) =>
-          this.projects.ensure(n),
-        )).id
+      ? (
+          await this.cachedEnsure(projectCache, projectName, (n) =>
+            this.projects.ensure(n),
+          )
+        ).id
       : null;
     // Tags: comma (Toggl) or semicolon (our own export) separated.
     const labels =

@@ -22,6 +22,7 @@ import { RefKind } from "../../data/reference-table";
 import { TagsService } from "../../data/tags.service";
 import { TimeStore } from "../../data/time-store";
 import { ColorPicker } from "./color-picker.component";
+import { reportFailure, safeRun } from "./errors";
 
 /** What the opener (timer header) passes to the dialog. */
 export interface ReferenceManagerContext {
@@ -124,7 +125,7 @@ export class ReferenceManagerDialog {
   });
 
   constructor() {
-    void this.reload();
+    safeRun("Failed to load references", () => this.reload());
   }
 
   displayName(item: RefItem): string {
@@ -189,18 +190,26 @@ export class ReferenceManagerDialog {
 
   async setColor(id: number, color: string | null): Promise<void> {
     if (!color) return;
-    await this.svc().setColor(id, color);
-    await this.reload();
+    try {
+      await this.svc().setColor(id, color);
+      await this.reload();
+    } catch (err) {
+      reportFailure("Update failed", err);
+    }
   }
 
   async confirmDelete(): Promise<void> {
     const item = this.selected();
     if (!item) return;
-    await this.svc().remove(item.id);
-    this.confirming.set(false);
-    this.selectedId.set(null);
-    this.error.set("");
-    // deletion unrefs entries the list renders
-    await this.reload();
+    try {
+      await this.svc().remove(item.id);
+      this.confirming.set(false);
+      this.selectedId.set(null);
+      this.error.set("");
+      // deletion unrefs entries the list renders
+      await this.reload();
+    } catch (err) {
+      reportFailure("Delete failed", err);
+    }
   }
 }

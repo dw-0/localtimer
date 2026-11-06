@@ -11,6 +11,7 @@ import { HlmLabel } from "@spartan-ng/helm/label";
 import { EntryGroup } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
+import { reportFailure } from "../../shared/errors";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { TagPicker } from "../tags/tag-picker.component";
 
@@ -57,19 +58,30 @@ export class EntryGroupEditDialog {
 
   async save(): Promise<void> {
     const entryIds = this.ctx.group.entries.map((e) => e.id);
-    await this.entries.updateGroup(entryIds, {
-      description: this.desc(),
-      projectId: this.projectId(),
-      tagIds: this.tagIds(),
-    });
-    await this.store.refresh();
+    try {
+      await this.entries.updateGroup(entryIds, {
+        description: this.desc(),
+        projectId: this.projectId(),
+        tagIds: this.tagIds(),
+      });
+      await this.store.refresh();
+    } catch (err) {
+      // the dialog stays open on failure; the toast is the user-visible cue
+      reportFailure("Save failed", err);
+      return;
+    }
     this.ref.close();
   }
 
   async confirmDelete(): Promise<void> {
     const entryIds = this.ctx.group.entries.map((e) => e.id);
-    await this.entries.deleteGroup(entryIds);
-    await this.store.refresh();
+    try {
+      await this.entries.deleteGroup(entryIds);
+      await this.store.refresh();
+    } catch (err) {
+      reportFailure("Delete failed", err);
+      return;
+    }
     this.ref.close();
   }
 }

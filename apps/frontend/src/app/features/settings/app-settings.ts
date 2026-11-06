@@ -1,5 +1,6 @@
 import { computed, inject, Injectable, signal } from "@angular/core";
 import { SettingsService } from "../../../data/settings.service";
+import { safeRun } from "../../shared/errors";
 import {
   timeToSec,
   type TimelineVariant,
@@ -58,24 +59,28 @@ export class AppSettings {
     // First paint follows the OS theme immediately; the stored value corrects
     // it once the async load resolves, so a saved `dark` user never flashes light.
     this.applyTheme();
-    void this.load();
+    safeRun("Failed to load settings", () => this.load());
   }
 
   setTheme(theme: Theme): void {
     this.theme.set(theme);
     this.applyTheme();
-    void this.settings.set("theme", theme);
+    safeRun("Failed to save settings", () => this.settings.set("theme", theme));
   }
 
   setAccent(accent: Accent): void {
     this.accent.set(accent);
     this.applyAccent();
-    void this.settings.set("accent", accent);
+    safeRun("Failed to save settings", () =>
+      this.settings.set("accent", accent),
+    );
   }
 
   setTimelineVariant(variant: TimelineVariant): void {
     this.timelineVariant.set(variant);
-    void this.settings.set("timelineVariant", variant);
+    safeRun("Failed to save settings", () =>
+      this.settings.set("timelineVariant", variant),
+    );
   }
 
   /** Validates and persists both core times; false (and unchanged) when invalid. */
@@ -83,14 +88,18 @@ export class AppSettings {
     if (!isHhMm(start) || !isHhMm(end) || start >= end) return false;
     this.coreStart.set(start);
     this.coreEnd.set(end);
-    void this.settings.set("coreStart", start);
-    void this.settings.set("coreEnd", end);
+    safeRun("Failed to save settings", () =>
+      this.settings.set("coreStart", start),
+    );
+    safeRun("Failed to save settings", () => this.settings.set("coreEnd", end));
     return true;
   }
 
   setWeekendVisible(visible: boolean): void {
     this.weekendVisible.set(visible);
-    void this.settings.set("weekendVisible", visible ? "1" : "0");
+    safeRun("Failed to save settings", () =>
+      this.settings.set("weekendVisible", visible ? "1" : "0"),
+    );
   }
 
   private async load(): Promise<void> {

@@ -18,9 +18,7 @@ describe("migrations", () => {
     );
     const names = rows.map((r) => r.name);
     expect(names).toEqual(expect.arrayContaining(["idx_tags_lower_label"]));
-    expect(names).toEqual(
-      expect.arrayContaining(["idx_projects_lower_name"]),
-    );
+    expect(names).toEqual(expect.arrayContaining(["idx_projects_lower_name"]));
     await exec.execute("INSERT INTO tags (label) VALUES ('Work')");
     await expect(async () => {
       await exec.execute("INSERT INTO tags (label) VALUES ('work')");

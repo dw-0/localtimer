@@ -57,6 +57,7 @@ import {
   shortDay,
   toLocalIso,
 } from "../../core/time";
+import { reportFailure, safeRun } from "../../shared/errors";
 import { ReferenceCreateDialog } from "../../shared/reference-create-dialog.component";
 import { ProjectBadge } from "../projects/project-badge.component";
 import { TagChip } from "../tags/tag-chip.component";
@@ -87,7 +88,8 @@ export class LoadOlderSentinel implements OnDestroy {
   private readonly el = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly io = new IntersectionObserver(
     (obs) => {
-      if (obs.some((e) => e.isIntersecting)) void this.prefetch();
+      if (obs.some((e) => e.isIntersecting))
+        safeRun("Failed to load older entries", () => this.prefetch());
     },
     { rootMargin: LoadOlderSentinel.PRELOAD_MARGIN },
   );
@@ -412,7 +414,7 @@ export class EntryList {
   onTimeEditKeydown(e: KeyboardEvent): void {
     if (e.key === "Enter") {
       e.preventDefault();
-      void this.commitEditTime();
+      safeRun("Update failed", () => this.commitEditTime());
     } else if (e.key === "Escape") {
       this.cancelEditTime();
     }
@@ -434,7 +436,7 @@ export class EntryList {
         (ae.closest(".time-edit") || ae.closest(".cdk-overlay-container"))
       )
         return;
-      void this.commitEditTime();
+      safeRun("Update failed", () => this.commitEditTime());
     }, 0);
   }
 
@@ -489,9 +491,9 @@ export class EntryList {
   onDescEnter(): void {
     if (this.showDescSuggestions()) {
       const s = this.descSuggestions()[this.activeDescSuggestion()];
-      if (s) void this.pickDescSuggestion(s);
+      if (s) safeRun("Update failed", () => this.pickDescSuggestion(s));
     } else {
-      void this.commitDescEdit();
+      safeRun("Update failed", () => this.commitDescEdit());
     }
   }
 
@@ -584,9 +586,11 @@ export class EntryList {
   setEntryProject(projectId: number | null): void {
     const t = this.refTarget();
     if (!t || t.projectId === projectId) return;
-    void this.entries
-      .updateGroup(t.ids, { projectId })
-      .then(() => this.store.refresh());
+    safeRun("Update failed", () =>
+      this.entries
+        .updateGroup(t.ids, { projectId })
+        .then(() => this.store.refresh()),
+    );
   }
 
   /** Toggle one tag on the target. The toggle re-keys the row's group,
@@ -598,27 +602,33 @@ export class EntryList {
     const tagIds = has
       ? t.tagIds.filter((id) => id !== tagId)
       : [...t.tagIds, tagId];
-    void this.entries
-      .updateGroup(t.ids, { tagIds })
-      .then(() => this.store.refresh());
+    safeRun("Update failed", () =>
+      this.entries
+        .updateGroup(t.ids, { tagIds })
+        .then(() => this.store.refresh()),
+    );
   }
 
   /** The chip's × removes that tag from the row's entry (or every group entry). */
   removeTagFrom(target: RefTarget, tagId: number): void {
     if (!target.tagIds.includes(tagId)) return;
-    void this.entries
-      .updateGroup(target.ids, {
-        tagIds: target.tagIds.filter((id) => id !== tagId),
-      })
-      .then(() => this.store.refresh());
+    safeRun("Update failed", () =>
+      this.entries
+        .updateGroup(target.ids, {
+          tagIds: target.tagIds.filter((id) => id !== tagId),
+        })
+        .then(() => this.store.refresh()),
+    );
   }
 
   /** The badge's × clears the row's project. */
   removeProjectFrom(target: RefTarget): void {
     if (target.projectId === null) return;
-    void this.entries
-      .updateGroup(target.ids, { projectId: null })
-      .then(() => this.store.refresh());
+    safeRun("Update failed", () =>
+      this.entries
+        .updateGroup(target.ids, { projectId: null })
+        .then(() => this.store.refresh()),
+    );
   }
 
   /** Create (or reuse) a project and assign it to the target. */
@@ -701,7 +711,7 @@ export class EntryList {
     this.deleteInFlight.set(true);
     void this.performDelete()
       .catch((err: unknown) => {
-        console.error("Delete failed", err);
+        reportFailure("Delete failed", err);
       })
       .finally(() => {
         this.deleteInFlight.set(false);

@@ -6,6 +6,7 @@ import {
   signal,
 } from "@angular/core";
 import { dayOf, dayShift } from "../app/core/time";
+import { safeRun } from "../app/shared/errors";
 import { Project, Tag, TimeEntry } from "./domain";
 import { EntriesService, WINDOW_DAYS } from "./entries.service";
 import { ProjectsService } from "./projects.service";
@@ -159,7 +160,9 @@ export class TimeStore {
   }
 
   constructor() {
-    afterNextRender(() => void this.refresh());
+    afterNextRender(() =>
+      safeRun("Failed to load entries", () => this.refresh()),
+    );
   }
 }
 

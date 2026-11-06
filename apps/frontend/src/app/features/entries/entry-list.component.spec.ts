@@ -1,4 +1,5 @@
 import { TestBed } from "@angular/core/testing";
+import { toast } from "@spartan-ng/brain/sonner";
 import {
   dialogButton,
   dialogInput,
@@ -12,6 +13,10 @@ import { TimeStore } from "../../../data/time-store";
 import { Timer } from "../timer/timer";
 import { endSeconds } from "./entry-edit-dialog.component";
 import { EntryList } from "./entry-list.component";
+
+jest.mock("@spartan-ng/brain/sonner", () => ({
+  toast: { error: jest.fn() },
+}));
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -609,6 +614,28 @@ describe("EntryList", () => {
     fixture.detectChanges();
     expect(store.entries().length).toBe(0);
     expect(el.textContent).toContain("No entries yet");
+  });
+
+  it("a failed menu update toasts instead of failing silently", async () => {
+    await seedProjectEntry(exec, "standup", isoAt(0, "09:00"), 1800, "ACME");
+    const spy = jest
+      .spyOn(TestBed.inject(EntriesService), "updateGroup")
+      .mockRejectedValue(new Error("locked"));
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+
+    const fixture = await createList();
+    const c = fixture.componentInstance;
+    c.setContextMenuEntry(store.entries()[0]);
+    c.setEntryProject(null); // the right-click menu's project item
+    await flush();
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(
+      "Update failed",
+      expect.objectContaining({ description: "locked" }),
+    );
+    spy.mockRestore();
+    errorSpy.mockRestore();
   });
 
   it("the group context menu targets every entry of the group (project/tag/delete)", async () => {
@@ -1855,9 +1882,7 @@ describe("EntryList", () => {
     const remove = jest
       .spyOn(TestBed.inject(EntriesService), "remove")
       .mockRejectedValue(new Error("disk full"));
-    const errorSpy = jest
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
 
     c.setContextMenuEntry(store.entries()[0]);
     c.onDeleteClick(); // arm

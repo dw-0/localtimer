@@ -24,6 +24,7 @@ import {
   parseDuration,
   toLocalIso,
 } from "../../core/time";
+import { reportFailure } from "../../shared/errors";
 import { ProjectBadge } from "../projects/project-badge.component";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { TagChip } from "../tags/tag-chip.component";
@@ -271,19 +272,30 @@ export class EntryEditDialog {
       projectId: this.projectId(),
       tagIds: this.tagIds(),
     };
-    if (this.entry !== undefined) {
-      await this.entries.update(this.entry.id, fields);
-    } else {
-      await this.entries.create(fields);
+    try {
+      if (this.entry !== undefined) {
+        await this.entries.update(this.entry.id, fields);
+      } else {
+        await this.entries.create(fields);
+      }
+      await this.store.refresh();
+    } catch (err) {
+      // the dialog stays open on failure; the toast is the user-visible cue
+      reportFailure("Save failed", err);
+      return;
     }
-    await this.store.refresh();
     this.ref.close();
   }
 
   async confirmDelete(): Promise<void> {
     if (this.entry === undefined) return;
-    await this.entries.remove(this.entry.id);
-    await this.store.refresh();
+    try {
+      await this.entries.remove(this.entry.id);
+      await this.store.refresh();
+    } catch (err) {
+      reportFailure("Delete failed", err);
+      return;
+    }
     this.ref.close();
   }
 }

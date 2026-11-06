@@ -7,6 +7,7 @@ import {
 } from "@angular/core";
 import { provideBrnCalendarI18n } from "@spartan-ng/brain/calendar";
 import { Timer } from "./features/timer/timer";
+import { safeRun } from "./shared/errors";
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -37,7 +38,9 @@ export const appConfig: ApplicationConfig = {
     // Restores a running entry that a window close or app restart interrupted.
     // A no-op in the plain-browser dev fallback (the stub executor has no row).
     provideAppInitializer(() => {
-      void inject(Timer).restore();
+      safeRun("Failed to restore the running session", () =>
+        inject(Timer).restore(),
+      );
     }),
   ],
 };

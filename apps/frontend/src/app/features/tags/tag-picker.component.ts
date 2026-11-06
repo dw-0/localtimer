@@ -15,6 +15,7 @@ import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
 import { TagsService } from "../../../data/tags.service";
 import { TimeStore } from "../../../data/time-store";
+import { reportFailure } from "../../shared/errors";
 import { TagChip } from "./tag-chip.component";
 
 /**
@@ -150,8 +151,13 @@ export class TagPicker {
       .tags()
       .find((t) => t.label.toLowerCase() === name.toLowerCase());
     if (!tag) {
-      tag = await this.tagsService.create(name);
-      await this.store.refresh();
+      try {
+        tag = await this.tagsService.create(name);
+        await this.store.refresh();
+      } catch (err) {
+        reportFailure("Failed to create tag", err);
+        return;
+      }
     }
     if (!this.tagIds().includes(tag.id)) {
       this.emit([...this.tagIds(), tag.id]);

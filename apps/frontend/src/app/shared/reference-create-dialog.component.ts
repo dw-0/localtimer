@@ -22,6 +22,7 @@ import { ProjectsService } from "../../data/projects.service";
 import { RefKind } from "../../data/reference-table";
 import { TagsService } from "../../data/tags.service";
 import { TimeStore } from "../../data/time-store";
+import { reportFailure } from "./errors";
 
 /** What the opener passes: which reference kind, and the entry to attach it to. */
 export interface ReferenceCreateContext {
@@ -128,9 +129,21 @@ export class ReferenceCreateDialog {
   async create(): Promise<void> {
     const label = this.name().trim();
     if (!label) return;
-    const id = await this.createOrReuse(label);
+    let id: number;
+    try {
+      id = await this.createOrReuse(label);
+    } catch (err) {
+      reportFailure("Save failed", err);
+      return;
+    }
     // Awaiting lets the opener finish the entry update + store refresh before the dialog goes away.
-    await this.ctx.onCreated(id);
+    try {
+      await this.ctx.onCreated(id);
+    } catch (err) {
+      // the dialog stays open on failure; the toast is the user-visible cue
+      reportFailure("Save failed", err);
+      return;
+    }
     this.ref.close();
   }
 

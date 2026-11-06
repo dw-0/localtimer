@@ -353,16 +353,12 @@ describe("CsvService", () => {
 
     const rows = ["id,description,project,start,end,duration,tags"];
     for (let i = 0; i < 5; i++) {
-      rows.push(
-        `${i + 1},task,Work,2026-10-02T09:00:00+02:00,,60,a;b`,
-      );
+      rows.push(`${i + 1},task,Work,2026-10-02T09:00:00+02:00,,60,a;b`);
     }
     const res = await csv.importText(rows.join("\n"));
     expect(res.imported).toBe(5);
 
-    expect(
-      lookups.filter((l) => l.includes("FROM projects")),
-    ).toHaveLength(1);
+    expect(lookups.filter((l) => l.includes("FROM projects"))).toHaveLength(1);
     expect(lookups.filter((l) => l.includes("FROM tags"))).toHaveLength(2);
     expect(lookups.filter((l) => l.endsWith("::Work"))).toHaveLength(1);
   });

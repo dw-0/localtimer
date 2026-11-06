@@ -15,6 +15,7 @@ import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
 import { ProjectsService } from "../../../data/projects.service";
 import { TimeStore } from "../../../data/time-store";
+import { reportFailure } from "../../shared/errors";
 import { ProjectBadge } from "./project-badge.component";
 
 /**
@@ -172,8 +173,13 @@ export class ProjectPicker {
       .projects()
       .find((p) => p.name.toLowerCase() === name.toLowerCase());
     if (!project) {
-      project = await this.projectsService.create(name);
-      await this.store.refresh();
+      try {
+        project = await this.projectsService.create(name);
+        await this.store.refresh();
+      } catch (err) {
+        reportFailure("Failed to create project", err);
+        return;
+      }
     }
     this.emit(project.id);
     this.query.set("");

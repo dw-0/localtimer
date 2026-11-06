@@ -165,12 +165,14 @@ export class Timer {
     // Pre-token legacy row: give it a token so this run's stop is crash-safe.
     if (!entry.token) {
       entry.token = newRunToken();
-      await this.session.save(entry).catch((err: unknown) =>
-        console.error(
-          "Failed to re-tokenize the restored session; a crash before its stop could write a duplicate",
-          err,
-        ),
-      );
+      await this.session
+        .save(entry)
+        .catch((err: unknown) =>
+          console.error(
+            "Failed to re-tokenize the restored session; a crash before its stop could write a duplicate",
+            err,
+          ),
+        );
     }
     this.running.set(entry);
     this.startClock();
