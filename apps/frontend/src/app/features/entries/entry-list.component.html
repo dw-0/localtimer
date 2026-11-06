@@ -312,25 +312,82 @@
                             }
                           </span>
                         </div>
-                        @if (editingId() === e.id) {
-                          <input
-                            #durInput
-                            class="ml-auto w-[9ch] shrink-0 rounded border border-border bg-background px-1 py-0.5 text-right text-sm text-foreground tabular-nums"
+                        @if (timeEditId() === e.id) {
+                          <div
+                            class="time-edit ml-auto flex shrink-0 flex-col items-end gap-1 rounded bg-muted-foreground/15 px-1.5 py-1"
+                            tabindex="-1"
                             (click)="$event.stopPropagation()"
-                            (focus)="onEditFocus($event)"
-                            (input)="onEditInput($event)"
-                            (blur)="commitEdit(e)"
-                            (keydown.enter)="commitEdit(e)"
-                            (keydown.escape)="cancelEdit()"
-                            [attr.aria-label]="'Edit duration'"
-                            [value]="editText()" />
+                            (keydown)="onTimeEditKeydown($event)"
+                            (focusout)="onTimeEditBlur($event)">
+                            <div class="flex items-center gap-1">
+                              <input
+                                #timeStartInput
+                                type="time"
+                                class="rounded border border-border bg-background px-1 py-0.5 text-xs text-foreground tabular-nums"
+                                [attr.aria-label]="'Start time'"
+                                [value]="timeEditStartHm()"
+                                (input)="onTimeEditStartChange($event)" />
+                              <hlm-popover class="shrink-0">
+                                <button
+                                  hlmPopoverTrigger
+                                  class="flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground tabular-nums"
+                                  [attr.aria-label]="'Pick start day'">
+                                  <ng-icon name="lucideCalendar" class="size-3.5" />
+                                  {{ timeEditStartDayLabel() }}
+                                </button>
+                                <hlm-popover-content
+                                  *hlmPopoverPortal
+                                  class="w-fit p-0">
+                                  <hlm-calendar
+                                    captionLayout="dropdown"
+                                    class="rounded-md"
+                                    [date]="timeEditStartCal()"
+                                    [max]="maxDate"
+                                    (dateChange)="onTimeEditStartDatePick($event)" />
+                                </hlm-popover-content>
+                              </hlm-popover>
+                              <span class="text-xs text-muted-foreground">→</span>
+                              <input
+                                type="time"
+                                class="rounded border border-border bg-background px-1 py-0.5 text-xs text-foreground tabular-nums"
+                                [attr.aria-label]="'End time'"
+                                [value]="timeEditEndClock()"
+                                (input)="onTimeEditEndChange($event)" />
+                              <hlm-popover class="shrink-0">
+                                <button
+                                  hlmPopoverTrigger
+                                  class="flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground tabular-nums"
+                                  [attr.aria-label]="'Pick end day'">
+                                  <ng-icon name="lucideCalendar" class="size-3.5" />
+                                  {{ timeEditEndDayLabel() }}
+                                </button>
+                                <hlm-popover-content
+                                  *hlmPopoverPortal
+                                  class="w-fit p-0">
+                                  <hlm-calendar
+                                    captionLayout="dropdown"
+                                    class="rounded-md"
+                                    [date]="timeEditEndCal()"
+                                    [max]="maxDate"
+                                    (dateChange)="onTimeEditEndDatePick($event)" />
+                                </hlm-popover-content>
+                              </hlm-popover>
+                            </div>
+                            <input
+                              type="text"
+                              class="w-[9ch] rounded border border-border bg-background px-1 py-0.5 text-right text-sm text-foreground tabular-nums"
+                              [attr.aria-label]="'Duration'"
+                              [value]="timeEditDurText()"
+                              (input)="onTimeEditDurInput($event)"
+                              (blur)="onTimeEditDurBlur()" />
+                          </div>
                         } @else {
                           <span
-                            class="ml-auto shrink-0 cursor-text rounded text-sm text-foreground tabular-nums hover:bg-muted-foreground/15"
+                            class="ml-auto flex shrink-0 cursor-pointer items-center rounded px-1.5 py-0.5 text-right text-sm text-foreground tabular-nums hover:bg-muted-foreground/15"
                             tabindex="0"
-                            [attr.aria-label]="'Edit duration'"
-                            (click)="startEdit(e); $event.stopPropagation()"
-                            (keydown.enter)="startEdit(e); $event.stopPropagation()">
+                            [attr.aria-label]="'Edit start, end and duration'"
+                            (click)="startEditTime(e); $event.stopPropagation()"
+                            (keydown.enter)="startEditTime(e); $event.stopPropagation()">
                             {{ timeFmt(e.duration) }}
                           </span>
                         }
@@ -411,28 +468,87 @@
                       }
                     </span>
                   </div>
-                  @if (editingId() === g.entries[0].id) {
-                    <input
-                      #durInput
-                      class="ml-auto w-[9ch] shrink-0 rounded border border-border bg-background px-1 py-0.5 text-right text-sm text-foreground tabular-nums"
+                  @if (timeEditId() === g.entries[0].id) {
+                    <div
+                      class="time-edit ml-auto flex shrink-0 flex-col items-end gap-1 rounded bg-muted-foreground/15 px-1.5 py-1"
+                      tabindex="-1"
                       (click)="$event.stopPropagation()"
-                      (focus)="onEditFocus($event)"
-                      (input)="onEditInput($event)"
-                      (blur)="commitEdit(g.entries[0])"
-                      (keydown.enter)="commitEdit(g.entries[0])"
-                      (keydown.escape)="cancelEdit()"
-                      [attr.aria-label]="'Edit duration'"
-                      [value]="editText()" />
+                      (keydown)="onTimeEditKeydown($event)"
+                      (focusout)="onTimeEditBlur($event)">
+                      <div class="flex items-center gap-1">
+                        <input
+                          #timeStartInput
+                          type="time"
+                          class="rounded border border-border bg-background px-1 py-0.5 text-xs text-foreground tabular-nums"
+                          [attr.aria-label]="'Start time'"
+                          [value]="timeEditStartHm()"
+                          (input)="onTimeEditStartChange($event)" />
+                        <hlm-popover class="shrink-0">
+                          <button
+                            hlmPopoverTrigger
+                            class="flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground tabular-nums"
+                            [attr.aria-label]="'Pick start day'">
+                            <ng-icon name="lucideCalendar" class="size-3.5" />
+                            {{ timeEditStartDayLabel() }}
+                          </button>
+                          <hlm-popover-content
+                            *hlmPopoverPortal
+                            class="w-fit p-0">
+                            <hlm-calendar
+                              captionLayout="dropdown"
+                              class="rounded-md"
+                              [date]="timeEditStartCal()"
+                              [max]="maxDate"
+                              (dateChange)="onTimeEditStartDatePick($event)" />
+                          </hlm-popover-content>
+                        </hlm-popover>
+                        <span class="text-xs text-muted-foreground">→</span>
+                        <input
+                          type="time"
+                          class="rounded border border-border bg-background px-1 py-0.5 text-xs text-foreground tabular-nums"
+                          [attr.aria-label]="'End time'"
+                          [value]="timeEditEndClock()"
+                          (input)="onTimeEditEndChange($event)" />
+                        <hlm-popover class="shrink-0">
+                          <button
+                            hlmPopoverTrigger
+                            class="flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground tabular-nums"
+                            [attr.aria-label]="'Pick end day'">
+                            <ng-icon name="lucideCalendar" class="size-3.5" />
+                            {{ timeEditEndDayLabel() }}
+                          </button>
+                          <hlm-popover-content
+                            *hlmPopoverPortal
+                            class="w-fit p-0">
+                            <hlm-calendar
+                              captionLayout="dropdown"
+                              class="rounded-md"
+                              [date]="timeEditEndCal()"
+                              [max]="maxDate"
+                              (dateChange)="onTimeEditEndDatePick($event)" />
+                          </hlm-popover-content>
+                        </hlm-popover>
+                      </div>
+                      <input
+                        type="text"
+                        class="w-[9ch] rounded border border-border bg-background px-1 py-0.5 text-right text-sm text-foreground tabular-nums"
+                        [attr.aria-label]="'Duration'"
+                        [value]="timeEditDurText()"
+                        (input)="onTimeEditDurInput($event)"
+                        (blur)="onTimeEditDurBlur()" />
+                    </div>
                   } @else {
                     <span
-                      class="ml-auto shrink-0 cursor-text rounded text-sm text-foreground tabular-nums hover:bg-muted-foreground/15"
+                      class="ml-auto flex shrink-0 cursor-pointer items-center rounded px-1.5 py-0.5 text-right text-sm text-foreground tabular-nums hover:bg-muted-foreground/15"
                       tabindex="0"
-                      [attr.aria-label]="'Edit duration'"
+                      [attr.aria-label]="'Edit start, end and duration'"
                       (click)="
-                        startEdit(g.entries[0]); $event.stopPropagation()
+                        startEditTime(g.entries[0]);
+                        $event.stopPropagation()
                       "
                       (keydown.enter)="
-                        startEdit(g.entries[0]); $event.stopPropagation()
+                        startEditTime(g.entries[0]);
+                        $event.stopPropagation()
                       ">
                       {{ timeFmt(g.entries[0].duration) }}
                     </span>

@@ -332,6 +332,32 @@ describe("EntryList", () => {
     ).toBeNull(); // no group collapse affordance for single entries
   });
 
+  it("shows only the duration inline; start and end clocks are hidden until edit mode", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(el.textContent).toContain("01:00:00");
+    expect(el.textContent).not.toContain("09:05 – 10:05");
+
+    // clicking the duration reveals the start/end clocks in the editor
+    (
+      el.querySelector('[aria-label="Edit start, end and duration"]') as HTMLElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+
+    const start = el.querySelector(
+      'input[aria-label="Start time"]',
+    ) as HTMLInputElement;
+    const end = el.querySelector(
+      'input[aria-label="End time"]',
+    ) as HTMLInputElement;
+    expect(start.value).toBe("09:05");
+    expect(end.value).toBe("10:05");
+  });
+
   it("group rows start collapsed; clicking the count box expands and re-collapses them", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
     await seedEntry(exec, "focus", isoAt(0, "10:10"), 1800);
@@ -341,7 +367,7 @@ describe("EntryList", () => {
     const group = el.querySelector("[data-group]") as HTMLElement;
     expect(group).toBeTruthy();
     expect(
-      group.querySelector('[aria-label="Edit duration"]'),
+      group.querySelector('[aria-label="Edit start, end and duration"]'),
     ).toBeNull(); // collapsed: children removed from the DOM
     const countBox = group.querySelector(
       'button[aria-label^="Show or hide"]',
@@ -358,7 +384,7 @@ describe("EntryList", () => {
     countBox.click();
     fixture.detectChanges();
     expect(
-      group.querySelector('[aria-label="Edit duration"]'),
+      group.querySelector('[aria-label="Edit start, end and duration"]'),
     ).toBeNull();
   });
 
@@ -718,52 +744,61 @@ describe("EntryList", () => {
     );
   });
 
-  it("clicking a duration on a single-entry row edits it inline; Enter persists without opening the dialog", async () => {
+  it("clicking the tracked time on a single-entry row edits start, end and duration inline; Enter commits without opening the dialog", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
 
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
 
-    const dur = el.querySelector('[aria-label="Edit duration"]') as HTMLElement;
-    expect(dur).toBeTruthy();
-    dur.click();
+    const time = el.querySelector(
+      '[aria-label="Edit start, end and duration"]',
+    ) as HTMLElement;
+    expect(time).toBeTruthy();
+    time.click();
     await flush();
     fixture.detectChanges();
 
-    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
-    const input = el.querySelector(
-      'input[aria-label="Edit duration"]',
+    expect(
+      document.querySelector('[data-slot="dialog-content"]'),
+    ).toBeNull();
+    const start = el.querySelector(
+      'input[aria-label="Start time"]',
     ) as HTMLInputElement;
-    expect(input).toBeTruthy();
-    expect(input.value).toBe("01:00:00");
-    expect(document.activeElement).toBe(input); // focused on edit start
+    const end = el.querySelector(
+      'input[aria-label="End time"]',
+    ) as HTMLInputElement;
+    const dur = el.querySelector(
+      'input[aria-label="Duration"]',
+    ) as HTMLInputElement;
+    expect(start.value).toBe("09:05");
+    expect(end.value).toBe("10:05");
+    expect(dur.value).toBe("01:00:00");
+    expect(document.activeElement).toBe(start); // focused on edit start
 
-    // clicking into the input places the cursor, never opens the dialog
-    input.click();
+    dur.value = "5:30";
+    dur.dispatchEvent(new Event("input"));
+    dur.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
     await flush();
     fixture.detectChanges();
-    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
 
-    input.value = "5";
-    input.dispatchEvent(new Event("input"));
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-    await flush();
-    fixture.detectChanges();
-
-    const rows = await exec.select("SELECT duration FROM time_entries");
-    expect(rows[0].duration).toBe(300); // 5 -> 5 minutes
-    expect(el.textContent).toContain("00:05:00");
+    const rows = await exec.select(
+      "SELECT duration, started_at FROM time_entries",
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].duration).toBe(330);
+    expect(rows[0].started_at).toMatch(/T09:05:00[+-]/); // start untouched
+    expect(el.textContent).toContain("00:05:30");
   });
 
-  it("clicking a child's duration in an expanded group edits only that child; the group row keeps its total and dialog", async () => {
+  it("clicking a child's tracked time in an expanded group edits that child inline; Escape cancels without writing", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
     await seedEntry(exec, "focus", isoAt(0, "10:10"), 1800);
 
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
-    const group = el.querySelector(
-      '[data-group]',
-    ) as HTMLElement;
+    const group = el.querySelector('[data-group]') as HTMLElement;
     (
       group.querySelector(
         'button[aria-label^="Show or hide"]',
@@ -773,26 +808,235 @@ describe("EntryList", () => {
     fixture.detectChanges();
 
     // newest first: 1800s child, then 3600s child
-    const spans = [...group.querySelectorAll('[aria-label="Edit duration"]')];
+    const spans = [
+      ...group.querySelectorAll('[aria-label="Edit start, end and duration"]'),
+    ];
     expect(spans).toHaveLength(2);
     (spans[0] as HTMLElement).click();
     await flush();
     fixture.detectChanges();
 
-    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
-    const input = group.querySelector(
-      'input[aria-label="Edit duration"]',
-    ) as HTMLInputElement;
-    input.value = "5:30";
-    input.dispatchEvent(new Event("input"));
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(
+      document.querySelector('[data-slot="dialog-content"]'),
+    ).toBeNull();
+    const starts = group.querySelectorAll(
+      'input[aria-label="Start time"]',
+    );
+    expect(starts).toHaveLength(1); // only the clicked child is being edited
+    const start = starts[0] as HTMLInputElement;
+    expect(start.value).toBe("10:10");
+    expect(
+      (group.querySelector('input[aria-label="End time"]') as HTMLInputElement)
+        .value,
+    ).toBe("10:40");
+
+    start.value = "11:00";
+    start.dispatchEvent(new Event("input"));
+    start.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
     await flush();
     fixture.detectChanges();
 
     const rows = await exec.select(
       "SELECT duration FROM time_entries ORDER BY id",
     );
-    expect(rows).toEqual([{ duration: 3600 }, { duration: 330 }]);
+    expect(rows).toEqual([{ duration: 3600 }, { duration: 1800 }]);
+    expect(
+      group.querySelectorAll('input[aria-label="Start time"]'),
+    ).toHaveLength(0);
+    expect(el.textContent).toContain("01:30:00"); // group total unchanged
+  });
+
+  it("changing the start time inline moves the entry; the duration is kept", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    (
+      el.querySelector(
+        '[aria-label="Edit start, end and duration"]',
+      ) as HTMLElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+
+    const start = el.querySelector(
+      'input[aria-label="Start time"]',
+    ) as HTMLInputElement;
+    const end = el.querySelector(
+      'input[aria-label="End time"]',
+    ) as HTMLInputElement;
+    const dur = el.querySelector(
+      'input[aria-label="Duration"]',
+    ) as HTMLInputElement;
+
+    start.value = "08:00";
+    start.dispatchEvent(new Event("input"));
+    fixture.detectChanges();
+    expect(end.value).toBe("09:00"); // end clock follows
+    expect(dur.value).toBe("01:00:00"); // duration unchanged
+
+    dur.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    await flush();
+    fixture.detectChanges();
+
+    const rows = await exec.select(
+      "SELECT duration, started_at FROM time_entries",
+    );
+    expect(rows[0].duration).toBe(3600);
+    expect(rows[0].started_at).toMatch(/T08:00:00[+-]/);
+    expect(el.textContent).toContain("01:00:00"); // duration display unchanged
+  });
+
+  it("changing the end time inline recomputes the duration; the start stays", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    (
+      el.querySelector(
+        '[aria-label="Edit start, end and duration"]',
+      ) as HTMLElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+
+    const end = el.querySelector(
+      'input[aria-label="End time"]',
+    ) as HTMLInputElement;
+    const dur = el.querySelector(
+      'input[aria-label="Duration"]',
+    ) as HTMLInputElement;
+
+    end.value = "10:30";
+    end.dispatchEvent(new Event("input"));
+    fixture.detectChanges();
+    expect(dur.value).toBe("01:25:00");
+
+    dur.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    await flush();
+    fixture.detectChanges();
+
+    const rows = await exec.select(
+      "SELECT duration, started_at FROM time_entries",
+    );
+    expect(rows[0].duration).toBe(5100);
+    expect(rows[0].started_at).toMatch(/T09:05:00[+-]/);
+    expect(el.textContent).toContain("01:25:00"); // display shows the new duration
+  });
+
+  it("changing the start day inline moves the entry to that day's section", async () => {
+    await seedEntry(exec, "focus", isoAt(1, "14:00"), 1800); // yesterday
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector("section").textContent).toContain("Yesterday");
+
+    (
+      el.querySelector(
+        '[aria-label="Edit start, end and duration"]',
+      ) as HTMLElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+
+    const settled = async () => {
+      await flush();
+      await flush();
+      fixture.detectChanges();
+    };
+    const cal = () =>
+      document.querySelector('[data-slot="calendar"]') as HTMLElement;
+
+    (el.querySelector('button[aria-label="Pick start day"]') as HTMLElement).click();
+    await settled();
+    expect(cal()).toBeTruthy();
+
+    // the calendar opened on the entry's day (yesterday); if today is in the
+    // next month, step forward so the day cell below is today, not a day
+    // of last month
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    if (yesterday.getMonth() !== new Date().getMonth()) {
+      const next = [...cal().querySelectorAll("button")].find(
+        (b) => b.getAttribute("aria-label") === "Go to the next month",
+      );
+      if (!next) throw new Error("next-month button not found");
+      next.click();
+      await settled();
+    }
+
+    const dayCell = [...cal().querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === String(new Date().getDate()),
+    );
+    if (!dayCell) throw new Error("today's day cell not found");
+    dayCell.click();
+    await settled();
+
+    const dur = el.querySelector(
+      'input[aria-label="Duration"]',
+    ) as HTMLInputElement;
+    dur.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    await flush();
+    fixture.detectChanges();
+
+    const rows = await exec.select("SELECT started_at FROM time_entries");
+    expect(rows[0].started_at).toMatch(/T14:00:00[+-]/);
+    expect(el.querySelector("section").textContent).toContain("Today");
+    // the open calendar popover is torn down with the editor
+    expect(document.querySelector('[data-slot="calendar"]')).toBeNull();
+  });
+
+  it("focus inside the open calendar does not commit; leaving the editor does", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    (
+      el.querySelector('[aria-label="Edit start, end and duration"]') as HTMLElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+
+    (el.querySelector('button[aria-label="Pick start day"]') as HTMLElement).click();
+    await flush();
+    await flush();
+    const cal = document.querySelector('[data-slot="calendar"]') as HTMLElement;
+    expect(cal).toBeTruthy();
+
+    // real browsers auto-focus into the CDK overlay when the popover opens;
+    // that focus move must not commit the editor
+    const cell = cal.querySelector("button[role='gridcell']") as HTMLElement;
+    expect(cell).toBeTruthy();
+    cell.focus();
+    await flush();
+    fixture.detectChanges();
+    expect(
+      el.querySelector('input[aria-label="Duration"]'),
+    ).toBeTruthy();
+
+    // clicking a day selects it without closing the editor
+    cell.click();
+    await flush();
+    fixture.detectChanges();
+    expect(
+      el.querySelector('input[aria-label="Duration"]'),
+    ).toBeTruthy();
+
+    // leaving the editor entirely (from one of its own fields) commits
+    (el.querySelector('input[aria-label="Start time"]') as HTMLElement).focus();
+    await flush();
+    (el.querySelector("section button") as HTMLElement).focus();
+    await flush();
+    fixture.detectChanges();
+    expect(el.querySelector('input[aria-label="Duration"]')).toBeNull();
   });
 
   it("clicking the description of a single-entry row edits it inline; Enter persists without opening the dialog", async () => {
