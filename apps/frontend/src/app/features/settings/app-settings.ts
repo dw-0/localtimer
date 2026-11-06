@@ -55,6 +55,9 @@ export class AppSettings {
 
   constructor() {
     this.media.addEventListener("change", () => this.applyTheme());
+    // First paint follows the OS theme immediately; the stored value corrects
+    // it once the async load resolves, so a saved `dark` user never flashes light.
+    this.applyTheme();
     void this.load();
   }
 

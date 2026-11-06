@@ -45,6 +45,35 @@ describe("AppSettings.load", () => {
   });
 });
 
+describe("AppSettings first paint", () => {
+  it("applies the matchMedia-derived theme synchronously at construction, before the stored load resolves", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((q: string) => ({
+      matches: q === "(prefers-color-scheme: dark)",
+      media: q,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    try {
+      await TestBed.resetTestingModule();
+      await TestBed.configureTestingModule({
+        providers: [{ provide: EXECUTOR, useValue: makeExec({}) }],
+      }).compileComponents();
+      document.documentElement.classList.remove("dark");
+      TestBed.inject(AppSettings);
+      // no await: the six settings.get round-trips have not resolved yet
+      expect(document.documentElement.classList.contains("dark")).toBe(true);
+    } finally {
+      window.matchMedia = original;
+      document.documentElement.classList.remove("dark");
+    }
+  });
+});
+
 describe("AppSettings core time & weekend", () => {
   it("defaults to 08:00–18:00 with weekends visible when unset", async () => {
     const app = await makeApp({});
