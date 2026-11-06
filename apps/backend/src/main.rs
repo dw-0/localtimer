@@ -172,6 +172,12 @@ fn main() {
                             sql: include_str!("../../../migrations/0002_index_entries_started_at.sql"),
                             kind: tauri_plugin_sql::MigrationKind::Up,
                         },
+                        tauri_plugin_sql::Migration {
+                            version: 3,
+                            description: "case-insensitive unique indexes on tags/projects",
+                            sql: include_str!("../../../migrations/0003_unique_lower_references.sql"),
+                            kind: tauri_plugin_sql::MigrationKind::Up,
+                        },
                     ],
                 )
                 .build(),

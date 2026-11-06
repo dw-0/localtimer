@@ -38,6 +38,13 @@ describe("ProjectsService", () => {
     await expect(projects.create(" Work ")).rejects.toThrow();
   });
 
+  it("treats differing case as the same reference (DB boundary, not just UI dedupe)", async () => {
+    const a = await projects.create("Work");
+    await expect(projects.create("work")).rejects.toThrow();
+    const b = await projects.ensure("WORK");
+    expect(b.id).toBe(a.id);
+  });
+
   it("lists projects sorted by name", async () => {
     await projects.create("Zeta");
     await projects.create("alpha");

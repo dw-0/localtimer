@@ -52,7 +52,7 @@ export class ReferenceTable {
   ensure<T>(name: string): Promise<T> {
     const existing = this.exec
       .select<T>(
-        `SELECT id, ${this.col}, color FROM ${this.table} WHERE ${this.col} = ?`,
+        `SELECT id, ${this.col}, color FROM ${this.table} WHERE lower(${this.col}) = lower(?)`,
         [name.trim()],
       )
       .then((rows) => rows[0]);

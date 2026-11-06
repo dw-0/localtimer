@@ -46,6 +46,13 @@ describe("TagsService", () => {
     await expect(tags.create(" Work ")).rejects.toThrow();
   });
 
+  it("treats differing case as the same reference (DB boundary, not just UI dedupe)", async () => {
+    const a = await tags.create("Work");
+    await expect(tags.create("work")).rejects.toThrow();
+    const b = await tags.ensure("WORK");
+    expect(b.id).toBe(a.id);
+  });
+
   it("lists tags sorted by label", async () => {
     await tags.create("Zeta");
     await tags.create("alpha");

@@ -337,7 +337,7 @@ describe("CsvService", () => {
     const lookups: string[] = [];
     const counting = {
       select: async <T>(sql: string, params?: SqlParam[]) => {
-        if (/FROM (tags|projects) WHERE (label|name) = \?/.test(sql)) {
+        if (/FROM (tags|projects) WHERE/.test(sql)) {
           lookups.push(`${sql}::${params?.join(",") ?? ""}`);
         }
         return base.select<T>(sql, params);
