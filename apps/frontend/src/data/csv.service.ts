@@ -10,6 +10,7 @@ import {
   specFor,
 } from "./csv";
 import { EntriesService } from "./entries.service";
+import { Project, Tag } from "./domain";
 import { ProjectsService } from "./projects.service";
 import { TagsService } from "./tags.service";
 
@@ -136,6 +137,11 @@ export class CsvService {
     }
     const spec = specFor(format, header);
     const data = rows.slice(1);
+    // One import resolves each distinct project/tag name once; the rest of
+    // the rows reuse the cached promise (a 10k-row Toggl export with a few
+    // recurring names would otherwise pay a SELECT per row per name).
+    const tagCache = new Map<string, Promise<Tag>>();
+    const projectCache = new Map<string, Promise<Project>>();
     const result: ImportResult = {
       imported: 0,
       skipped: 0,
@@ -147,7 +153,7 @@ export class CsvService {
       if (!values.some((v) => v !== "")) continue; // fully empty row
       const check = checkRow(spec, values);
       if (check.ok) {
-        await this.insertRow(format, header, values);
+        await this.insertRow(format, header, values, tagCache, projectCache);
         result.imported++;
         continue;
       }
@@ -167,7 +173,7 @@ export class CsvService {
       }
       const recheck = checkRow(spec, resolution.values);
       if (recheck.ok) {
-        await this.insertRow(format, header, resolution.values);
+        await this.insertRow(format, header, resolution.values, tagCache, projectCache);
         result.imported++;
         result.fixed++;
       } else {
@@ -218,6 +224,8 @@ export class CsvService {
     format: CsvFormat,
     header: string[],
     values: string[],
+    tagCache: Map<string, Promise<Tag>>,
+    projectCache: Map<string, Promise<Project>>,
   ): Promise<void> {
     const i = (name: string) =>
       header.findIndex((h) => h.trim().toLowerCase() === name);
@@ -226,7 +234,9 @@ export class CsvService {
     const iDesc = i("description");
     const projectName = iProject < 0 ? "" : (values[iProject] ?? "").trim();
     const projectId = projectName
-      ? (await this.projects.ensure(projectName)).id
+      ? (await this.cachedEnsure(projectCache, projectName, (n) =>
+          this.projects.ensure(n),
+        )).id
       : null;
     // Tags: comma (Toggl) or semicolon (our own export) separated.
     const labels =
@@ -238,7 +248,11 @@ export class CsvService {
             ),
           ].filter((t) => t !== "");
     const tagIds = (
-      await Promise.all(labels.map((l) => this.tags.ensure(l)))
+      await Promise.all(
+        labels.map((l) =>
+          this.cachedEnsure(tagCache, l, (name) => this.tags.ensure(name)),
+        ),
+      )
     ).map((t) => t.id);
 
     let startedAt: string;
@@ -282,5 +296,19 @@ export class CsvService {
       projectId,
       tagIds,
     });
+  }
+
+  /** Per-import memoization: the first caller runs the lookup, the rest reuse it. */
+  private cachedEnsure<T>(
+    cache: Map<string, Promise<T>>,
+    name: string,
+    ensure: (name: string) => Promise<T>,
+  ): Promise<T> {
+    let p = cache.get(name);
+    if (!p) {
+      p = ensure(name);
+      cache.set(name, p);
+    }
+    return p;
   }
 }

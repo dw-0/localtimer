@@ -14,7 +14,7 @@ import {
 } from "./csv";
 import { CsvService, ImportIssue, OURS_COLUMNS } from "./csv.service";
 import { EntriesService } from "./entries.service";
-import { EXECUTOR } from "./executor";
+import { EXECUTOR, type SqlParam } from "./executor";
 import { ProjectsService } from "./projects.service";
 import { TagsService } from "./tags.service";
 
@@ -330,6 +330,41 @@ describe("CsvService", () => {
     ) as unknown as string[];
     const end = new Date(`${day}T${time}${off}`).getTime();
     expect(end).toBe(new Date(rows[2][3]).getTime() + 5622 * 1000);
+  });
+
+  it("caches reference lookups per import: repeated names hit the DB once each", async () => {
+    const base = new NodeSqliteExecutor();
+    const lookups: string[] = [];
+    const counting = {
+      select: async <T>(sql: string, params?: SqlParam[]) => {
+        if (/FROM (tags|projects) WHERE (label|name) = \?/.test(sql)) {
+          lookups.push(`${sql}::${params?.join(",") ?? ""}`);
+        }
+        return base.select<T>(sql, params);
+      },
+      execute: async (sql: string, params?: SqlParam[]) =>
+        base.execute(sql, params),
+    };
+    await TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      providers: [{ provide: EXECUTOR, useValue: counting }],
+    }).compileComponents();
+    const csv = TestBed.inject(CsvService);
+
+    const rows = ["id,description,project,start,end,duration,tags"];
+    for (let i = 0; i < 5; i++) {
+      rows.push(
+        `${i + 1},task,Work,2026-10-02T09:00:00+02:00,,60,a;b`,
+      );
+    }
+    const res = await csv.importText(rows.join("\n"));
+    expect(res.imported).toBe(5);
+
+    expect(
+      lookups.filter((l) => l.includes("FROM projects")),
+    ).toHaveLength(1);
+    expect(lookups.filter((l) => l.includes("FROM tags"))).toHaveLength(2);
+    expect(lookups.filter((l) => l.endsWith("::Work"))).toHaveLength(1);
   });
 
   it("round-trips: export into a fresh database restores entries, projects, and tags", async () => {
