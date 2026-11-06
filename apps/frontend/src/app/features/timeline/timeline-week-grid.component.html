@@ -25,10 +25,11 @@
       <ng-icon name="lucideCalendar" />
       Today
     </button>
-    <span class="ml-auto text-sm text-muted-foreground tabular-nums">
+    <span class="flex-1 text-center text-sm text-muted-foreground tabular-nums">
       {{ fmt(weekTotal()) }} tracked
     </span>
     <app-variant-switcher
+      class="shrink-0"
       [variant]="variant()"
       (switched)="variantChange.emit($event)" />
   </div>

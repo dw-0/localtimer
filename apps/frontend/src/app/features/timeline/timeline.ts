@@ -171,7 +171,7 @@ export function secClock(sec: number): string {
 export type TimelineVariant = "week" | "day" | "month";
 
 export const TIMELINE_VARIANTS: { key: TimelineVariant; label: string }[] = [
-  { key: "week", label: "Week" },
   { key: "day", label: "Day" },
+  { key: "week", label: "Week" },
   { key: "month", label: "Month" },
 ];

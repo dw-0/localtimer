@@ -5,21 +5,21 @@
         [selectedDay]="selectedDay()"
         [variant]="variant()"
         (dayChange)="onDayChange($event)"
-        (variantChange)="variant.set($event)" />
+        (variantChange)="setVariant($event)" />
     }
     @case ("day") {
       <app-timeline-day-view
         [selectedDay]="selectedDay()"
         [variant]="variant()"
         (dayChange)="onDayChange($event)"
-        (variantChange)="variant.set($event)" />
+        (variantChange)="setVariant($event)" />
     }
     @case ("month") {
       <app-timeline-month-grid
         [selectedDay]="selectedDay()"
         [variant]="variant()"
         (dayChange)="onDayChange($event)"
-        (variantChange)="variant.set($event)"
+        (variantChange)="setVariant($event)"
         (daySelected)="onMonthDaySelected($event)" />
     }
   }

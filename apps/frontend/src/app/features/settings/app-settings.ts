@@ -1,5 +1,6 @@
 import { Injectable, inject, signal } from "@angular/core";
 import { SettingsService } from "../../../data/settings.service";
+import type { TimelineVariant } from "../timeline/timeline";
 
 export type Theme = "system" | "light" | "dark";
 export type Accent = "ember" | "moss" | "sky" | "slate";
@@ -33,6 +34,7 @@ export class AppSettings {
 
   readonly theme = signal<Theme>("system");
   readonly accent = signal<Accent>("ember");
+  readonly timelineVariant = signal<TimelineVariant>("week");
 
   constructor() {
     this.media.addEventListener("change", () => this.applyTheme());
@@ -51,14 +53,23 @@ export class AppSettings {
     void this.settings.set("accent", accent);
   }
 
+  setTimelineVariant(variant: TimelineVariant): void {
+    this.timelineVariant.set(variant);
+    void this.settings.set("timelineVariant", variant);
+  }
+
   private async load(): Promise<void> {
-    const [theme, accent] = await Promise.all([
+    const [theme, accent, timelineVariant] = await Promise.all([
       this.settings.get("theme"),
       this.settings.get("accent"),
+      this.settings.get("timelineVariant"),
     ]);
     if (isTheme(theme)) this.theme.set(theme);
     if (accent !== null && ACCENT_OPTIONS.some((a) => a.value === accent)) {
       this.accent.set(accent as Accent);
+    }
+    if (timelineVariant === "day" || timelineVariant === "week" || timelineVariant === "month") {
+      this.timelineVariant.set(timelineVariant);
     }
     this.applyTheme();
     this.applyAccent();

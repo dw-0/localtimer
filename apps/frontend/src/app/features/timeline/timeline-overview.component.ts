@@ -1,7 +1,8 @@
 // ponytail: throwaway showcase — timeline overview host: shared day selection +
 // variant state. Entry point is the header's Overview toggle.
-import { Component, signal } from "@angular/core";
+import { Component, inject, signal } from "@angular/core";
 import { dayOf } from "../../core/time";
+import { AppSettings } from "../settings/app-settings";
 import { TimelineWeekGrid } from "./timeline-week-grid.component";
 import { TimelineDayView } from "./timeline-day-view.component";
 import { TimelineMonthGrid } from "./timeline-month-grid.component";
@@ -13,15 +14,22 @@ import type { TimelineVariant } from "./timeline";
   templateUrl: "./timeline-overview.component.html",
 })
 export class TimelineOverview {
-  readonly variant = signal<TimelineVariant>("week");
+  private readonly settings = inject(AppSettings);
+
+  readonly variant = signal<TimelineVariant>(this.settings.timelineVariant());
   readonly selectedDay = signal(dayOf(new Date()));
 
   onDayChange(day: string): void {
     this.selectedDay.set(day);
   }
 
+  setVariant(variant: TimelineVariant): void {
+    this.variant.set(variant);
+    this.settings.setTimelineVariant(variant);
+  }
+
   onMonthDaySelected(day: string): void {
     this.selectedDay.set(day);
-    this.variant.set("day");
+    this.setVariant("day");
   }
 }
