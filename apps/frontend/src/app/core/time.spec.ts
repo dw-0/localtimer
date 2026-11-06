@@ -7,6 +7,7 @@ import {
   dayShift,
   daySummary,
   durationHms,
+  pad2,
   toLocalIso,
 } from "./time";
 
@@ -112,5 +113,14 @@ describe("dayShift", () => {
 describe("GOAL_SECONDS", () => {
   it("is the single 8 h day-goal constant (header chip and day-report budget share it)", () => {
     expect(GOAL_SECONDS).toBe(8 * 3600);
+  });
+});
+
+describe("pad2", () => {
+  it("zero-pads to two digits and passes longer values through", () => {
+    expect(pad2(0)).toBe("00");
+    expect(pad2(5)).toBe("05");
+    expect(pad2(42)).toBe("42");
+    expect(pad2(100)).toBe("100");
   });
 });

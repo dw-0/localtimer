@@ -1,14 +1,16 @@
 /** The day-goal both the header chip and the project day-report budget measure against. */
 export const GOAL_SECONDS = 8 * 3600;
 
+/** "7" -> "07" (and longer values unchanged); the one zero-pad helper. */
+export const pad2 = (n: number) => String(n).padStart(2, "0");
+
 /** Timer style: 7509 s -> "02:05:09". */
 export function durationHms(seconds: number): string {
   const s = Math.max(0, seconds);
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(h)}:${p(m)}:${p(sec)}`;
+  return `${pad2(h)}:${pad2(m)}:${pad2(sec)}`;
 }
 
 /** Per-day summary: 5045 s -> "1 h 24 min" (seconds dropped). */
@@ -16,7 +18,7 @@ export function daySummary(seconds: number): string {
   const s = Math.max(0, seconds);
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
-  return `${h} h ${String(m).padStart(2, "0")} min`;
+  return `${h} h ${pad2(m)} min`;
 }
 
 /** Day-goal chip: 14400 s -> "04:00" (unit-less clock form). */
@@ -24,14 +26,12 @@ export function goalProgress(seconds: number): string {
   const s = Math.max(0, seconds);
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(h)}:${p(m)}`;
+  return `${pad2(h)}:${pad2(m)}`;
 }
 
 /** A local Date as "10:05" (clock part only). */
 export function clock(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(d.getHours())}:${p(d.getMinutes())}`;
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
 /** "Today · 12:35" for the end-of-entry display in the edit dialog. */
@@ -89,25 +89,22 @@ export function dayLabel(day: string): string {
 /** Local YYYY-MM-DD of a stored ISO 8601 offset time or a local Date. */
 export function dayOf(v: string | Date): string {
   if (typeof v === "string") return v.slice(0, 10);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}`;
+  return `${v.getFullYear()}-${pad2(v.getMonth() + 1)}-${pad2(v.getDate())}`;
 }
 
 /** A local YYYY-MM-DD day shifted by whole days (calendar-safe). */
 export function dayShift(day: string, delta: number): string {
   const [yy, mm, dd] = day.split("-").map(Number);
   const d = new Date(yy, mm - 1, dd + delta);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
 /** Local "YYYY-MM-DDTHH:MM:SS" for a <input type="datetime-local" step="1">. */
 export function toLocalInput(d: Date | number): string {
   const v = new Date(d);
-  const p = (n: number) => String(n).padStart(2, "0");
   return (
-    `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}` +
-    `T${p(v.getHours())}:${p(v.getMinutes())}:${p(v.getSeconds())}`
+    `${v.getFullYear()}-${pad2(v.getMonth() + 1)}-${pad2(v.getDate())}` +
+    `T${pad2(v.getHours())}:${pad2(v.getMinutes())}:${pad2(v.getSeconds())}`
   );
 }
 
@@ -119,12 +116,11 @@ export function fromLocalInput(value: string): number | null {
 
 /** ISO 8601 with the local UTC offset (the storage format for `started_at`). */
 export function toLocalIso(d: Date): string {
-  const p = (n: number, w = 2) => String(n).padStart(w, "0");
   const off = -d.getTimezoneOffset();
   const sign = off >= 0 ? "+" : "-";
   return (
-    `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` +
-    `T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` +
-    `${sign}${p(Math.floor(Math.abs(off) / 60))}:${p(Math.abs(off) % 60)}`
+    `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` +
+    `T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}` +
+    `${sign}${pad2(Math.floor(Math.abs(off) / 60))}:${pad2(Math.abs(off) % 60)}`
   );
 }

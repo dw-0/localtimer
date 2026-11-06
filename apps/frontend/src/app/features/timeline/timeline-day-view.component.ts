@@ -22,7 +22,7 @@ import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { TimeEntry } from "../../../data/domain";
 import { TimeStore } from "../../../data/time-store";
-import { dayLabel, dayOf, dayShift, durationHms } from "../../core/time";
+import { dayLabel, dayOf, dayShift, durationHms, pad2 } from "../../core/time";
 import { EntryEditDialog } from "../entries/entry-edit-dialog.component";
 import { AppSettings } from "../settings/app-settings";
 import {
@@ -135,7 +135,7 @@ export class TimelineDayView {
   }
 
   hourLabel(h: number): string {
-    return `${String(h).padStart(2, "0")}:00`;
+    return `${pad2(h)}:00`;
   }
 
   colorOf(projectId: number | null): string {

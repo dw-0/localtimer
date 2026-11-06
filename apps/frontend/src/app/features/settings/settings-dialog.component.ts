@@ -26,7 +26,7 @@ import {
   ImportResolution,
 } from "../../../data/csv.service";
 import { TimeStore } from "../../../data/time-store";
-import { dayOf } from "../../core/time";
+import { dayOf, pad2 } from "../../core/time";
 import {
   ACCENT_OPTIONS,
   AppSettings,
@@ -46,10 +46,9 @@ const LAST_EXPORT_DIR_KEY = "localtimer.lastExportDir";
 
 /** `localtimer-YYYY-MM-DD-HHMMSS.csv`, local time. */
 function exportFileName(now = new Date()): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `localtimer-${dayOf(now)}-${p(now.getHours())}${p(
+  return `localtimer-${dayOf(now)}-${pad2(now.getHours())}${pad2(
     now.getMinutes(),
-  )}${p(now.getSeconds())}.csv`;
+  )}${pad2(now.getSeconds())}.csv`;
 }
 
 @Component({

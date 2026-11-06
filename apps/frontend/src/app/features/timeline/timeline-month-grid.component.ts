@@ -9,7 +9,7 @@ import {
 } from "@ng-icons/lucide";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { TimeStore } from "../../../data/time-store";
-import { dayLabel, dayOf } from "../../core/time";
+import { dayLabel, dayOf, pad2 } from "../../core/time";
 import {
   monthGridDays,
   projectBreakdown,
@@ -74,8 +74,7 @@ export class TimelineMonthGrid {
   readonly canNext = computed(() => {
     const [y, m] = this.selectedDay().split("-").map(Number);
     const d = new Date(y, m, 1);
-    const p = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-01` <= this.todayDay;
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-01` <= this.todayDay;
   });
 
   isFuture(day: string): boolean {
@@ -93,8 +92,7 @@ export class TimelineMonthGrid {
   monthNav(delta: number): void {
     const [y, m] = this.selectedDay().split("-").map(Number);
     const d = new Date(y, m - 1 + delta, 1);
-    const p = (n: number) => String(n).padStart(2, "0");
-    this.dayChange.emit(`${d.getFullYear()}-${p(d.getMonth() + 1)}-01`);
+    this.dayChange.emit(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}-01`);
   }
 
   today(): void {

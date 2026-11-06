@@ -1,5 +1,5 @@
 import { TimeEntry } from "../../../data/domain";
-import { dayOf, dayShift } from "../../core/time";
+import { dayOf, dayShift, pad2 } from "../../core/time";
 
 /** Seconds in a day — the day-local axis of every timeline variant. */
 export const DAY_SECONDS = 86400;
@@ -210,8 +210,7 @@ export function weekendStats(
 
 /** "09:05" for day-local seconds (minute precision). */
 export function secClock(sec: number): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(Math.floor(sec / 3600))}:${p(Math.floor((sec % 3600) / 60))}`;
+  return `${pad2(Math.floor(sec / 3600))}:${pad2(Math.floor((sec % 3600) / 60))}`;
 }
 
 export type TimelineVariant = "week" | "day" | "month";

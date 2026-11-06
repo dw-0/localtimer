@@ -28,6 +28,7 @@ import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
 import { TimeStore } from "../../../data/time-store";
 import {
+  GOAL_SECONDS,
   dayOf,
   durationHms,
   fromLocalInput,
@@ -48,7 +49,6 @@ import {
   describeSuggestions,
   type Suggestion,
 } from "./description-suggestions";
-import { GOAL_SECONDS } from "../../core/time";
 import { Timer } from "./timer";
 
 /** The two content views the header's segmented control switches between. */

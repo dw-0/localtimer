@@ -28,6 +28,7 @@ import {
   dayShift,
   daySummary,
   durationHms,
+  pad2,
   plainDayLabel,
 } from "../../core/time";
 import { EntryEditDialog } from "../entries/entry-edit-dialog.component";
@@ -183,7 +184,7 @@ export class TimelineWeekGrid {
   }
 
   hourLabel(h: number): string {
-    return `${String(h).padStart(2, "0")}:00`;
+    return `${pad2(h)}:00`;
   }
 
   colorOf(projectId: number | null): string {

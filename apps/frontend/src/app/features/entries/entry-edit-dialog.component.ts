@@ -20,6 +20,7 @@ import {
   clock,
   dayOf,
   durationHms,
+  pad2,
   parseDuration,
   toLocalIso,
 } from "../../core/time";
@@ -41,8 +42,6 @@ export interface EntryEditContext {
   entry?: TimeEntry;
   day?: string;
 }
-
-const p2 = (n: number) => String(n).padStart(2, "0");
 
 @Component({
   selector: "app-entry-edit-dialog",
@@ -143,14 +142,14 @@ export class EntryEditDialog {
   });
   readonly timeValue = computed(() => {
     const d = this.start();
-    return `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
   });
   readonly startDayText = computed(() => this.mdY(this.start()));
   readonly endDayText = computed(() => this.mdY(this.end()));
 
   /** Hint shown under start/end: local date as dd.mm.yyyy. */
   private mdY(d: Date): string {
-    return `${p2(d.getDate())}.${p2(d.getMonth() + 1)}.${d.getFullYear()}`;
+    return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`;
   }
 
   onDatePick(d: Date | null): void {
@@ -291,7 +290,7 @@ export class EntryEditDialog {
 
 function timeHm(iso: string): string {
   const d = new Date(iso);
-  return `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
 /** Seconds from `start` to `day` at local `h:m`, clamped to >= 0. */
