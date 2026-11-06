@@ -1,7 +1,7 @@
 import { bootstrapApplication } from "@angular/platform-browser";
 import { AppComponent } from "./app/app.component";
-import { suppressNativeContextMenu } from "./app/context-menu";
 import { appConfig } from "./app/app.config";
+import { suppressNativeContextMenu } from "./app/context-menu";
 import { EXECUTOR, createTauriExecutor, type Executor } from "./data/executor";
 
 const browserStub: Executor = {

@@ -8,7 +8,9 @@ export function suppressNativeContextMenu(e: MouseEvent): void {
   if (
     target instanceof HTMLElement &&
     (target.isContentEditable ||
-      target.closest("input, textarea, select, [contenteditable='true'], [contenteditable='']"))
+      target.closest(
+        "input, textarea, select, [contenteditable='true'], [contenteditable='']",
+      ))
   ) {
     return;
   }

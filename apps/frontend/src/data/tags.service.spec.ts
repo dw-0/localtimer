@@ -27,6 +27,19 @@ describe("TagsService", () => {
     expect(c.color).not.toBe(b.color);
   });
 
+  it("reuses the first freed palette color instead of drifting into an in-use one", async () => {
+    const a = await tags.create("A");
+    const b = await tags.create("B");
+    const c = await tags.create("C");
+    expect(a.color).not.toBe(b.color);
+    expect(b.color).not.toBe(c.color);
+    await tags.remove(a.id);
+    const d = await tags.create("D");
+    expect(d.color).toBe(a.color);
+    const all = await tags.list();
+    expect(new Set(all.map((t) => t.color)).size).toBe(all.length);
+  });
+
   it("rejects a duplicate label", async () => {
     await tags.create("Work");
     await expect(tags.create("Work")).rejects.toThrow();

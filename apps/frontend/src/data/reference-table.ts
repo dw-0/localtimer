@@ -103,9 +103,15 @@ export class ReferenceTable {
       .then((rows) => Object.fromEntries(rows.map((r) => [r.id, r.c])));
   }
 
+  /** First palette color no reference of this kind uses; cycles by count once the palette is fully in use. */
   private nextColor(): Promise<string> {
     return this.exec
-      .select<{ c: number }>(`SELECT COUNT(*) AS c FROM ${this.table}`)
-      .then((rows) => PALETTE[rows[0].c % PALETTE.length]);
+      .select<{ color: string | null }>(`SELECT color FROM ${this.table}`)
+      .then((rows) => {
+        const used = new Set(rows.map((r) => r.color));
+        const free = PALETTE.find((c) => !used.has(c));
+        if (free) return free;
+        return PALETTE[rows.length % PALETTE.length];
+      });
   }
 }
