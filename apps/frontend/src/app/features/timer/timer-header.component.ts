@@ -40,15 +40,14 @@ import {
   ReferenceManagerDialog,
 } from "../../shared/reference-manager-dialog.component";
 import { EntryEditDialog } from "../entries/entry-edit-dialog.component";
-import { ProjectBadge } from "../projects/project-badge.component";
 import { ProjectPicker } from "../projects/project-picker.component";
-import { SettingsDialog } from "../settings/settings-dialog.component";
-import { TagChip } from "../tags/tag-chip.component";
-import { TagPicker } from "../tags/tag-picker.component";
 import {
-  describeSuggestions,
-  type Suggestion,
-} from "./description-suggestions";
+  DescriptionSuggestion,
+  HLM_INPUT_CLASS,
+} from "../../shared/description-suggestion.component";
+import { SettingsDialog } from "../settings/settings-dialog.component";
+import { TagPicker } from "../tags/tag-picker.component";
+import { type Suggestion } from "./description-suggestions";
 import { Timer } from "./timer";
 
 /** The two content views the header's segmented control switches between. */
@@ -72,12 +71,11 @@ export type AppView = "ledger" | "overview";
   ],
   imports: [
     NgIcon,
-    ProjectBadge,
-    TagChip,
     HlmButton,
     HlmInput,
     TagPicker,
     ProjectPicker,
+    DescriptionSuggestion,
   ],
   templateUrl: "./timer-header.component.html",
 })
@@ -91,6 +89,7 @@ export class TimerHeader {
 
   /** Start-time editor overlaying the running clock. */
   @ViewChild("startInput") private startInput?: ElementRef<HTMLInputElement>;
+  @ViewChild("descSuggestion") private descSuggestion?: DescriptionSuggestion;
   readonly editingStart = signal(false);
   readonly startInputValue = signal("");
 
@@ -144,19 +143,11 @@ export class TimerHeader {
     this.showMonth.update((v) => !v);
   }
 
-  readonly inputFocused = signal(false);
-  /** Value at focus time; the list opens only on a real change, not on
-      focusing an input that already holds a matching description. */
-  private baselineDesc = "";
-  readonly activeSuggestion = signal(0);
-  readonly suggestions = computed(() =>
-    describeSuggestions(this.timer.description(), this.history()),
-  );
-  readonly showSuggestions = computed(
+  /** hlm base look + the header's tall, clear-button padding. */
+  readonly descInputClass = computed(
     () =>
-      this.inputFocused() &&
-      this.timer.description() !== this.baselineDesc &&
-      this.suggestions().length > 0,
+      `${HLM_INPUT_CLASS} h-10 pr-9` +
+      (this.running() ? " border-l-2 border-l-primary" : ""),
   );
 
   openTags(): void {
@@ -184,64 +175,37 @@ export class TimerHeader {
     });
   }
 
-  onDescFocus(): void {
-    this.inputFocused.set(true);
-    this.baselineDesc = this.timer.description();
-  }
-
-  onDescInput(v: string): void {
-    this.timer.setDescription(v);
-    this.inputFocused.set(true);
-    this.activeSuggestion.set(0);
-  }
-
-  /** Clear button: empties the description and keeps the input focused. */
-  clearDesc(input: HTMLInputElement): void {
-    this.timer.setDescription("");
-    this.activeSuggestion.set(0);
-    input.focus();
-  }
-
-  onDescKeydown(e: KeyboardEvent): void {
-    if (!this.showSuggestions()) return;
-    const n = this.suggestions().length;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      const d = e.key === "ArrowDown" ? 1 : -1;
-      this.activeSuggestion.update((i) => (i + d + n) % n);
-    } else if (e.key === "Escape") {
-      this.inputFocused.set(false);
-    }
-  }
-
-  /** Enter with the list open starts the highlighted suggestion.
-      While running, the timer keeps running: Enter just picks it. */
-  start(): void {
+  /**
+   * Enter (or the play button): start with the current description; the
+   * highlighted suggestion supplies its text when the list is open.
+   */
+  start(picked: Suggestion | null = null): void {
     if (this.timer.running()) {
-      if (this.showSuggestions()) {
-        this.pickSuggestion(
-          this.activeSuggestion(),
-          this.suggestions()[this.activeSuggestion()],
-        );
-      }
+      if (picked) this.pickSuggestion(picked);
       return;
     }
-    if (this.showSuggestions()) {
-      const s = this.suggestions()[this.activeSuggestion()];
-      // the click-vs-Enter asymmetry: a clicked row was highlighted first, so
-      // this keeps the clicked one
-      if (s) this.timer.setDescription(s.description);
-    }
-    this.inputFocused.set(false);
+    if (picked) this.timer.setDescription(picked.description);
+    this.descSuggestion?.closeList();
     this.timer.start();
   }
 
-  /** Clicked row: apply it (project/tags ride along), close the list, start if idle. */
-  pickSuggestion(_index: number, s: Suggestion): void {
+  /** Clear button: empties the description and keeps the input focused. */
+  clearDesc(): void {
+    this.timer.setDescription("");
+    this.descSuggestion?.closeList();
+    this.descSuggestion?.focus();
+  }
+
+  /**
+   * Clicked row: apply it (project/tags ride along), close the list, start
+   * if idle. The component highlights the clicked row first, so a clicked
+   * row and the next Enter's pick agree.
+   */
+  pickSuggestion(s: Suggestion): void {
     this.timer.setDescription(s.description);
     this.timer.setProject(s.projectId); // the row's own project rides along
     this.timer.setTags(s.tagIds); // the row's own tags ride along
-    this.inputFocused.set(false);
+    this.descSuggestion?.closeList();
     // Direct, with the picked row's values: not this.start(), which would
     // re-read the list (indices shift once the query is the full match) and,
     // while running, never close the list.

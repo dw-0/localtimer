@@ -58,15 +58,12 @@ import {
   toLocalIso,
 } from "../../core/time";
 import { reportFailure, safeRun } from "../../shared/errors";
+import { DescriptionSuggestion } from "../../shared/description-suggestion.component";
 import { ReferenceCreateDialog } from "../../shared/reference-create-dialog.component";
 import { ProjectBadge } from "../projects/project-badge.component";
 import { TagChip } from "../tags/tag-chip.component";
-import {
-  describeSuggestions,
-  type Suggestion,
-} from "../timer/description-suggestions";
+import { type Suggestion } from "../timer/description-suggestions";
 import { Timer } from "../timer/timer";
-import { DescriptionSuggestionList } from "./description-suggestion-list.component";
 import {
   endSeconds,
   EntryEditDialog,
@@ -152,7 +149,7 @@ export interface RefTarget {
     NgIcon,
     ProjectBadge,
     TagChip,
-    DescriptionSuggestionList,
+    DescriptionSuggestion,
     HlmCalendar,
     HlmContextMenuImports,
     HlmDropdownMenuImports,
@@ -190,20 +187,6 @@ export class EntryList {
    *  write them when they actually differ. */
   private readonly descEditOriginalProject = signal<number | null>(null);
   private readonly descEditOriginalTags = signal<number[]>([]);
-  /** Header-style autocomplete for the inline description input: the list
-   *  opens on a real change from the value at focus, not on plain focus. */
-  readonly descInputFocused = signal(false);
-  private readonly descSuggestionBaseline = signal("");
-  readonly activeDescSuggestion = signal(0);
-  readonly descSuggestions = computed(() =>
-    describeSuggestions(this.descEditText(), this.store.suggestionHistory()),
-  );
-  readonly showDescSuggestions = computed(
-    () =>
-      this.descInputFocused() &&
-      this.descEditText() !== this.descSuggestionBaseline() &&
-      this.descSuggestions().length > 0,
-  );
   /** The entry a right-click context menu was opened on, if any
    *  (duplicate/delete act on the whole entry). */
   readonly contextMenuEntry = signal<TimeEntry | null>(null);
@@ -241,9 +224,8 @@ export class EntryList {
   /** At most one inline time editor exists at a time (child + single rows). */
   private readonly timeStartInput =
     viewChild<ElementRef<HTMLInputElement>>("timeStartInput");
-  /** At most one inline description input exists at a time. */
-  private readonly descInput =
-    viewChild<ElementRef<HTMLInputElement>>("descInput");
+  /** The active inline description editor (at most one at a time). */
+  private readonly descSuggestion = viewChild(DescriptionSuggestion);
 
   /** Inline-edit one entry's description (single or child row). */
   startDescEditEntry(entry: TimeEntry): void {
@@ -253,7 +235,7 @@ export class EntryList {
     this.descEditOriginalProject.set(entry.projectId);
     this.descEditOriginalTags.set(entry.tagIds);
     this.descEditText.set(entry.description);
-    this.focusLatestInput(() => this.descInput());
+    this.focusLatestInput(() => this.descSuggestion());
   }
 
   /** Inline-edit the shared description of a multi-entry group (group row). */
@@ -264,32 +246,40 @@ export class EntryList {
     this.descEditOriginalProject.set(group.projectId);
     this.descEditOriginalTags.set(group.tagIds);
     this.descEditText.set(group.description);
-    this.focusLatestInput(() => this.descInput());
+    this.focusLatestInput(() => this.descSuggestion());
   }
 
   // `autofocus` in a template sets the property after insertion, which browsers
   // ignore — focus the freshly rendered input explicitly.
   private focusLatestInput(
-    getRef: () => ElementRef<HTMLInputElement> | HTMLElement | null | undefined,
+    getRef: () =>
+      | ElementRef<HTMLInputElement>
+      | HTMLElement
+      | DescriptionSuggestion
+      | null
+      | undefined,
   ): void {
     runInInjectionContext(this.injector, () =>
       afterNextRender(() => {
         const ref = getRef();
+        if (!ref) return;
+        if (ref instanceof DescriptionSuggestion) {
+          ref.focus();
+          return;
+        }
         // dev JIT hands back an ElementRef, AOT the element itself
         const el =
           ref instanceof HTMLElement
             ? (ref as unknown as HTMLInputElement)
-            : ref?.nativeElement;
+            : ref.nativeElement;
         el?.focus();
         el?.select();
       }),
     );
   }
 
-  onDescInput(e: Event): void {
-    this.descEditText.set((e.target as HTMLInputElement).value);
-    this.descInputFocused.set(true);
-    this.activeDescSuggestion.set(0);
+  onDescText(v: string): void {
+    this.descEditText.set(v);
   }
 
   /** Inline-edit an entry's start day/time, end day/time and duration. */
@@ -465,42 +455,15 @@ export class EntryList {
     this.timeEditId.set(null);
   }
 
-  onDescFocus(): void {
-    this.descInputFocused.set(true);
-    this.descSuggestionBaseline.set(this.descEditText());
-  }
-
-  /** Arrow keys move the highlighted suggestion while the list is open. */
-  onDescKeydown(e: KeyboardEvent): void {
-    if (!this.showDescSuggestions()) return;
-    const n = this.descSuggestions().length;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      const d = e.key === "ArrowDown" ? 1 : -1;
-      this.activeDescSuggestion.update((i) => (i + d + n) % n);
-    }
-  }
-
-  /** Escape: close the suggestion list if open, else cancel the edit. */
-  onDescEscape(): void {
-    if (this.showDescSuggestions()) this.descInputFocused.set(false);
-    else this.cancelDescEdit();
-  }
-
   /** Enter: pick the highlighted suggestion if the list is open, else commit. */
-  onDescEnter(): void {
-    if (this.showDescSuggestions()) {
-      const s = this.descSuggestions()[this.activeDescSuggestion()];
-      if (s) safeRun("Update failed", () => this.pickDescSuggestion(s));
-    } else {
-      safeRun("Update failed", () => this.commitDescEdit());
-    }
+  onDescEnter(s: Suggestion | null): void {
+    if (s) safeRun("Update failed", () => this.pickDescSuggestion(s));
+    else safeRun("Update failed", () => this.commitDescEdit());
   }
 
   /** Picked suggestion: its description, project and tags ride along —
    *  same as the header's picker. */
   async pickDescSuggestion(s: Suggestion): Promise<void> {
-    this.descInputFocused.set(false);
     this.descEditText.set(s.description);
     await this.commitDescEdit(s);
   }

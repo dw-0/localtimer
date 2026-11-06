@@ -325,26 +325,17 @@
                         class="flex min-h-12 min-w-0 flex-col justify-center gap-1.5"
                         [class.flex-1]="descEditAnchor() === 'g:' + g.key">
                         @if (descEditAnchor() === "g:" + g.key) {
-                          <div class="relative min-w-0">
-                            <input
-                              #descInput
-                              class="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
-                              (click)="$event.stopPropagation()"
-                              (focus)="onDescFocus()"
-                              (input)="onDescInput($event)"
-                              (blur)="commitDescEdit()"
-                              (keydown)="onDescKeydown($event)"
-                              (keydown.enter)="onDescEnter()"
-                              (keydown.escape)="onDescEscape()"
-                              [attr.aria-label]="'Edit description'"
-                              [value]="descEditText()" />
-                            @if (showDescSuggestions()) {
-                              <app-desc-suggestion-list
-                                [suggestions]="descSuggestions()"
-                                [active]="activeDescSuggestion()"
-                                (picked)="pickDescSuggestion($event)" />
-                            }
-                          </div>
+                          <app-desc-suggestion
+                            [text]="descEditText()"
+                            (textChange)="onDescText($event)"
+                            [history]="store.suggestionHistory()"
+                            ariaLabel="Edit description"
+                            inputClass="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
+                            [stopClick]="true"
+                            (pick)="pickDescSuggestion($event)"
+                            (enter)="onDescEnter($event)"
+                            (escape)="cancelDescEdit()"
+                            (inputBlur)="commitDescEdit()" />
                         } @else {
                           <span
                             class="cursor-pointer truncate text-sm"
@@ -403,26 +394,17 @@
                               class="flex min-h-12 min-w-0 flex-col justify-center gap-1.5"
                               [class.flex-1]="descEditAnchor() === 'e:' + e.id">
                               @if (descEditAnchor() === "e:" + e.id) {
-                                <div class="relative min-w-0">
-                                  <input
-                                    #descInput
-                                    class="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
-                                    (click)="$event.stopPropagation()"
-                                    (focus)="onDescFocus()"
-                                    (input)="onDescInput($event)"
-                                    (blur)="commitDescEdit()"
-                                    (keydown)="onDescKeydown($event)"
-                                    (keydown.enter)="onDescEnter()"
-                                    (keydown.escape)="onDescEscape()"
-                                    [attr.aria-label]="'Edit description'"
-                                    [value]="descEditText()" />
-                                  @if (showDescSuggestions()) {
-                                    <app-desc-suggestion-list
-                                      [suggestions]="descSuggestions()"
-                                      [active]="activeDescSuggestion()"
-                                      (picked)="pickDescSuggestion($event)" />
-                                  }
-                                </div>
+                                <app-desc-suggestion
+                                  [text]="descEditText()"
+                                  (textChange)="onDescText($event)"
+                                  [history]="store.suggestionHistory()"
+                                  ariaLabel="Edit description"
+                                  inputClass="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
+                                  [stopClick]="true"
+                                  (pick)="pickDescSuggestion($event)"
+                                  (enter)="onDescEnter($event)"
+                                  (escape)="cancelDescEdit()"
+                                  (inputBlur)="commitDescEdit()" />
                               } @else {
                                 <span
                                   class="cursor-pointer truncate text-sm"
@@ -575,26 +557,17 @@
                         descEditAnchor() === 'e:' + g.entries[0].id
                       ">
                       @if (descEditAnchor() === "e:" + g.entries[0].id) {
-                        <div class="relative min-w-0">
-                          <input
-                            #descInput
-                            class="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
-                            (click)="$event.stopPropagation()"
-                            (focus)="onDescFocus()"
-                            (input)="onDescInput($event)"
-                            (blur)="commitDescEdit()"
-                            (keydown)="onDescKeydown($event)"
-                            (keydown.enter)="onDescEnter()"
-                            (keydown.escape)="onDescEscape()"
-                            [attr.aria-label]="'Edit description'"
-                            [value]="descEditText()" />
-                          @if (showDescSuggestions()) {
-                            <app-desc-suggestion-list
-                              [suggestions]="descSuggestions()"
-                              [active]="activeDescSuggestion()"
-                              (picked)="pickDescSuggestion($event)" />
-                          }
-                        </div>
+                        <app-desc-suggestion
+                          [text]="descEditText()"
+                          (textChange)="onDescText($event)"
+                          [history]="store.suggestionHistory()"
+                          ariaLabel="Edit description"
+                          inputClass="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
+                          [stopClick]="true"
+                          (pick)="pickDescSuggestion($event)"
+                          (enter)="onDescEnter($event)"
+                          (escape)="cancelDescEdit()"
+                          (inputBlur)="commitDescEdit()" />
                       } @else {
                         <span
                           class="cursor-pointer truncate text-sm"

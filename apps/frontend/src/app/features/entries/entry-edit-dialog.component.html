@@ -7,54 +7,21 @@
     }
   </hlm-dialog-header>
 
-  <div class="relative flex min-w-0 flex-col gap-1.5 text-sm">
+  <div class="flex min-w-0 flex-col gap-1.5 text-sm">
+    <!-- eslint-disable @angular-eslint/template/label-has-associated-control -->
+    <!-- the input lives inside app-desc-suggestion, which this rule can't see -->
     <label class="flex min-w-0 flex-col gap-1.5">
       <span hlmLabel>Description</span>
-      <input
-        hlmInput
-        autocomplete="off"
-        autocorrect="off"
-        class="h-9"
+      <app-desc-suggestion
+        [text]="desc()"
+        (textChange)="onDescInput($event)"
+        [history]="store.suggestionHistory()"
+        [inputClass]="descInputClass"
         placeholder="(no description)"
-        [value]="desc()"
-        (input)="onDescInput($any($event.target).value)"
-        (keydown)="onDescKeydown($event)"
-        (focus)="onDescFocus()"
-        (blur)="descFocused.set(false)" />
+        (pick)="pickSuggestion($event)"
+        (enter)="onDescEnter($event)" />
     </label>
-    @if (showSuggestions()) {
-      <ul
-        role="listbox"
-        class="absolute top-full left-0 z-50 mt-1 max-h-72 w-full overflow-auto rounded-md border bg-popover text-popover-foreground shadow-md">
-        @for (
-          s of suggestions();
-          track s.description + "\u0000" + (s.projectId ?? 0);
-          let i = $index
-        ) {
-          <li
-            [attr.role]="'option'"
-            [attr.aria-selected]="i === activeSuggestion()">
-            <button
-              type="button"
-              class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
-              [class.bg-muted]="i === activeSuggestion()"
-              (mousedown)="$event.preventDefault()"
-              (click)="pickSuggestion(s)">
-              <span class="min-w-0 flex-1 truncate">{{ s.description }}</span>
-              <span class="flex shrink-0 flex-wrap items-center gap-1">
-                @if (s.projectId !== null) {
-                  <app-project-badge
-                    [project]="store.projectDisplay(s.projectId)" />
-                }
-                @for (id of s.tagIds; track id) {
-                  <app-tag-chip [tag]="store.tagDisplay(id)" />
-                }
-              </span>
-            </button>
-          </li>
-        }
-      </ul>
-    }
+    <!-- eslint-enable @angular-eslint/template/label-has-associated-control -->
   </div>
 
   <div class="flex min-w-0 flex-col gap-1.5 text-sm">

@@ -25,14 +25,10 @@ import {
   toLocalIso,
 } from "../../core/time";
 import { reportFailure } from "../../shared/errors";
-import { ProjectBadge } from "../projects/project-badge.component";
+import { DescriptionSuggestion, HLM_INPUT_CLASS } from "../../shared/description-suggestion.component";
 import { ProjectPicker } from "../projects/project-picker.component";
-import { TagChip } from "../tags/tag-chip.component";
 import { TagPicker } from "../tags/tag-picker.component";
-import {
-  describeSuggestions,
-  type Suggestion,
-} from "../timer/description-suggestions";
+import { type Suggestion } from "../timer/description-suggestions";
 
 /**
  * What the opener passes to the dialog: with `entry` it edits that entry;
@@ -58,8 +54,7 @@ export interface EntryEditContext {
     HlmLabel,
     HlmPopoverImports,
     NgIcon,
-    TagChip,
-    ProjectBadge,
+    DescriptionSuggestion,
     TagPicker,
     ProjectPicker,
   ],
@@ -88,22 +83,9 @@ export class EntryEditDialog {
   readonly projectId = signal<number | null>(this.entry?.projectId ?? null);
   readonly confirming = signal(false);
 
-  // --- description autocomplete (same source as the timer header) ----
-  /** Value at focus time; suggestions only appear once the user actually
-      changes it, so the autofocused input opens without a list for its
-      own value. */
-  private baselineDesc = "";
-  readonly descFocused = signal(false);
-  readonly activeSuggestion = signal(0);
-  readonly suggestions = computed(() =>
-    describeSuggestions(this.desc(), this.store.suggestionHistory()),
-  );
-  readonly showSuggestions = computed(
-    () =>
-      this.descFocused() &&
-      this.desc() !== this.baselineDesc &&
-      this.suggestions().length > 0,
-  );
+  // --- description autocomplete (shared component, same source as the
+  // --- timer header; the input opens without a list for its own value) ---
+  readonly descInputClass = HLM_INPUT_CLASS + " h-9";
 
   /** Display text of the duration input; durSecs is its parsed value. */
   readonly durText = signal(
@@ -226,30 +208,12 @@ export class EntryEditDialog {
     this.durText.set(durationHms(this.durSecs()));
   }
 
-  onDescFocus(): void {
-    this.descFocused.set(true);
-    this.baselineDesc = this.desc();
-  }
-
   onDescInput(v: string): void {
     this.desc.set(v);
-    this.descFocused.set(true);
-    this.activeSuggestion.set(0);
   }
 
-  onDescKeydown(e: KeyboardEvent): void {
-    if (!this.showSuggestions()) return;
-    const n = this.suggestions().length;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      const d = e.key === "ArrowDown" ? 1 : -1;
-      this.activeSuggestion.update((i) => (i + d + n) % n);
-    } else if (e.key === "Escape") {
-      this.descFocused.set(false);
-    } else if (e.key === "Enter") {
-      const s = this.suggestions()[this.activeSuggestion()];
-      if (s) this.pickSuggestion(s);
-    }
+  onDescEnter(s: Suggestion | null): void {
+    if (s) this.pickSuggestion(s);
   }
 
   /** Apply the picked suggestion; its project and tags ride along. */
@@ -257,7 +221,6 @@ export class EntryEditDialog {
     this.desc.set(s.description);
     this.projectId.set(s.projectId);
     this.tagIds.set(s.tagIds);
-    this.descFocused.set(false);
   }
 
   close(): void {

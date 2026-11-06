@@ -93,23 +93,17 @@
   <!-- row 2: the timer; the tag picker stays put across start/stop -->
   <div class="flex w-full items-center gap-3">
     <div class="relative min-w-0 flex-1">
-      <input
-        #descInput
-        hlmInput
-        autocomplete="off"
-        autocorrect="off"
-        class="h-10 pr-9"
-        [class.border-l-2]="running()"
-        [class.border-l-primary]="running()"
+      <app-desc-suggestion
+        #descSuggestion
+        [text]="timer.description()"
+        (textChange)="timer.setDescription($event)"
+        [history]="history()"
         [placeholder]="
           running() ? 'no description ...' : 'What are you working on?'
         "
-        [value]="timer.description()"
-        (input)="onDescInput($any($event.target).value)"
-        (keydown)="onDescKeydown($event)"
-        (keydown.enter)="start()"
-        (focus)="onDescFocus()"
-        (blur)="inputFocused.set(false)" />
+        [inputClass]="descInputClass()"
+        (pick)="pickSuggestion($event)"
+        (enter)="start($event)" />
       @if (timer.description()) {
         <button
           type="button"
@@ -118,42 +112,9 @@
           size="icon"
           class="absolute top-1/2 right-2 size-6 -translate-y-1/2 cursor-pointer"
           [attr.aria-label]="'Clear description'"
-          (click)="clearDesc(descInput)">
+          (click)="clearDesc()">
           <ng-icon name="lucideX" class="size-4" />
         </button>
-      }
-      @if (showSuggestions()) {
-        <ul
-          role="listbox"
-          class="absolute top-full left-0 z-50 mt-1 max-h-72 w-full overflow-auto rounded-md border bg-popover text-popover-foreground shadow-md">
-          @for (
-            s of suggestions();
-            track s.description + "\u0000" + (s.projectId ?? 0);
-            let i = $index
-          ) {
-            <li
-              [attr.role]="'option'"
-              [attr.aria-selected]="i === activeSuggestion()">
-              <button
-                type="button"
-                class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
-                [class.bg-muted]="i === activeSuggestion()"
-                (mousedown)="$event.preventDefault()"
-                (click)="pickSuggestion(i, s)">
-                <span class="min-w-0 flex-1 truncate">{{ s.description }}</span>
-                <span class="flex shrink-0 flex-wrap items-center gap-1">
-                  @if (s.projectId !== null) {
-                    <app-project-badge
-                      [project]="store.projectDisplay(s.projectId)" />
-                  }
-                  @for (id of s.tagIds; track id) {
-                    <app-tag-chip [tag]="store.tagDisplay(id)" />
-                  }
-                </span>
-              </button>
-            </li>
-          }
-        </ul>
       }
     </div>
     <app-project-picker
