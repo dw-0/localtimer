@@ -155,7 +155,7 @@
         </hlm-dropdown-menu-sub>
       </ng-template>
       <ng-template #chipRow let-t>
-        <span class="flex min-w-0 flex-wrap items-center gap-1">
+        <span class="flex min-w-0 flex-wrap items-center gap-1 empty:hidden">
           @if (t.projectId !== null) {
             <span
               [hlmDropdownMenuTrigger]="projectMenu"
@@ -322,7 +322,7 @@
                         }
                       </button>
                       <div
-                        class="flex min-h-12 min-w-0 flex-col justify-center gap-1"
+                        class="flex min-h-12 min-w-0 flex-col justify-center gap-1.5"
                         [class.flex-1]="descEditAnchor() === 'g:' + g.key">
                         @if (descEditAnchor() === "g:" + g.key) {
                           <div class="relative min-w-0">
@@ -400,7 +400,7 @@
                             [hlmContextMenuTrigger]="entryMenu"
                             (contextmenu)="setContextMenuEntry(e)">
                             <div
-                              class="flex min-h-12 min-w-0 flex-col justify-center gap-1"
+                              class="flex min-h-12 min-w-0 flex-col justify-center gap-1.5"
                               [class.flex-1]="descEditAnchor() === 'e:' + e.id">
                               @if (descEditAnchor() === "e:" + e.id) {
                                 <div class="relative min-w-0">
@@ -570,7 +570,7 @@
                     [hlmContextMenuTrigger]="entryMenu"
                     (contextmenu)="setContextMenuEntry(g.entries[0])">
                     <div
-                      class="flex min-h-12 min-w-0 flex-col justify-center gap-1"
+                      class="flex min-h-12 min-w-0 flex-col justify-center gap-1.5"
                       [class.flex-1]="
                         descEditAnchor() === 'e:' + g.entries[0].id
                       ">
