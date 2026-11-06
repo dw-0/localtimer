@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "permission": [
+    {
+      "identifier": "db-transaction",
+      "description": "Executes a batch of parameterized statements on one connection, atomically (single COMMIT/ROLLBACK point).",
+      "commands": { "allow": ["db_transaction"] }
+    }
+  ]
+}

@@ -26,6 +26,21 @@ fn sql_database() -> &'static str {
 fn db_name() -> String {
     sql_database().to_string()
 }
+// Executes every statement on one connection, atomically: the plugin-sql
+// surface (select/execute) routes each command to an arbitrary pooled
+// connection, so multi-statement writes can neither stay on one connection
+// nor roll back. This command owns the connection for its whole body —
+// BEGIN IMMEDIATE, all statements, one COMMIT/ROLLBACK point.
+#[tauri::command]
+async fn db_transaction(
+    app: AppHandle,
+    statements: Vec<(String, Vec<serde_json::Value>)>,
+) -> tauri::Result<()> {
+    let data_dir = app.path().app_data_dir()?;
+    let path = localtimer::db::db_file_path(&data_dir, cfg!(debug_assertions));
+    localtimer::db::run_transaction(&path, &statements)
+        .map_err(|e| tauri::Error::Io(std::io::Error::other(e)))
+}
 
 // One window creation path: called from setup(), the tray "open" item,
 // and RunEvent::Reopen (macOS dock click). The label must stay "main" —
@@ -140,7 +155,7 @@ fn main() {
                 )
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![db_name])
+        .invoke_handler(tauri::generate_handler![db_name, db_transaction])
         .setup(|app| {
             create_main_window(app.handle())?;
             setup_tray(app.handle())?;
