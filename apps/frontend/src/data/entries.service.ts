@@ -40,13 +40,16 @@ export class EntriesService {
 
   /** The WINDOW_DAYS page of entries ending just before the given day. */
   async listOlderPage(beforeDay: string): Promise<TimeEntry[]> {
-    return this.selectEntries(
-      "WHERE e.started_at < ? AND e.started_at >= ?",
-      [`${beforeDay}T`, `${dayShift(beforeDay, -WINDOW_DAYS)}T`],
-    );
+    return this.selectEntries("WHERE e.started_at < ? AND e.started_at >= ?", [
+      `${beforeDay}T`,
+      `${dayShift(beforeDay, -WINDOW_DAYS)}T`,
+    ]);
   }
 
-  private selectEntries(where: string, params: SqlParam[]): Promise<TimeEntry[]> {
+  private selectEntries(
+    where: string,
+    params: SqlParam[],
+  ): Promise<TimeEntry[]> {
     return this.exec
       .select<EntryRow>(
         `SELECT e.id, e.description, e.started_at, e.duration, e.project_id,

@@ -9,10 +9,7 @@ import {
 } from "@ng-icons/lucide";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { TimeStore } from "../../../data/time-store";
-import {
-  dayLabel,
-  dayOf,
-} from "../../core/time";
+import { dayLabel, dayOf } from "../../core/time";
 import {
   monthGridDays,
   projectBreakdown,
@@ -34,7 +31,9 @@ interface MonthCell {
 
 @Component({
   selector: "app-timeline-month-grid",
-  providers: [provideIcons({ lucideCalendar, lucideChevronLeft, lucideChevronRight })],
+  providers: [
+    provideIcons({ lucideCalendar, lucideChevronLeft, lucideChevronRight }),
+  ],
   imports: [HlmButton, NgIcon, VariantSwitcher],
   templateUrl: "./timeline-month-grid.component.html",
 })

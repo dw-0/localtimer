@@ -228,15 +228,29 @@
    (strongest is (0,3,0): .dark\:hover\:*:is(.dark *):hover); filled days keep
    their own fill. Kept here so spartan-ui/calendar stays byte-identical to the
    CLI scaffold and survives `npm run frontend:spartan:migrate`. */
-hlm-calendar[data-slot="calendar"] table td > button:not([data-selected-single]):not([data-range-start]):not([data-range-end]):not([data-range-middle]):not([data-today]):hover {
+hlm-calendar[data-slot="calendar"]
+  table
+  td
+  > button:not([data-selected-single]):not([data-range-start]):not(
+    [data-range-end]
+  ):not([data-range-middle]):not([data-today]):hover {
   background-color: color-mix(in oklab, var(--primary) 10%, transparent);
   color: var(--foreground);
 }
-:root.dark hlm-calendar[data-slot="calendar"] table td > button:not([data-selected-single]):not([data-range-start]):not([data-range-end]):not([data-range-middle]):not([data-today]):hover {
+:root.dark
+  hlm-calendar[data-slot="calendar"]
+  table
+  td
+  > button:not([data-selected-single]):not([data-range-start]):not(
+    [data-range-end]
+  ):not([data-range-middle]):not([data-today]):hover {
   background-color: color-mix(in oklab, var(--primary) 15%, transparent);
 }
 /* Selected day keeps its accent fill on hover instead of the ghost muted gray. */
-hlm-calendar[data-slot="calendar"] table td > button[data-selected-single]:hover,
+hlm-calendar[data-slot="calendar"]
+  table
+  td
+  > button[data-selected-single]:hover,
 hlm-calendar[data-slot="calendar"] table td > button[data-range-start]:hover,
 hlm-calendar[data-slot="calendar"] table td > button[data-range-end]:hover {
   background-color: var(--primary);

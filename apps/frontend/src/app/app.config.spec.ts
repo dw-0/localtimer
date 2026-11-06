@@ -1,9 +1,8 @@
-import { TestBed } from "@angular/core/testing";
 import { bootstrapApplication } from "@angular/platform-browser";
 import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
 import { EXECUTOR } from "../data/executor";
-import { HomeView } from "./home.component";
 import { appConfig } from "./app.config";
+import { HomeView } from "./home.component";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -28,6 +27,8 @@ describe("appConfig", () => {
     });
     await flush();
     await flush();
-    expect(document.querySelector('input[placeholder^="What are you working on"]')).toBeTruthy();
+    expect(
+      document.querySelector('input[placeholder^="What are you working on"]'),
+    ).toBeTruthy();
   });
 });

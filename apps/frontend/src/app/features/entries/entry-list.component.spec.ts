@@ -218,9 +218,7 @@ describe("EntryList", () => {
     expect(multi.textContent).toContain("01:00:00"); // summed 1800 + 1800
     expect(multi.textContent).toContain("work"); // group tag
 
-    const single = day.querySelector(
-      '[data-entry-row]',
-    ) as HTMLElement;
+    const single = day.querySelector("[data-entry-row]") as HTMLElement;
     expect(single.textContent).toContain("00:15:00");
     expect(single.textContent).toContain("deep");
   });
@@ -240,16 +238,16 @@ describe("EntryList", () => {
     const day = el.querySelector("section") as HTMLElement;
     const header = day.querySelector("button") as HTMLElement;
     expect(header.getAttribute("aria-expanded")).toBe("true");
-    expect(day.querySelector('[data-entry-row]')).toBeTruthy();
+    expect(day.querySelector("[data-entry-row]")).toBeTruthy();
 
     header.click();
     fixture.detectChanges();
     expect(header.getAttribute("aria-expanded")).toBe("false");
-    expect(day.querySelector('[data-entry-row]')).toBeNull(); // content removed from the DOM
+    expect(day.querySelector("[data-entry-row]")).toBeNull(); // content removed from the DOM
 
     header.click();
     fixture.detectChanges();
-    expect(day.querySelector('[data-entry-row]')).toBeTruthy();
+    expect(day.querySelector("[data-entry-row]")).toBeTruthy();
   });
 
   it("the day header offers a report button that opens the per-project day report", async () => {
@@ -311,7 +309,7 @@ describe("EntryList", () => {
     await flush();
 
     expect(header.getAttribute("aria-expanded")).toBe("true");
-    expect(day.querySelector('[data-entry-row]')).toBeTruthy();
+    expect(day.querySelector("[data-entry-row]")).toBeTruthy();
   });
 
   it("shows a single entry as a flat row with its duration in timer format", async () => {
@@ -388,9 +386,9 @@ describe("EntryList", () => {
     const el = fixture.nativeElement as HTMLElement;
     const daySections = [...el.querySelectorAll("section")] as HTMLElement[];
     expect(daySections).toHaveLength(3);
-    expect(
-      daySections.every((d) => d.querySelector('[data-entry-row]')),
-    ).toBe(true); // all days start open
+    expect(daySections.every((d) => d.querySelector("[data-entry-row]"))).toBe(
+      true,
+    ); // all days start open
 
     // right-clicking a day header opens the context menu (CDK overlay in body)
     const dayHeader = daySections[0].querySelector("button") as HTMLElement;
@@ -405,9 +403,9 @@ describe("EntryList", () => {
     const list = fixture.componentInstance;
     list.collapseAll();
     fixture.detectChanges();
-    expect(
-      daySections.every((d) => !d.querySelector('[data-entry-row]')),
-    ).toBe(true);
+    expect(daySections.every((d) => !d.querySelector("[data-entry-row]"))).toBe(
+      true,
+    );
 
     // re-open one day, then the menu offers Expand all again
     daySections[1].querySelector("button")!.click();
@@ -421,16 +419,16 @@ describe("EntryList", () => {
 
     list.expandAll();
     fixture.detectChanges();
-    expect(
-      daySections.every((d) => d.querySelector('[data-entry-row]')),
-    ).toBe(true);
+    expect(daySections.every((d) => d.querySelector("[data-entry-row]"))).toBe(
+      true,
+    );
   });
 
   it("right-clicking a single entry row offers Edit, Duplicate and Delete", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
-    const row = el.querySelector('[data-entry-row]') as HTMLElement;
+    const row = el.querySelector("[data-entry-row]") as HTMLElement;
     row.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -453,7 +451,7 @@ describe("EntryList", () => {
     ).click(); // expand the group to reveal its child rows
     fixture.detectChanges();
     const child = el.querySelector(
-      '[data-group] [data-entry-row]',
+      "[data-group] [data-entry-row]",
     ) as HTMLElement;
     child.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
@@ -470,7 +468,7 @@ describe("EntryList", () => {
     const el = fixture.nativeElement as HTMLElement;
     const original = store.entries()[0];
     const before = store.entries().length;
-    const row = el.querySelector('[data-entry-row]') as HTMLElement;
+    const row = el.querySelector("[data-entry-row]") as HTMLElement;
     row.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -497,7 +495,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
-    const row = el.querySelector('[data-entry-row]') as HTMLElement;
+    const row = el.querySelector("[data-entry-row]") as HTMLElement;
     row.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -523,7 +521,7 @@ describe("EntryList", () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
     expect(store.entries().length).toBe(1);
-    const row = el.querySelector('[data-entry-row]') as HTMLElement;
+    const row = el.querySelector("[data-entry-row]") as HTMLElement;
     row.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -549,7 +547,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800);
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
-    const group = el.querySelector('[data-group-row]') as HTMLElement;
+    const group = el.querySelector("[data-group-row]") as HTMLElement;
     group.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -571,7 +569,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800);
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
-    const group = el.querySelector('[data-group-row]') as HTMLElement;
+    const group = el.querySelector("[data-group-row]") as HTMLElement;
     group.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -595,7 +593,7 @@ describe("EntryList", () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
     expect(store.entries().length).toBe(2);
-    const group = el.querySelector('[data-group-row]') as HTMLElement;
+    const group = el.querySelector("[data-group-row]") as HTMLElement;
     group.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -619,7 +617,7 @@ describe("EntryList", () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
     const c = fixture.componentInstance;
-    const group = el.querySelector('[data-group-row]') as HTMLElement;
+    const group = el.querySelector("[data-group-row]") as HTMLElement;
     group.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -735,7 +733,7 @@ describe("EntryList", () => {
     fixture.detectChanges();
 
     expect(group.getAttribute("data-state")).toBeNull(); // no spartan collapsible any more
-    expect(group.querySelector('[data-entry-row]')).toBeTruthy(); // children now in the DOM
+    expect(group.querySelector("[data-entry-row]")).toBeTruthy(); // children now in the DOM
     expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
   });
 
@@ -1209,7 +1207,7 @@ describe("EntryList", () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
     const group = el.querySelector(
-      '[data-group] > div[data-group-row]',
+      "[data-group] > div[data-group-row]",
     ) as HTMLElement;
     (
       group.querySelector('[aria-label="Edit description"]') as HTMLElement
@@ -1867,7 +1865,7 @@ describe("EntryList", () => {
     expect(trigger.textContent?.trim()).toBe("2");
     expect(multi.textContent).toContain("ACME"); // project badge in the group row
 
-    const flat = day.querySelector('[data-entry-row]') as HTMLElement;
+    const flat = day.querySelector("[data-entry-row]") as HTMLElement;
     expect(flat.textContent).toContain("standup");
     expect(flat.textContent).not.toContain("ACME");
 

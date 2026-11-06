@@ -1,8 +1,8 @@
 import { TestBed } from "@angular/core/testing";
 import { dialogButton, dialogRoot } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
-import { EXECUTOR } from "../../../data/executor";
 import { WINDOW_DAYS } from "../../../data/entries.service";
+import { EXECUTOR } from "../../../data/executor";
 import { TimeStore } from "../../../data/time-store";
 import { toLocalInput, toLocalIso } from "../../core/time";
 import { Timer } from "./timer";
@@ -362,7 +362,9 @@ describe("TimerHeader", () => {
     fixture.detectChanges();
 
     const key = (k: string) =>
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: k, bubbles: true }),
+      );
     key("ArrowDown"); // "Testing B" → "test A" (wraps to the 2nd row)
     fixture.detectChanges();
     key("Enter");
@@ -373,9 +375,9 @@ describe("TimerHeader", () => {
     expect(el.querySelector('[role="listbox"]')).toBeNull(); // list closed
     expect(el.querySelector('button[aria-label="Stop"]')).toBeTruthy(); // still running
     // the running entry is untouched until stopped: no new row, no tag yet
-    expect(await exec.select("SELECT COUNT(*) AS c FROM time_entries")).toEqual([
-      { c: 2 },
-    ]);
+    expect(await exec.select("SELECT COUNT(*) AS c FROM time_entries")).toEqual(
+      [{ c: 2 }],
+    );
     expect(await exec.select("SELECT COUNT(*) AS c FROM entry_tags")).toEqual([
       { c: 1 },
     ]);
@@ -1060,22 +1062,24 @@ describe("TimerHeader", () => {
     const cal = () =>
       document.querySelector('[data-slot="calendar"]') as HTMLElement;
     const startInput = () =>
-      dialogRoot().querySelector('input[aria-label="start time"]') as HTMLInputElement;
+      dialogRoot().querySelector(
+        'input[aria-label="start time"]',
+      ) as HTMLInputElement;
 
     clickButton(el, "New entry");
     await settled();
     expect(startInput().value).toBe("10:00"); // seeded with today's append point
 
     // open the start calendar, step back a month, pick the 15th
-    [...dialogRoot().querySelectorAll("button")].find(
-      (b) => b.getAttribute("aria-label") === "Pick start day",
-    )!.click();
+    [...dialogRoot().querySelectorAll("button")]
+      .find((b) => b.getAttribute("aria-label") === "Pick start day")!
+      .click();
     await settled();
     expect(cal()).toBeTruthy();
 
-    [...cal().querySelectorAll("button")].find(
-      (b) => b.getAttribute("aria-label") === "Go to the previous month",
-    )!.click();
+    [...cal().querySelectorAll("button")]
+      .find((b) => b.getAttribute("aria-label") === "Go to the previous month")!
+      .click();
     await settled();
 
     const day15 = [...cal().querySelectorAll("button")].find(

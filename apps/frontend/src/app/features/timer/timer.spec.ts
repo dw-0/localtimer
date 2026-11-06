@@ -427,7 +427,9 @@ describe("Timer (the running-entry machine)", () => {
     expect(timer.running()?.startedAt).toBe(newStart);
     expect(timer.elapsed()).toBe(60_000); // 30 s editing + 30 s before that
     expect(
-      await exec.select("SELECT started_at FROM running_session WHERE singleton = 1"),
+      await exec.select(
+        "SELECT started_at FROM running_session WHERE singleton = 1",
+      ),
     ).toEqual([{ started_at: newStart }]);
 
     t += 5_000;

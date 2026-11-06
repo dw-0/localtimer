@@ -1,4 +1,4 @@
-import { Component, input, output, inject } from "@angular/core";
+import { Component, inject, input, output } from "@angular/core";
 import { TimeStore } from "../../../data/time-store";
 import { ProjectBadge } from "../projects/project-badge.component";
 import { TagChip } from "../tags/tag-chip.component";

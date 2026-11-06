@@ -113,14 +113,15 @@ export class TimeStore {
     const id = ++this.loadId;
     const fromDay =
       this.oldestLoadedDay() ?? dayShift(dayOf(new Date()), -(WINDOW_DAYS - 1));
-    const [entries, tags, projects, older, anyEntry, history] = await Promise.all([
-      this.entriesService.listRange(fromDay),
-      this.tagsService.list(),
-      this.projectsService.list(),
-      this.entriesService.hasOlder(fromDay),
-      this.entriesService.hasAny(),
-      this.entriesService.suggestionHistory(),
-    ]);
+    const [entries, tags, projects, older, anyEntry, history] =
+      await Promise.all([
+        this.entriesService.listRange(fromDay),
+        this.tagsService.list(),
+        this.projectsService.list(),
+        this.entriesService.hasOlder(fromDay),
+        this.entriesService.hasAny(),
+        this.entriesService.suggestionHistory(),
+      ]);
     if (id !== this.loadId) return;
     this.entries.set(entries);
     this.tags.set(tags);
@@ -128,7 +129,9 @@ export class TimeStore {
     // Cursor is the start of the loaded range, not the newest missing day:
     // pages must tile [rangeStart .. now] without gaps or overlaps.
     const oldestEntry =
-      entries.length > 0 ? dayOf(entries[entries.length - 1].startedAt) : fromDay;
+      entries.length > 0
+        ? dayOf(entries[entries.length - 1].startedAt)
+        : fromDay;
     this.oldestLoadedDay.set(oldestEntry < fromDay ? oldestEntry : fromDay);
     this.hasOlder.set(older);
     this.hasEntries.set(anyEntry);
@@ -141,8 +144,7 @@ export class TimeStore {
    */
   async loadOlder(): Promise<void> {
     const beforeDay = this.oldestLoadedDay();
-    if (this.loadingOlder() || !this.hasOlder() || beforeDay === null)
-      return;
+    if (this.loadingOlder() || !this.hasOlder() || beforeDay === null) return;
     const id = ++this.loadId;
     this.loadingOlder.set(true);
     try {

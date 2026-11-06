@@ -34,11 +34,11 @@ import {
   goalProgress,
   toLocalInput,
 } from "../../core/time";
-import { EntryEditDialog } from "../entries/entry-edit-dialog.component";
 import {
   REFERENCE_MANAGER_DESCRIPTION_ID,
   ReferenceManagerDialog,
 } from "../../shared/reference-manager-dialog.component";
+import { EntryEditDialog } from "../entries/entry-edit-dialog.component";
 import { ProjectBadge } from "../projects/project-badge.component";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { SettingsDialog } from "../settings/settings-dialog.component";

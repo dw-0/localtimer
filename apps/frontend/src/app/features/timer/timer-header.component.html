@@ -58,8 +58,10 @@
         size="sm"
         class="-ml-1.25"
         [attr.aria-pressed]="view() === 'overview'"
-        (click)="viewChange.emit(view() === 'overview' ? 'ledger' : 'overview')">
-        @if (view() === 'overview') {
+        (click)="
+          viewChange.emit(view() === 'overview' ? 'ledger' : 'overview')
+        ">
+        @if (view() === "overview") {
           <ng-icon name="lucideList" />
           Ledger
         } @else {

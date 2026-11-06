@@ -3,10 +3,10 @@
 import { Component, inject, signal } from "@angular/core";
 import { dayOf } from "../../core/time";
 import { AppSettings } from "../settings/app-settings";
-import { TimelineWeekGrid } from "./timeline-week-grid.component";
+import type { TimelineVariant } from "./timeline";
 import { TimelineDayView } from "./timeline-day-view.component";
 import { TimelineMonthGrid } from "./timeline-month-grid.component";
-import type { TimelineVariant } from "./timeline";
+import { TimelineWeekGrid } from "./timeline-week-grid.component";
 
 @Component({
   selector: "app-timeline-overview",

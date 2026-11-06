@@ -7,10 +7,7 @@ import {
   HlmDialogHeader,
   HlmDialogTitle,
 } from "@spartan-ng/helm/dialog";
-import {
-  DayGroup,
-  ProjectTotal,
-} from "../../../data/domain";
+import { DayGroup, ProjectTotal } from "../../../data/domain";
 import { TimeStore } from "../../../data/time-store";
 import { dayLabel, durationHms } from "../../core/time";
 import { ProjectBadge } from "../projects/project-badge.component";

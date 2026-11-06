@@ -43,7 +43,8 @@
               <span class="min-w-0 flex-1 truncate">{{ s.description }}</span>
               <span class="flex shrink-0 flex-wrap items-center gap-1">
                 @if (s.projectId !== null) {
-                  <app-project-badge [project]="store.projectDisplay(s.projectId)" />
+                  <app-project-badge
+                    [project]="store.projectDisplay(s.projectId)" />
                 }
                 @for (id of s.tagIds; track id) {
                   <app-tag-chip [tag]="store.tagDisplay(id)" />
@@ -99,7 +100,9 @@
             (dateChange)="onDatePick($event)" />
         </hlm-popover-content>
       </hlm-popover>
-      <span class="pl-4 text-xs tabular-nums text-muted-foreground">{{ startDayText() }}</span>
+      <span class="pl-4 text-xs text-muted-foreground tabular-nums">{{
+        startDayText()
+      }}</span>
     </label>
 
     <label class="flex w-28 flex-col gap-1.5 text-sm">
@@ -132,7 +135,9 @@
             (dateChange)="onEndDatePick($event)" />
         </hlm-popover-content>
       </hlm-popover>
-      <span class="pl-4 text-xs tabular-nums text-muted-foreground">{{ endDayText() }}</span>
+      <span class="pl-4 text-xs text-muted-foreground tabular-nums">{{
+        endDayText()
+      }}</span>
     </label>
 
     <label class="flex w-24 flex-col gap-1.5 text-sm">
@@ -162,7 +167,11 @@
           (click)="confirming.set(false)">
           Cancel
         </button>
-        <button hlmBtn variant="destructive" size="sm" (click)="confirmDelete()">
+        <button
+          hlmBtn
+          variant="destructive"
+          size="sm"
+          (click)="confirmDelete()">
           Delete
         </button>
       } @else {

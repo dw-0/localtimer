@@ -8,17 +8,26 @@
     <!-- composition -->
     <div class="flex h-3 w-full overflow-hidden rounded-full bg-muted">
       @for (pt of totals; track pt.projectId) {
-        <div class="h-full" [style.width.%]="share(pt)" [style.background]="colorOf(pt.projectId)">
-          <span class="sr-only">{{ nameOf(pt.projectId) }} {{ fmt(pt.totalSeconds) }}</span>
+        <div
+          class="h-full"
+          [style.width.%]="share(pt)"
+          [style.background]="colorOf(pt.projectId)">
+          <span class="sr-only"
+            >{{ nameOf(pt.projectId) }} {{ fmt(pt.totalSeconds) }}</span
+          >
         </div>
       }
     </div>
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
       @for (pt of totals; track pt.projectId) {
         <span class="flex items-center gap-1.5 text-xs">
-          <span class="size-2 rounded-full" [style.background]="colorOf(pt.projectId)"></span>
+          <span
+            class="size-2 rounded-full"
+            [style.background]="colorOf(pt.projectId)"></span>
           {{ nameOf(pt.projectId) }}
-          <span class="text-muted-foreground tabular-nums">{{ fmt(pt.totalSeconds) }} · {{ share(pt) }}%</span>
+          <span class="text-muted-foreground tabular-nums"
+            >{{ fmt(pt.totalSeconds) }} · {{ share(pt) }}%</span
+          >
         </span>
       }
     </div>
@@ -31,14 +40,19 @@
         @if (pt.projectId !== null) {
           <app-project-badge [project]="store.projectDisplay(pt.projectId)" />
         } @else {
-          <span class="flex h-7 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground">
+          <span
+            class="flex h-7 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground">
             <span class="size-2 rounded-full bg-muted-foreground/40"></span>
             No project
           </span>
         }
-        <span class="text-xs text-muted-foreground tabular-nums">× {{ pt.groupCount }}</span>
+        <span class="text-xs text-muted-foreground tabular-nums"
+          >× {{ pt.groupCount }}</span
+        >
         <span class="ml-auto tabular-nums">{{ fmt(pt.totalSeconds) }}</span>
-        <span class="w-9 text-right text-xs text-muted-foreground tabular-nums">{{ share(pt) }}%</span>
+        <span class="w-9 text-right text-xs text-muted-foreground tabular-nums"
+          >{{ share(pt) }}%</span
+        >
       </div>
     }
   </div>

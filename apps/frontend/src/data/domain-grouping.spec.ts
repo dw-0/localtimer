@@ -180,10 +180,7 @@ describe("groupedByDay", () => {
 });
 
 describe("projectTotalsForDay", () => {
-  function group(
-    projectId: number | null,
-    totalSeconds: number,
-  ): EntryGroup {
+  function group(projectId: number | null, totalSeconds: number): EntryGroup {
     return {
       key: `g\u0000${projectId ?? 0}`,
       description: "d",
@@ -217,12 +214,7 @@ describe("projectTotalsForDay", () => {
   });
 
   it("keeps unassigned time (projectId null) as its own bucket", () => {
-    const totals = projectTotalsForDay(
-      day([
-        group(1, 1800),
-        group(null, 900),
-      ]),
-    );
+    const totals = projectTotalsForDay(day([group(1, 1800), group(null, 900)]));
     expect(totals).toHaveLength(2);
     const none = totals.find((t) => t.projectId === null);
     expect(none?.totalSeconds).toBe(900);

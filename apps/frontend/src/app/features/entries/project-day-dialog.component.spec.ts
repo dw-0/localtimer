@@ -2,10 +2,10 @@ import { TestBed } from "@angular/core/testing";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { dialogButton, dialogRoot } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
+import { dayLabel } from "../../../app/core/time";
 import { EntryGroup, projectTotalsForDay } from "../../../data/domain";
 import { EXECUTOR } from "../../../data/executor";
 import { TimeStore } from "../../../data/time-store";
-import { dayLabel } from "../../../app/core/time";
 import { ProjectDayDialog } from "./project-day-dialog.component";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -64,9 +64,11 @@ describe("ProjectDayDialog", () => {
   }
 
   /** Load the seeded projects into the display signals, then open. */
-  async function show(
-    day: { day: string; groups: EntryGroup[]; totalSeconds: number },
-  ): Promise<HTMLElement> {
+  async function show(day: {
+    day: string;
+    groups: EntryGroup[];
+    totalSeconds: number;
+  }): Promise<HTMLElement> {
     await store.refresh();
     openDay(dialog, store, day);
     await flush();
@@ -93,15 +95,11 @@ describe("ProjectDayDialog", () => {
     expect(dlg.textContent).toContain("85%"); // 9900/11700
     expect(dlg.textContent).toContain("No project");
     expect(dlg.textContent).toContain("15%"); // 1800/11700
-    expect(dlg.textContent).toContain(
-      "04:45:00 left of the 08:00:00 budget",
-    );
+    expect(dlg.textContent).toContain("04:45:00 left of the 08:00:00 budget");
 
     dialogButton("Close").click();
     await flush();
-    expect(
-      document.querySelector('[data-slot="dialog-content"]'),
-    ).toBeNull();
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
   });
 
   it("the budget line flips to 'over' when the day exceeds 8 h", async () => {

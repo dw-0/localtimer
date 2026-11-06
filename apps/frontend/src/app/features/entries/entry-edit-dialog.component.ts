@@ -23,14 +23,14 @@ import {
   parseDuration,
   toLocalIso,
 } from "../../core/time";
-import {
-  describeSuggestions,
-  type Suggestion,
-} from "../timer/description-suggestions";
 import { ProjectBadge } from "../projects/project-badge.component";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { TagChip } from "../tags/tag-chip.component";
 import { TagPicker } from "../tags/tag-picker.component";
+import {
+  describeSuggestions,
+  type Suggestion,
+} from "../timer/description-suggestions";
 
 /**
  * What the opener passes to the dialog: with `entry` it edits that entry;

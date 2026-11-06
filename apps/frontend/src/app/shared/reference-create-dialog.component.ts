@@ -1,10 +1,10 @@
 import {
   Component,
   ElementRef,
-  computed,
-  inject,
   Injector,
   afterNextRender,
+  computed,
+  inject,
   runInInjectionContext,
   signal,
   viewChild,
@@ -31,9 +31,16 @@ export interface ReferenceCreateContext {
 }
 
 /** Per-kind wording only; behavior is identical for tags and projects. */
-const CONFIG: Record<RefKind, { title: string; placeholder: string; label: string }> = {
+const CONFIG: Record<
+  RefKind,
+  { title: string; placeholder: string; label: string }
+> = {
   tags: { title: "New tag", placeholder: "Tag name", label: "Tag" },
-  projects: { title: "New project", placeholder: "Project name", label: "Project" },
+  projects: {
+    title: "New project",
+    placeholder: "Project name",
+    label: "Project",
+  },
 };
 
 /**
@@ -44,7 +51,14 @@ const CONFIG: Record<RefKind, { title: string; placeholder: string; label: strin
  */
 @Component({
   selector: "app-reference-create-dialog",
-  imports: [HlmButton, HlmDialogFooter, HlmDialogHeader, HlmDialogTitle, HlmInput, HlmLabel],
+  imports: [
+    HlmButton,
+    HlmDialogFooter,
+    HlmDialogHeader,
+    HlmDialogTitle,
+    HlmInput,
+    HlmLabel,
+  ],
   template: `
     <div class="flex min-w-0 flex-col gap-4">
       <hlm-dialog-header>
@@ -67,7 +81,9 @@ const CONFIG: Record<RefKind, { title: string; placeholder: string; label: strin
       </label>
       <hlm-dialog-footer>
         <div class="flex-1"></div>
-        <button hlmBtn variant="outline" size="sm" (click)="close()">Cancel</button>
+        <button hlmBtn variant="outline" size="sm" (click)="close()">
+          Cancel
+        </button>
         <button hlmBtn size="sm" [disabled]="!canCreate()" (click)="create()">
           Create
         </button>
@@ -86,7 +102,8 @@ export class ReferenceCreateDialog {
   readonly cfg = computed(() => CONFIG[this.ctx.kind]);
   readonly name = signal("");
   readonly canCreate = computed(() => this.name().trim() !== "");
-  private readonly nameInput = viewChild<ElementRef<HTMLInputElement>>("nameInput");
+  private readonly nameInput =
+    viewChild<ElementRef<HTMLInputElement>>("nameInput");
 
   constructor() {
     // `autofocus` in a template is ignored (set after insertion); focus the
@@ -95,7 +112,9 @@ export class ReferenceCreateDialog {
       afterNextRender(() => {
         const r = this.nameInput();
         const el =
-          r instanceof HTMLElement ? (r as unknown as HTMLInputElement) : r?.nativeElement;
+          r instanceof HTMLElement
+            ? (r as unknown as HTMLInputElement)
+            : r?.nativeElement;
         el?.focus();
         el?.select();
       }),
@@ -119,8 +138,12 @@ export class ReferenceCreateDialog {
   private async createOrReuse(label: string): Promise<number> {
     const isTag = this.ctx.kind === "tags";
     const existing = isTag
-      ? this.store.tags().find((t) => t.label.toLowerCase() === label.toLowerCase())
-      : this.store.projects().find((p) => p.name.toLowerCase() === label.toLowerCase());
+      ? this.store
+          .tags()
+          .find((t) => t.label.toLowerCase() === label.toLowerCase())
+      : this.store
+          .projects()
+          .find((p) => p.name.toLowerCase() === label.toLowerCase());
     if (existing) return existing.id;
     const created = isTag
       ? await this.tagsService.create(label)

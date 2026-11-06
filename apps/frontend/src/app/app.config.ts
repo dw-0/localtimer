@@ -25,7 +25,8 @@ export const appConfig: ApplicationConfig = {
           { length: currentYear - firstYear + 1 },
           (_, i) => firstYear + i,
         );
-      },      formatHeader: (month, year) =>
+      },
+      formatHeader: (month, year) =>
         new Date(year, month).toLocaleDateString("en-US", {
           month: "long",
           year: "numeric",

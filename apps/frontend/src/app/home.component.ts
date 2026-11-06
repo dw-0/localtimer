@@ -1,11 +1,11 @@
 import { Component, signal } from "@angular/core";
 import { HlmToasterImports } from "@spartan-ng/helm/sonner";
 import { EntryList } from "./features/entries/entry-list.component";
+import { TimelineOverview } from "./features/timeline/timeline-overview.component";
 import {
   TimerHeader,
   type AppView,
 } from "./features/timer/timer-header.component";
-import { TimelineOverview } from "./features/timeline/timeline-overview.component";
 
 @Component({
   selector: "app-home",

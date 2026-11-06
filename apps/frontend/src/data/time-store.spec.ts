@@ -1,9 +1,9 @@
 import { TestBed } from "@angular/core/testing";
 import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
 import { dayOf, dayShift, toLocalIso } from "../app/core/time";
-import { EXECUTOR, type Executor, type SqlParam } from "./executor";
 import { TimeEntry } from "./domain";
 import { WINDOW_DAYS } from "./entries.service";
+import { EXECUTOR, type Executor, type SqlParam } from "./executor";
 import { TimeStore, lastEntryEndForDay } from "./time-store";
 
 describe("TimeStore", () => {
@@ -187,7 +187,10 @@ describe("lastEntryEndForDay", () => {
 });
 
 describe("TimeStore windowed loading", () => {
-  async function setup(): Promise<{ store: TimeStore; exec: NodeSqliteExecutor }> {
+  async function setup(): Promise<{
+    store: TimeStore;
+    exec: NodeSqliteExecutor;
+  }> {
     await TestBed.configureTestingModule({
       providers: [{ provide: EXECUTOR, useValue: new NodeSqliteExecutor() }],
     }).compileComponents();
@@ -204,7 +207,11 @@ describe("TimeStore windowed loading", () => {
     return toLocalIso(d);
   };
 
-  const seed = (exec: NodeSqliteExecutor, description: string, daysAgo: number) =>
+  const seed = (
+    exec: NodeSqliteExecutor,
+    description: string,
+    daysAgo: number,
+  ) =>
     exec.execute(
       "INSERT INTO time_entries (description, started_at, duration) VALUES (?, ?, 60)",
       [description, iso(daysAgo)],
@@ -255,12 +262,19 @@ describe("TimeStore windowed loading", () => {
     expect(store.entries().map((e) => e.description)).toEqual(["recent"]);
 
     await store.loadOlder();
-    expect(store.entries().map((e) => e.description)).toEqual(["page1", "recent"]);
+    expect(store.entries().map((e) => e.description)).toEqual([
+      "page1",
+      "recent",
+    ]);
     expect(store.oldestLoadedDay()).toBe(rangeStart(1));
     expect(store.hasOlder()).toBe(true);
 
     await store.loadOlder();
-    expect(store.entries().map((e) => e.description)).toEqual(["page2", "page1", "recent"]);
+    expect(store.entries().map((e) => e.description)).toEqual([
+      "page2",
+      "page1",
+      "recent",
+    ]);
     expect(store.oldestLoadedDay()).toBe(rangeStart(2));
     expect(store.hasOlder()).toBe(false);
   });
@@ -272,12 +286,18 @@ describe("TimeStore windowed loading", () => {
     await store.refresh();
 
     await Promise.all([store.loadOlder(), store.loadOlder()]);
-    expect(store.entries().map((e) => e.description)).toEqual(["page1", "recent"]);
+    expect(store.entries().map((e) => e.description)).toEqual([
+      "page1",
+      "recent",
+    ]);
     expect(store.loadingOlder()).toBe(false);
 
     await store.loadOlder(); // no older left
     await store.loadOlder();
-    expect(store.entries().map((e) => e.description)).toEqual(["page1", "recent"]);
+    expect(store.entries().map((e) => e.description)).toEqual([
+      "page1",
+      "recent",
+    ]);
   });
 
   it("refresh reloads the whole loaded range, so older pages survive a mutation", async () => {
@@ -289,7 +309,11 @@ describe("TimeStore windowed loading", () => {
 
     await seed(exec, "today", 0);
     await store.refresh();
-    expect(store.entries().map((e) => e.description)).toEqual(["today", "recent", "page1"]);
+    expect(store.entries().map((e) => e.description)).toEqual([
+      "today",
+      "recent",
+      "page1",
+    ]);
     expect(store.oldestLoadedDay()).toBe(rangeStart(1));
   });
 

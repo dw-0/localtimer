@@ -32,7 +32,8 @@
   </div>
 
   <!-- weekday header -->
-  <div class="grid shrink-0 grid-cols-7 gap-1.5 px-4 pt-2 text-center text-xs text-muted-foreground">
+  <div
+    class="grid shrink-0 grid-cols-7 gap-1.5 px-4 pt-2 text-center text-xs text-muted-foreground">
     @for (d of weekdayNames; track d) {
       <div>{{ d }}</div>
     }
@@ -66,11 +67,11 @@
         <div class="h-2 w-full overflow-hidden rounded-full bg-muted">
           <div
             class="flex h-full overflow-hidden rounded-full"
-            [style.width.%]="c.tl.trackedSeconds / monthMax() * 100">
+            [style.width.%]="(c.tl.trackedSeconds / monthMax()) * 100">
             @for (s of c.breakdown; track s.projectId) {
               <div
                 class="h-full"
-                [style.width.%]="s.seconds / c.tl.trackedSeconds * 100"
+                [style.width.%]="(s.seconds / c.tl.trackedSeconds) * 100"
                 [style.background]="colorOf(s.projectId)"></div>
             }
           </div>

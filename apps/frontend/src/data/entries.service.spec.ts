@@ -1,6 +1,6 @@
 import { TestBed } from "@angular/core/testing";
-import { dayShift } from "../app/core/time";
 import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
+import { dayShift } from "../app/core/time";
 import { EntriesService } from "./entries.service";
 import { EXECUTOR, type SqlParam } from "./executor";
 import { ProjectsService } from "./projects.service";
@@ -346,9 +346,9 @@ describe("EntriesService", () => {
     exec.execute = realExecute;
 
     await entries.update(b.id, { description: "fixed" });
-    expect((await entries.listAll()).find((e) => e.id === b.id)?.description).toBe(
-      "fixed",
-    );
+    expect(
+      (await entries.listAll()).find((e) => e.id === b.id)?.description,
+    ).toBe("fixed");
   });
 });
 
@@ -365,49 +365,118 @@ describe("EntriesService windowed loading", () => {
   });
 
   it("listAll returns every entry, newest first (the old list() contract)", async () => {
-    await entries.create({ description: "old", startedAt: at("2026-07-01", "09:00"), duration: 60 });
-    await entries.create({ description: "new", startedAt: at("2026-10-02", "09:00"), duration: 60 });
-    expect((await entries.listAll()).map((e) => e.description)).toEqual(["new", "old"]);
+    await entries.create({
+      description: "old",
+      startedAt: at("2026-07-01", "09:00"),
+      duration: 60,
+    });
+    await entries.create({
+      description: "new",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+    });
+    expect((await entries.listAll()).map((e) => e.description)).toEqual([
+      "new",
+      "old",
+    ]);
   });
 
   it("listRange returns only entries from the given day onward, newest first", async () => {
-    await entries.create({ description: "outside", startedAt: at("2026-07-31", "23:59"), duration: 60 });
-    await entries.create({ description: "border", startedAt: at("2026-08-01", "23:59"), duration: 60 });
-    await entries.create({ description: "inside", startedAt: at("2026-08-02", "08:00"), duration: 60 });
+    await entries.create({
+      description: "outside",
+      startedAt: at("2026-07-31", "23:59"),
+      duration: 60,
+    });
+    await entries.create({
+      description: "border",
+      startedAt: at("2026-08-01", "23:59"),
+      duration: 60,
+    });
+    await entries.create({
+      description: "inside",
+      startedAt: at("2026-08-02", "08:00"),
+      duration: 60,
+    });
     const list = await entries.listRange("2026-08-01");
     expect(list.map((e) => e.description)).toEqual(["inside", "border"]);
   });
 
   it("listOlderPage returns exactly the 90-day page before the given day", async () => {
     const before = "2026-08-01";
-    await entries.create({ description: "tooOld", startedAt: at(dayShift(before, -91), "09:00"), duration: 60 });
-    await entries.create({ description: "pageStart", startedAt: at(dayShift(before, -90), "00:00"), duration: 60 });
-    await entries.create({ description: "justBefore", startedAt: at(dayShift(before, -1), "09:00"), duration: 60 });
-    await entries.create({ description: "notInPage", startedAt: at(before, "00:00"), duration: 60 });
+    await entries.create({
+      description: "tooOld",
+      startedAt: at(dayShift(before, -91), "09:00"),
+      duration: 60,
+    });
+    await entries.create({
+      description: "pageStart",
+      startedAt: at(dayShift(before, -90), "00:00"),
+      duration: 60,
+    });
+    await entries.create({
+      description: "justBefore",
+      startedAt: at(dayShift(before, -1), "09:00"),
+      duration: 60,
+    });
+    await entries.create({
+      description: "notInPage",
+      startedAt: at(before, "00:00"),
+      duration: 60,
+    });
     const page = await entries.listOlderPage(before);
     expect(page.map((e) => e.description)).toEqual(["justBefore", "pageStart"]);
   });
 
   it("hasOlder reports entries strictly before the given day", async () => {
     expect(await entries.hasOlder("2026-08-01")).toBe(false);
-    await entries.create({ description: "x", startedAt: at("2026-08-01", "09:00"), duration: 60 });
+    await entries.create({
+      description: "x",
+      startedAt: at("2026-08-01", "09:00"),
+      duration: 60,
+    });
     expect(await entries.hasOlder("2026-08-01")).toBe(false);
-    await entries.create({ description: "y", startedAt: at("2026-07-31", "23:59"), duration: 60 });
+    await entries.create({
+      description: "y",
+      startedAt: at("2026-07-31", "23:59"),
+      duration: 60,
+    });
     expect(await entries.hasOlder("2026-08-01")).toBe(true);
   });
 
   it("hasAny reports whether any entry exists at all", async () => {
     expect(await entries.hasAny()).toBe(false);
-    await entries.create({ description: "x", startedAt: at("2026-08-01", "09:00"), duration: 60 });
+    await entries.create({
+      description: "x",
+      startedAt: at("2026-08-01", "09:00"),
+      duration: 60,
+    });
     expect(await entries.hasAny()).toBe(true);
   });
 
   it("suggestionHistory returns the newest entry per (description, project) pair, most recent first", async () => {
     const acme = await TestBed.inject(ProjectsService).create("ACME");
-    await entries.create({ description: "Standup", startedAt: at("2026-08-01", "09:00"), duration: 60 });
-    await entries.create({ description: "Focus", startedAt: at("2026-09-01", "09:00"), duration: 60, projectId: acme.id });
-    await entries.create({ description: "Standup", startedAt: at("2026-10-01", "09:00"), duration: 60 });
-    await entries.create({ description: "Focus", startedAt: at("2026-10-02", "09:00"), duration: 60, projectId: acme.id });
+    await entries.create({
+      description: "Standup",
+      startedAt: at("2026-08-01", "09:00"),
+      duration: 60,
+    });
+    await entries.create({
+      description: "Focus",
+      startedAt: at("2026-09-01", "09:00"),
+      duration: 60,
+      projectId: acme.id,
+    });
+    await entries.create({
+      description: "Standup",
+      startedAt: at("2026-10-01", "09:00"),
+      duration: 60,
+    });
+    await entries.create({
+      description: "Focus",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+      projectId: acme.id,
+    });
 
     const hist = await entries.suggestionHistory();
     // newest per pair wins; pairs ordered by that newest entry
@@ -417,8 +486,16 @@ describe("EntriesService windowed loading", () => {
   });
 
   it("suggestionHistory covers the full history, not just a window", async () => {
-    await entries.create({ description: "ancient", startedAt: at("2025-01-15", "09:00"), duration: 60 });
-    await entries.create({ description: "recent", startedAt: at("2026-10-02", "09:00"), duration: 60 });
+    await entries.create({
+      description: "ancient",
+      startedAt: at("2025-01-15", "09:00"),
+      duration: 60,
+    });
+    await entries.create({
+      description: "recent",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+    });
     const hist = await entries.suggestionHistory();
     expect(hist.map((e) => e.description)).toEqual(["recent", "ancient"]);
   });
