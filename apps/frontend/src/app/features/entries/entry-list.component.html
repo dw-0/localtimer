@@ -191,6 +191,10 @@
       <ng-template #entryMenu>
         <hlm-dropdown-menu>
           <hlm-dropdown-menu-group>
+            <button hlmDropdownMenuItem (click)="editEntry()">
+              <ng-icon name="lucidePencil" />
+              Edit
+            </button>
             <button hlmDropdownMenuItem (click)="duplicateEntry()">
               <ng-icon name="lucideCopy" />
               Duplicate

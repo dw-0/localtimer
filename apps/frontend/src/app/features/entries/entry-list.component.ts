@@ -23,6 +23,7 @@ import {
   lucideChevronsUpDown,
   lucideCopy,
   lucideFolder,
+  lucidePencil,
   lucidePlay,
   lucidePlus,
   lucideTag,
@@ -136,6 +137,7 @@ export interface RefTarget {
       lucideChevronsUpDown,
       lucideCopy,
       lucideFolder,
+      lucidePencil,
       lucidePlay,
       lucidePlus,
       lucideTag,
@@ -635,6 +637,12 @@ export class EntryList {
     });
   }
 
+  /** Open the editor for the right-clicked entry. */
+  editEntry(): void {
+    const e = this.contextMenuEntry();
+    if (!e) return;
+    this.openEdit(e);
+  }
   /** New entry that is an exact copy of the right-clicked entry (same day + group). */
   async duplicateEntry(): Promise<void> {
     const e = this.contextMenuEntry();

@@ -426,7 +426,7 @@ describe("EntryList", () => {
     ).toBe(true);
   });
 
-  it("right-clicking a single entry row offers Duplicate and Delete", async () => {
+  it("right-clicking a single entry row offers Edit, Duplicate and Delete", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
@@ -436,6 +436,7 @@ describe("EntryList", () => {
     );
     fixture.detectChanges();
     await flush();
+    expect(bodyMenuButton("Edit")).toBeTruthy();
     expect(document.body.textContent).toContain("Duplicate");
     expect(document.body.textContent).toContain("Delete");
   });
@@ -490,6 +491,31 @@ describe("EntryList", () => {
           e.projectId === original.projectId,
       );
     expect(copies.length).toBe(2);
+  });
+
+  it("Edit from the entry context menu opens the edit dialog with the entry's values", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const row = el.querySelector('[aria-label="Edit entry"]') as HTMLElement;
+    row.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    await flush();
+    bodyMenuButton("Edit").click();
+    fixture.detectChanges();
+    await flush();
+
+    const dlg = dialogRoot();
+    expect(dlg.textContent).toContain("Edit"); // title
+    expect((dialogInput("(no description)") as HTMLInputElement).value).toBe(
+      "focus",
+    );
+
+    dialogButton("Cancel").click();
+    await flush();
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
   });
 
   it("Delete from the entry context menu removes the entry", async () => {

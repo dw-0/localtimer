@@ -1,16 +1,11 @@
-import { test, expect } from "./test";
-import {
-  seedDefaultData,
-  seedProject,
-  seedTag,
-  selectSql,
-} from "./seed";
+import { seedDefaultData, seedProject, seedTag, selectSql } from "./seed";
+import { expect, test } from "./test";
 
 type Page = import("@playwright/test").Page;
 
 /**
  * The right-click menu is a CDK menu:
- *  - regular items (Duplicate, Project, Tags, Delete, "New …") expose role="menuitem"
+ *  - regular items (Edit, Duplicate, Project, Tags, Delete, "New …") expose role="menuitem"
  *  - project/tag pickers are checkboxes: role="menuitemcheckbox"
  *
  * Sub-menus (Project / Tags) live in a *vertical* menu, so CDK opens them on
@@ -63,12 +58,14 @@ const tagCountOf = (standup: number) =>
   ).then((rows) => rows[0].c);
 
 test.describe("entry right-click menu: project and tags", () => {
-  test("shows Duplicate, Project, Tags and Delete — no dialog opens", async ({
+  test("shows Edit, Duplicate, Project, Tags and Delete — no dialog opens", async ({
     page,
   }) => {
     await seedDefaultData();
     await boot(page);
     await openEntryMenu(page);
+    await expect(item(page, "Edit")).toBeVisible();
+    await expect(item(page, "Edit").locator("svg")).toBeVisible(); // lucide pencil
     await expect(item(page, "Project")).toBeVisible();
     await expect(item(page, "Tags")).toBeVisible();
     await expect(item(page, "Delete")).toBeVisible();
@@ -87,6 +84,19 @@ test.describe("entry right-click menu: project and tags", () => {
     expect(sub!.y).toBeLessThan(tags!.y);
   });
 
+  test("Edit opens the regular edit dialog for the right-clicked entry", async ({
+    page,
+  }) => {
+    await seedDefaultData();
+    await boot(page);
+    await openEntryMenu(page);
+    await item(page, "Edit").click();
+    await expect(dialog(page)).toBeVisible();
+    await expect(dialog(page)).toContainText("Edit");
+    await expect(
+      dialog(page).locator('input[placeholder="(no description)"]'),
+    ).toHaveValue("standup");
+  });
   test("picking a project assigns it to the entry and closes the menu", async ({
     page,
   }) => {
@@ -119,7 +129,9 @@ test.describe("entry right-click menu: project and tags", () => {
     expect(await projectIdOf(standup)).toBeNull();
   });
 
-  test("toggling a tag adds it; toggling again removes it", async ({ page }) => {
+  test("toggling a tag adds it; toggling again removes it", async ({
+    page,
+  }) => {
     const { standup } = await seedDefaultData();
     await seedTag("v1");
     await boot(page);
@@ -188,7 +200,9 @@ test.describe("entry right-click menu: project and tags", () => {
     expect(await projectIdOf(standup)).toBe(alpha);
   });
 
-  test("New tag… creates the tag and adds it to the entry", async ({ page }) => {
+  test("New tag… creates the tag and adds it to the entry", async ({
+    page,
+  }) => {
     const { standup } = await seedDefaultData();
     await boot(page);
     await openEntryMenu(page);
@@ -216,7 +230,7 @@ test.describe("entry right-click menu: project and tags", () => {
     await expect(standupRow(page)).toContainText("v2");
   });
 
-  test("the regular edit dialog only opens from a left click on the row", async ({
+  test("Escape closes the menu without opening a dialog; left click still opens the editor", async ({
     page,
   }) => {
     await seedDefaultData();
