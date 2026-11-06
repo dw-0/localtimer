@@ -49,3 +49,16 @@ pub mod db {
         }
     }
 }
+
+pub mod tray {
+    /// The two-tone tray mark must track the OS theme: white glyph on dark
+    /// surfaces, black on light. Both setup and the runtime theme-change
+    /// handler select through this single mapping.
+    pub fn tray_icon_bytes(is_dark: bool) -> &'static [u8] {
+        if is_dark {
+            include_bytes!("../icons/tray-32x32-dark.png")
+        } else {
+            include_bytes!("../icons/tray-32x32-light.png")
+        }
+    }
+}

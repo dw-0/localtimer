@@ -64,39 +64,60 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
         .build()?;
     let handle = window.clone();
     window.on_window_event(move |event| {
-        if let WindowEvent::CloseRequested { api, .. } = event {
-            api.prevent_close();
-            if cfg!(target_os = "macos") {
-                // macOS: hide — re-showing a hidden window is safe, and the
-                // live webview preserves in-memory state across close/reopen.
-                if let Err(e) = handle.hide() {
-                    eprintln!("failed to hide window: {e}");
-                }
-            } else {
-                // Linux/Windows: destroy — a hidden (surviving) window hits
-                // a GTK3/KWin Wayland decoration hit-testing bug on re-show.
-                if let Err(e) = handle.destroy() {
-                    eprintln!("failed to destroy window: {e}");
+        match event {
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                if cfg!(target_os = "macos") {
+                    // macOS: hide — re-showing a hidden window is safe, and the
+                    // live webview preserves in-memory state across close/reopen.
+                    if let Err(e) = handle.hide() {
+                        eprintln!("failed to hide window: {e}");
+                    }
+                } else {
+                    // Linux/Windows: destroy — a hidden (surviving) window hits
+                    // a GTK3/KWin Wayland decoration hit-testing bug on re-show.
+                    if let Err(e) = handle.destroy() {
+                        eprintln!("failed to destroy window: {e}");
+                    }
                 }
             }
+            WindowEvent::ThemeChanged(theme) => {
+                update_tray_icon(handle.app_handle(), *theme)
+            }
+            _ => {},
         }
     });
     Ok(())
 }
 
+// Rebuilds the tray icon for the given theme. The window has no explicit
+// theme, so the OS flips it at runtime (WindowEvent::ThemeChanged) and the
+// baked-in startup icon would otherwise go stale until the next launch.
+fn update_tray_icon(app: &AppHandle, theme: Theme) {
+    let is_dark = theme == Theme::Dark;
+    let icon = match Image::from_bytes(localtimer::tray::tray_icon_bytes(is_dark)) {
+        Ok(icon) => icon,
+        Err(e) => {
+            eprintln!("failed to decode tray icon: {e}");
+            return;
+        }
+    };
+    if let Some(tray) = app.tray_by_id("default") {
+        if let Err(e) = tray.set_icon(Some(icon)) {
+            eprintln!("failed to update tray icon: {e}");
+        }
+    }
+}
+
 fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
-    // Two-tone tray: white mark on dark surfaces, black on light. The window
-    // has no explicit theme, so theme() resolves to the system default.
+    // The window has no explicit theme, so theme() resolves to the system
+    // default; the runtime flip is handled in create_main_window's
+    // WindowEvent::ThemeChanged branch.
     let is_dark = app
         .get_webview_window("main")
         .and_then(|w| w.theme().ok())
         .is_some_and(|t| t == Theme::Dark);
-    let icon_bytes: &[u8] = if is_dark {
-        include_bytes!("../icons/tray-32x32-dark.png")
-    } else {
-        include_bytes!("../icons/tray-32x32-light.png")
-    };
-    let icon = Image::from_bytes(icon_bytes)?;
+    let icon = Image::from_bytes(localtimer::tray::tray_icon_bytes(is_dark))?;
     let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
