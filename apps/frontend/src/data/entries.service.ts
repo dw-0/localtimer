@@ -1,7 +1,7 @@
 import { Injectable, inject } from "@angular/core";
 import { dayShift } from "../app/core/time";
 import { TimeEntry } from "./domain";
-import { EXECUTOR, SqlParam } from "./executor";
+import { EXECUTOR, BatchStatement, SqlParam } from "./executor";
 
 /** Calendar days of the initial load window and of each scroll-loaded page. */
 export const WINDOW_DAYS = 90;

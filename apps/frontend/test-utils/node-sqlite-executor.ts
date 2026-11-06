@@ -28,16 +28,17 @@ export class NodeSqliteExecutor implements Executor {
   }
 
   /** One connection, one transaction — BEGIN/COMMIT, ROLLBACK on any failure. */
-  async transaction(statements: BatchStatement[]): Promise<void> {
-    this.db.exec("BEGIN IMMEDIATE");
+  transaction(statements: BatchStatement[]): Promise<void> {
     try {
+      this.db.exec("BEGIN IMMEDIATE");
       for (const s of statements) {
         this.db.prepare(s.sql).run(...(s.params ?? []));
       }
       this.db.exec("COMMIT");
+      return Promise.resolve();
     } catch (e) {
       this.db.exec("ROLLBACK");
-      throw e;
+      return Promise.reject(e instanceof Error ? e : new Error(String(e)));
     }
   }
 }

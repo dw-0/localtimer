@@ -47,10 +47,7 @@ export async function createTauriExecutor(): Promise<Executor> {
   const transaction = async (statements: BatchStatement[]): Promise<void> => {
     // The Rust command takes Vec<(String, Vec<Value>)>; a 2-tuple per statement.
     await invoke("db_transaction", {
-      statements: statements.map((s) => [
-        s.sql,
-        (s.params ?? []) as SqlParam[],
-      ]),
+      statements: statements.map((s) => [s.sql, s.params ?? []]),
     });
   };
   return { select, execute, transaction };
