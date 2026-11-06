@@ -178,6 +178,12 @@ fn main() {
                             sql: include_str!("../../../migrations/0003_unique_lower_references.sql"),
                             kind: tauri_plugin_sql::MigrationKind::Up,
                         },
+                        tauri_plugin_sql::Migration {
+                            version: 4,
+                            description: "per-run token + idempotency key for crash-safe stop",
+                            sql: include_str!("../../../migrations/0004_stop_idempotency.sql"),
+                            kind: tauri_plugin_sql::MigrationKind::Up,
+                        },
                     ],
                 )
                 .build(),

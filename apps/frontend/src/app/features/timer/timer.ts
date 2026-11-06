@@ -29,6 +29,9 @@ const emptyDraft = (): Draft => ({
   projectId: null,
 });
 
+/** One run, one token: the entry stop() writes carries it as idempotency key. */
+const newRunToken = (): string => crypto.randomUUID();
+
 /**
  * The timer machine: the running entry and the idle draft ("what the next
  * entry will be"). start() with no args promotes the draft; the universal
@@ -91,6 +94,7 @@ export class Timer {
       startedAt: this.now(),
       projectId,
       tagIds,
+      token: newRunToken(),
     };
     this.running.set(entry);
     this.elapsed.set(0);
@@ -124,6 +128,7 @@ export class Timer {
         duration,
         projectId: r.projectId,
         tagIds: r.tagIds,
+        idempotencyKey: r.token || null,
       })
       .then(async () => {
         await this.session.clear();
@@ -147,6 +152,26 @@ export class Timer {
     // Re-check after the await: a timer started while the session read was
     // in flight must not be overwritten by the stale row.
     if (!entry || this.running()) return;
+    // The stop's entry write carries the run's token. If it landed before a
+    // crash (and the session clear did not), the entry is already in the
+    // ledger — consuming the stale session instead of re-running it keeps the
+    // next stop from writing a duplicate.
+    if (entry.token && (await this.entries.keyExists(entry.token))) {
+      if (this.running()) return; // a fresh run took the session row meanwhile
+      console.info("consuming stale running session; its entry already landed");
+      await this.session.clear();
+      return;
+    }
+    // Pre-token legacy row: give it a token so this run's stop is crash-safe.
+    if (!entry.token) {
+      entry.token = newRunToken();
+      await this.session.save(entry).catch((err: unknown) =>
+        console.error(
+          "Failed to re-tokenize the restored session; a crash before its stop could write a duplicate",
+          err,
+        ),
+      );
+    }
     this.running.set(entry);
     this.startClock();
     this.tick(); // catch the display up immediately, not on the next tick

@@ -12,7 +12,7 @@ async function setup() {
 }
 
 describe("SessionService (the running session's home)", () => {
-  it("save→get round-trip: all fields incl. null projectId and empty tags; overwrite on second save", async () => {
+  it("save→get round-trip: all fields incl. null projectId, empty tags, and the run token; overwrite on second save", async () => {
     const { exec, session } = await setup();
     expect(await session.get()).toBeNull();
 
@@ -21,12 +21,14 @@ describe("SessionService (the running session's home)", () => {
       startedAt: 1700000000000,
       projectId: null,
       tagIds: [],
+      token: "run-1",
     });
     expect(await session.get()).toEqual({
       description: "focus",
       startedAt: 1700000000000,
       projectId: null,
       tagIds: [],
+      token: "run-1",
     });
 
     await session.save({
@@ -34,12 +36,14 @@ describe("SessionService (the running session's home)", () => {
       startedAt: 1700000060000,
       projectId: 7,
       tagIds: [1, 2],
+      token: "run-2",
     });
     expect(await session.get()).toEqual({
       description: "edited",
       startedAt: 1700000060000,
       projectId: 7,
       tagIds: [1, 2],
+      token: "run-2",
     });
     // still one row: the singleton is overwritten, never appended
     expect(
@@ -54,6 +58,7 @@ describe("SessionService (the running session's home)", () => {
       startedAt: 1,
       projectId: null,
       tagIds: [],
+      token: "run-x",
     });
     await session.clear();
     expect(await session.get()).toBeNull();
@@ -108,5 +113,18 @@ describe("SessionService (the running session's home)", () => {
     const { entry, rowCount } = await seed(["d", "[]", "p", 42]);
     expect(entry).toBeNull();
     expect(rowCount).toBe(0);
+  });
+
+  it("non-string token → null, row dropped", async () => {
+    const { exec, session } = await setup();
+    await exec.execute(
+      // a BLOB survives the TEXT affinity (a number would be coerced to text)
+      "INSERT INTO running_session (singleton, description, tag_ids, project_id, started_at, token) VALUES (1, 'd', '[]', NULL, 42, ?)",
+      [new Uint8Array([5])],
+    );
+    expect(await session.get()).toBeNull();
+    expect(
+      await exec.select("SELECT COUNT(*) AS c FROM running_session"),
+    ).toEqual([{ c: 0 }]);
   });
 });

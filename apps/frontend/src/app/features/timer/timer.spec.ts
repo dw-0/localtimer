@@ -38,6 +38,7 @@ describe("Timer (the running-entry machine)", () => {
       startedAt: expect.any(Number),
       projectId: 3,
       tagIds: [1, 2],
+      token: expect.any(String),
     });
     expect(timer.elapsed()).toBe(0);
 
@@ -102,6 +103,7 @@ describe("Timer (the running-entry machine)", () => {
       startedAt: expect.any(Number),
       projectId: null,
       tagIds: [3, 4],
+      token: expect.any(String),
     });
   });
 
@@ -131,6 +133,7 @@ describe("Timer (the running-entry machine)", () => {
       startedAt: t,
       projectId: project.id,
       tagIds: tags.map((x) => x.id),
+      token: expect.any(String),
     });
 
     timer.setDescription("running edit"); // routes to the running entry, not the draft
@@ -220,6 +223,7 @@ describe("Timer (the running-entry machine)", () => {
       startedAt: expect.any(Number),
       projectId: null,
       tagIds: [2],
+      token: expect.any(String),
     });
     const rows = await exec.select<{ description: string }>(
       "SELECT description FROM time_entries",
@@ -246,6 +250,7 @@ describe("Timer (the running-entry machine)", () => {
       startedAt: t - 60_000,
       projectId: null,
       tagIds: [],
+      token: expect.any(String),
     });
 
     t += 30_000;
@@ -254,6 +259,56 @@ describe("Timer (the running-entry machine)", () => {
 
     timer.stop();
     await flush();
+  });
+
+  it("restore: a session whose entry already landed is consumed, not re-run (crash between create and clear)", async () => {
+    const { exec, timer } = await setup();
+    // Crash state: stop() wrote the entry (carrying the run's token as
+    // idempotency key) but died before the session row was cleared.
+    await exec.execute(
+      "INSERT INTO running_session (singleton, description, tag_ids, project_id, started_at, token) VALUES (1, 'crashed', '[]', NULL, 1700000000000, 'tok-1')",
+    );
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration, idempotency_key) VALUES ('crashed', '2026-02-01T09:00:00+00:00', 60, 'tok-1')",
+    );
+
+    await timer.restore();
+    expect(timer.running()).toBeNull(); // nothing to resume — the entry is in the ledger
+    expect(await sessionRow(exec)).toBeNull(); // the stale session was consumed
+  });
+
+  it("restore: a legacy session row without a token still resumes and is re-tokenized", async () => {
+    let t = Date.parse("2026-02-01T09:00:00+00:00");
+    const { exec, timer } = await setup(() => t);
+    await exec.execute(
+      "INSERT INTO running_session (singleton, description, tag_ids, project_id, started_at) VALUES (1, 'legacy', '[]', NULL, ?)",
+      [t - 60_000],
+    );
+
+    await timer.restore();
+    expect(timer.running()?.description).toBe("legacy");
+    const rows = await exec.select<{ token: string }>(
+      "SELECT token FROM running_session WHERE singleton = 1",
+    );
+    expect(rows[0].token).not.toBe(""); // its stop can now be crash-safe
+
+    timer.stop();
+    await flush();
+  });
+
+  it("stop: the written entry carries the run's token as idempotency key", async () => {
+    const { exec, timer } = await setup();
+    timer.start("focus", [], null);
+    const token = timer.running()!.token;
+    expect(token).not.toBe("");
+
+    timer.stop();
+    await flush();
+    const rows = await exec.select<{ key: string | null }>(
+      "SELECT idempotency_key AS key FROM time_entries",
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].key).toBe(token);
   });
 
   it("restore: corrupt row shape is dropped, nothing runs, no throw", async () => {
@@ -303,6 +358,7 @@ describe("Timer (the running-entry machine)", () => {
       startedAt: Date.now(),
       projectId: null,
       tagIds: [],
+      token: "stale-token",
     });
     await restored;
 

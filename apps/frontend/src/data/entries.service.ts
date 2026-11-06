@@ -100,14 +100,17 @@ export class EntriesService {
     duration: number;
     projectId?: number | null;
     tagIds?: number[];
+    /** Per-run token; a stop whose app died after this write but before the session clear is recognized on restore. */
+    idempotencyKey?: string | null;
   }): Promise<TimeEntry> {
     const rows = await this.exec.select<Omit<EntryRow, "tag_ids">>(
-      "INSERT INTO time_entries (description, started_at, duration, project_id) VALUES (?, ?, ?, ?) RETURNING id, description, started_at, duration, project_id",
+      "INSERT INTO time_entries (description, started_at, duration, project_id, idempotency_key) VALUES (?, ?, ?, ?, ?) RETURNING id, description, started_at, duration, project_id",
       [
         input.description,
         input.startedAt,
         input.duration,
         input.projectId ?? null,
+        input.idempotencyKey ?? null,
       ],
     );
     const row = rows[0];
@@ -189,6 +192,15 @@ export class EntriesService {
     for (const id of entryIds) {
       await this.remove(id);
     }
+  }
+
+  /** Whether an entry with this idempotency key exists (a stop already landed). */
+  async keyExists(key: string): Promise<boolean> {
+    const rows = await this.exec.select<{ c: number }>(
+      "SELECT 1 AS c FROM time_entries WHERE idempotency_key = ? LIMIT 1",
+      [key],
+    );
+    return rows.length > 0;
   }
 
   /** Junction rows are removed explicitly — the plugin-sql connection does not guarantee the FK pragma. */
