@@ -1848,6 +1848,36 @@ describe("EntryList", () => {
     );
   });
 
+  it("a failed delete keeps the armed state and blocks a second in-flight attempt", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    const fixture = await createList();
+    const c = fixture.componentInstance;
+    const remove = jest
+      .spyOn(TestBed.inject(EntriesService), "remove")
+      .mockRejectedValue(new Error("disk full"));
+    const errorSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    c.setContextMenuEntry(store.entries()[0]);
+    c.onDeleteClick(); // arm
+    expect(c.confirmDelete()).toBe(true);
+
+    c.onDeleteClick(); // confirmed: delete in flight (mockRejectedValue settles async)
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(c.confirmDelete()).toBe(true); // still armed while in flight
+
+    c.onDeleteClick(); // ignored: a delete is in flight
+    expect(remove).toHaveBeenCalledTimes(1);
+
+    await flush();
+    await flush(); // the rejection + finally settle on microtasks
+    expect(c.confirmDelete()).toBe(false); // disarmed after the await settled
+
+    remove.mockRestore();
+    errorSpy.mockRestore();
+  });
+
   it("shows a project badge on entries; a different project splits the group", async () => {
     await seedProjectEntry(exec, "standup", isoAt(0, "09:00"), 1800, "ACME");
     await seedProjectEntry(exec, "standup", isoAt(0, "09:30"), 1800, "ACME");

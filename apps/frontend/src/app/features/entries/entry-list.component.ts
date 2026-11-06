@@ -684,16 +684,29 @@ export class EntryList {
     await this.store.refresh();
   }
 
+  /** Whether the armed delete is mid-flight; extra clicks must not re-arm or double-fire. */
+  private readonly deleteInFlight = signal(false);
+
   /** Two-step destructive delete: the first click only arms the item — the menu
    *  stays open and the label switches to "Confirm delete" — and the second click
-   *  removes the right-clicked entry, or the whole group. */
+   *  removes the right-clicked entry, or the whole group. The armed state is only
+   *  released once the delete has settled, so a failure re-arms honestly instead of
+   *  silently disarming. */
   onDeleteClick(): void {
+    if (this.deleteInFlight()) return;
     if (!this.confirmDelete()) {
       this.confirmDelete.set(true);
       return;
     }
-    this.confirmDelete.set(false);
-    void this.performDelete();
+    this.deleteInFlight.set(true);
+    void this.performDelete()
+      .catch((err: unknown) => {
+        console.error("Delete failed", err);
+      })
+      .finally(() => {
+        this.deleteInFlight.set(false);
+        this.confirmDelete.set(false);
+      });
   }
   /** Delete the armed target: the whole group if a group menu was opened, else one entry. */
   private async performDelete(): Promise<void> {
