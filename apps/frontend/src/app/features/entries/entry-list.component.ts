@@ -51,8 +51,13 @@ import {
 } from "../../core/time";
 import { ProjectBadge } from "../projects/project-badge.component";
 import { TagChip } from "../tags/tag-chip.component";
+import {
+  describeSuggestions,
+  type Suggestion,
+} from "../timer/description-suggestions";
 import { Timer } from "../timer/timer";
 import { EntryEditDialog } from "./entry-edit-dialog.component";
+import { DescriptionSuggestionList } from "./description-suggestion-list.component";
 import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
 import { ProjectDayDialog } from "./project-day-dialog.component";
 import { ReferenceCreateDialog } from "../../shared/reference-create-dialog.component";
@@ -96,9 +101,9 @@ export class LoadOlderSentinel implements OnDestroy {
  * identical entries (same description + tag set, per groupedByDay) show a
  * count box; clicking it expands the individual entries, each shown as a
  * copy of the parent's description + tags. All durations render in timer
- * format (00:00:00). Clicking
- * any entry row opens the edit dialog; clicking the duration of a single or
- * child entry row edits it inline instead.
+ * format (00:00:00). Clicking a description or the duration of a single or
+ * child entry row edits it inline (a multi-entry group row's description
+ * edits the whole group); clicking the rest of a row opens the edit dialog.
  */
 @Component({
   selector: "app-entry-list",
@@ -121,6 +126,7 @@ export class LoadOlderSentinel implements OnDestroy {
     NgIcon,
     ProjectBadge,
     TagChip,
+    DescriptionSuggestionList,
     HlmContextMenuImports,
     HlmDropdownMenuImports,
     HlmEmpty,
@@ -140,6 +146,30 @@ export class EntryList {
   /** The entry whose duration is currently being edited inline, if any. */
   readonly editingId = signal<number | null>(null);
   readonly editText = signal("");
+  /** The row whose description is currently being edited inline, if any.
+   * "e:<id>" for a single/child entry, "g:<key>" for a multi-entry group. */
+  readonly descEditAnchor = signal<string | null>(null);
+  readonly descEditIds = signal<number[]>([]);
+  readonly descEditText = signal("");
+  private readonly descEditOriginal = signal("");
+  /** The entry's project/tags at edit start: a picked suggestion must only
+   *  write them when they actually differ. */
+  private readonly descEditOriginalProject = signal<number | null>(null);
+  private readonly descEditOriginalTags = signal<number[]>([]);
+  /** Header-style autocomplete for the inline description input: the list
+   *  opens on a real change from the value at focus, not on plain focus. */
+  readonly descInputFocused = signal(false);
+  private readonly descSuggestionBaseline = signal("");
+  readonly activeDescSuggestion = signal(0);
+  readonly descSuggestions = computed(() =>
+    describeSuggestions(this.descEditText(), this.store.suggestionHistory()),
+  );
+  readonly showDescSuggestions = computed(
+    () =>
+      this.descInputFocused() &&
+      this.descEditText() !== this.descSuggestionBaseline() &&
+      this.descSuggestions().length > 0,
+  );
   /** The entry a right-click context menu was opened on, if any. */
   readonly contextMenuEntry = signal<TimeEntry | null>(null);
   /** The scroll position past which the back-to-top button is offered. */
@@ -164,15 +194,50 @@ export class EntryList {
   /** At most one inline duration input exists at a time (child + single rows). */
   private readonly durInput =
     viewChild<ElementRef<HTMLInputElement>>("durInput");
+  /** At most one inline description input exists at a time. */
+  private readonly descInput =
+    viewChild<ElementRef<HTMLInputElement>>("descInput");
 
   startEdit(entry: TimeEntry): void {
     this.editText.set(durationHms(entry.duration));
     this.editingId.set(entry.id);
-    // `autofocus` in a template sets the property after insertion, which
-    // browsers ignore — focus the freshly rendered input explicitly.
+    this.focusLatestInput(() => this.durInput());
+  }
+
+  /** Inline-edit one entry's description (single or child row). */
+  startDescEditEntry(entry: TimeEntry): void {
+    this.descEditAnchor.set("e:" + entry.id);
+    this.descEditIds.set([entry.id]);
+    this.descEditOriginal.set(entry.description);
+    this.descEditOriginalProject.set(entry.projectId);
+    this.descEditOriginalTags.set(entry.tagIds);
+    this.descEditText.set(entry.description);
+    this.focusLatestInput(() => this.descInput());
+  }
+
+  /** Inline-edit the shared description of a multi-entry group (group row). */
+  startDescEditGroup(group: EntryGroup): void {
+    this.descEditAnchor.set("g:" + group.key);
+    this.descEditIds.set(group.entries.map((e) => e.id));
+    this.descEditOriginal.set(group.description);
+    this.descEditOriginalProject.set(group.projectId);
+    this.descEditOriginalTags.set(group.tagIds);
+    this.descEditText.set(group.description);
+    this.focusLatestInput(() => this.descInput());
+  }
+
+  // `autofocus` in a template sets the property after insertion, which browsers
+  // ignore — focus the freshly rendered input explicitly.
+  private focusLatestInput(
+    getRef: () =>
+      | ElementRef<HTMLInputElement>
+      | HTMLElement
+      | null
+      | undefined,
+  ): void {
     runInInjectionContext(this.injector, () =>
       afterNextRender(() => {
-        const ref = this.durInput();
+        const ref = getRef();
         // dev JIT hands back an ElementRef, AOT the element itself
         const el =
           ref instanceof HTMLElement
@@ -212,6 +277,81 @@ export class EntryList {
 
   cancelEdit(): void {
     this.editingId.set(null);
+  }
+
+  onDescInput(e: Event): void {
+    this.descEditText.set((e.target as HTMLInputElement).value);
+    this.descInputFocused.set(true);
+    this.activeDescSuggestion.set(0);
+  }
+
+  onDescFocus(): void {
+    this.descInputFocused.set(true);
+    this.descSuggestionBaseline.set(this.descEditText());
+  }
+
+  /** Arrow keys move the highlighted suggestion while the list is open. */
+  onDescKeydown(e: KeyboardEvent): void {
+    if (!this.showDescSuggestions()) return;
+    const n = this.descSuggestions().length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const d = e.key === "ArrowDown" ? 1 : -1;
+      this.activeDescSuggestion.update((i) => (i + d + n) % n);
+    }
+  }
+
+  /** Escape: close the suggestion list if open, else cancel the edit. */
+  onDescEscape(): void {
+    if (this.showDescSuggestions()) this.descInputFocused.set(false);
+    else this.cancelDescEdit();
+  }
+
+  /** Enter: pick the highlighted suggestion if the list is open, else commit. */
+  onDescEnter(): void {
+    if (this.showDescSuggestions()) {
+      const s = this.descSuggestions()[this.activeDescSuggestion()];
+      if (s) void this.pickDescSuggestion(s);
+    } else {
+      void this.commitDescEdit();
+    }
+  }
+
+  /** Picked suggestion: its description, project and tags ride along —
+   *  same as the header's picker. */
+  async pickDescSuggestion(s: Suggestion): Promise<void> {
+    this.descInputFocused.set(false);
+    this.descEditText.set(s.description);
+    await this.commitDescEdit(s);
+  }
+
+  /** Enter/blur: persist the new description — with a picked suggestion's
+   *  project + tags riding along. A no-op when nothing changed. */
+  async commitDescEdit(
+    picked?: { projectId: number | null; tagIds: number[] },
+  ): Promise<void> {
+    if (!this.descEditAnchor()) return;
+    this.descEditAnchor.set(null);
+    const v = this.descEditText();
+    const descChanged = v !== this.descEditOriginal();
+    const projectChanged =
+      picked !== undefined &&
+      picked.projectId !== this.descEditOriginalProject();
+    const tagsChanged =
+      picked !== undefined &&
+      picked.tagIds.join(",") !== this.descEditOriginalTags().join(",");
+    if (!descChanged && !projectChanged && !tagsChanged) return;
+    await this.entries.updateGroup(this.descEditIds(), {
+      description: v,
+      ...(picked !== undefined
+        ? { projectId: picked.projectId, tagIds: picked.tagIds }
+        : {}),
+    });
+    await this.store.refresh();
+  }
+
+  cancelDescEdit(): void {
+    this.descEditAnchor.set(null);
   }
 
   /** New tracking run with this entry's exact description/project/tags. */

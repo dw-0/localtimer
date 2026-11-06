@@ -225,7 +225,7 @@ test.describe("entry right-click menu: project and tags", () => {
     await expect(dialog(page)).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(item(page, "Project")).toBeHidden();
-    await standupRow(page).click();
+    await standupRow(page).click({ position: { x: 4, y: 12 } }); // left padding: neither description nor duration
     await expect(dialog(page)).toBeVisible();
     await expect(dialog(page)).toContainText("Edit");
   });

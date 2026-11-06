@@ -7,7 +7,7 @@ import {
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { toLocalIso } from "../../../app/core/time";
 import { EXECUTOR } from "../../../data/executor";
-import { WINDOW_DAYS } from "../../../data/entries.service";
+import { EntriesService, WINDOW_DAYS } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
 import { Timer } from "../timer/timer";
 import { endSeconds } from "./entry-edit-dialog.component";
@@ -124,6 +124,42 @@ async function createList() {
   await flush(); // initial load
   fixture.detectChanges();
   return fixture;
+}
+
+/** An entry carrying both a project and a tag; returns all three ids. */
+async function seedProjectTagEntry(
+  exec: NodeSqliteExecutor,
+  description: string,
+  startedAt: string,
+  duration: number,
+  projectLabel: string,
+  tagLabel: string,
+): Promise<{ id: number; projectId: number; tagId: number }> {
+  await exec.execute(
+    "INSERT OR IGNORE INTO projects (name, color) VALUES (?, ?)",
+    [projectLabel, "#22c55e"],
+  );
+  const p = await exec.select<{ id: number }>(
+    "SELECT id FROM projects WHERE name = ?",
+    [projectLabel],
+  );
+  await exec.execute(
+    "INSERT OR IGNORE INTO tags (label, color) VALUES (?, ?)",
+    [tagLabel, "#ef4444"],
+  );
+  const t = await exec.select<{ id: number }>(
+    "SELECT id FROM tags WHERE label = ?",
+    [tagLabel],
+  );
+  const r = await exec.select<{ id: number }>(
+    "INSERT INTO time_entries (description, started_at, duration, project_id) VALUES (?, ?, ?, ?) RETURNING id",
+    [description, startedAt, duration, p[0].id],
+  );
+  await exec.execute(
+    "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id) VALUES (?, ?)",
+    [r[0].id, t[0].id],
+  );
+  return { id: r[0].id, projectId: p[0].id, tagId: t[0].id };
 }
 
 describe("EntryList", () => {
@@ -757,6 +793,400 @@ describe("EntryList", () => {
       "SELECT duration FROM time_entries ORDER BY id",
     );
     expect(rows).toEqual([{ duration: 3600 }, { duration: 330 }]);
+  });
+
+  it("clicking the description of a single-entry row edits it inline; Enter persists without opening the dialog", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const desc = el.querySelector(
+      '[aria-label="Edit description"]',
+    ) as HTMLElement;
+    expect(desc).toBeTruthy();
+    desc.click();
+    await flush();
+    fixture.detectChanges();
+
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+    const input = el.querySelector(
+      'input[aria-label="Edit description"]',
+    ) as HTMLInputElement;
+    expect(input).toBeTruthy();
+    expect(input.value).toBe("focus");
+    expect(document.activeElement).toBe(input); // focused on edit start
+
+    // clicking into the input places the cursor, never opens the dialog
+    input.click();
+    await flush();
+    fixture.detectChanges();
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+
+    input.value = "deep work";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await flush();
+    fixture.detectChanges();
+
+    const rows = await exec.select("SELECT description FROM time_entries");
+    expect(rows).toEqual([{ description: "deep work" }]);
+    expect(el.textContent).toContain("deep work");
+  });
+
+  it("Escape cancels inline description editing without writing anything", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[aria-label="Edit description"]') as HTMLElement).click();
+    await flush();
+    fixture.detectChanges();
+
+    const input = el.querySelector(
+      'input[aria-label="Edit description"]',
+    ) as HTMLInputElement;
+    input.value = "nope";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await flush();
+    fixture.detectChanges();
+
+    expect(el.querySelector('input[aria-label="Edit description"]')).toBeNull();
+    const rows = await exec.select("SELECT description FROM time_entries");
+    expect(rows).toEqual([{ description: "focus" }]);
+  });
+
+  it("clicking a group row's description renames every entry in the group", async () => {
+    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work");
+    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work");
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const group = el.querySelector(
+      '[data-group] > div[aria-label="Edit group"]',
+    ) as HTMLElement;
+    (
+      group.querySelector('[aria-label="Edit description"]') as HTMLElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+    const input = group.querySelector(
+      'input[aria-label="Edit description"]',
+    ) as HTMLInputElement;
+    expect(input).toBeTruthy();
+    expect(input.value).toBe("standup");
+
+    input.value = "stand-up";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await flush();
+    fixture.detectChanges();
+
+    const rows = await exec.select(
+      "SELECT description FROM time_entries ORDER BY id",
+    );
+    expect(rows).toEqual([
+      { description: "stand-up" },
+      { description: "stand-up" },
+    ]);
+  });
+
+  it("clicking a child's description edits only that entry", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    await seedEntry(exec, "focus", isoAt(0, "10:10"), 1800);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const group = el.querySelector('[data-group]') as HTMLElement;
+    (
+      group.querySelector('button[aria-label^="Show or hide"]') as HTMLElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+
+    // group header + 2 children (newest first)
+    const spans = [
+      ...group.querySelectorAll('[aria-label="Edit description"]'),
+    ];
+    expect(spans).toHaveLength(3);
+    (spans[1] as HTMLElement).click(); // the newest child
+    await flush();
+    fixture.detectChanges();
+
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+    const input = group.querySelector(
+      'input[aria-label="Edit description"]',
+    ) as HTMLInputElement;
+    expect(input).toBeTruthy();
+
+    input.value = "focus v2";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await flush();
+    fixture.detectChanges();
+
+    const rows = await exec.select(
+      "SELECT description FROM time_entries ORDER BY id",
+    );
+    expect(rows).toEqual([{ description: "focus" }, { description: "focus v2" }]);
+  });
+
+  it("typing a matching prefix in the inline description input shows the header's suggestions", async () => {
+    await seedEntry(exec, "deep work", isoAt(0, "08:00"), 3600);
+    await seedEntry(exec, "deep dive", isoAt(0, "09:00"), 3600);
+    await seedEntry(exec, "focus", isoAt(0, "10:00"), 1800);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    (
+      el.querySelector('[aria-label="Edit description"]') as HTMLElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+
+    const input = el.querySelector(
+      'input[aria-label="Edit description"]',
+    ) as HTMLInputElement;
+    // focusing an input that already holds a matching description keeps the
+    // list closed (same rule as the header)
+    expect(el.querySelector("ul[role='listbox']")).toBeNull();
+
+    input.value = "deep";
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+
+    const list = el.querySelector("ul[role='listbox']") as HTMLElement;
+    expect(list).toBeTruthy();
+    const options = [...list.querySelectorAll("li[role='option']")];
+    expect(
+      options.map((o) => o.querySelector("button")!.textContent!.trim()),
+    ).toEqual(["deep dive", "deep work"]); // newest first, like the header
+    expect(options[0].getAttribute("aria-selected")).toBe("true");
+    expect(options[1].getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("arrow keys move the highlight; Enter commits the highlighted suggestion", async () => {
+    await seedEntry(exec, "deep work", isoAt(0, "08:00"), 3600);
+    await seedEntry(exec, "deep dive", isoAt(0, "09:00"), 3600);
+    await seedEntry(exec, "focus", isoAt(0, "10:00"), 1800);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    (
+      el.querySelector('[aria-label="Edit description"]') as HTMLElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+
+    const input = el.querySelector(
+      'input[aria-label="Edit description"]',
+    ) as HTMLInputElement;
+    input.value = "deep";
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+    fixture.detectChanges();
+    const options = [
+      ...el.querySelectorAll("ul[role='listbox'] li[role='option']"),
+    ];
+    expect(options[1].getAttribute("aria-selected")).toBe("true");
+
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await flush();
+    fixture.detectChanges();
+
+    // the newest entry (the one being edited) took the 2nd suggestion
+    const rows = await exec.select(
+      "SELECT description FROM time_entries ORDER BY id",
+    );
+    expect(rows.map((r) => r.description)).toEqual([
+      "deep work",
+      "deep dive",
+      "deep work",
+    ]);
+  });
+
+  it("Escape closes the suggestion list first; a second Escape cancels the edit", async () => {
+    await seedEntry(exec, "deep work", isoAt(0, "08:00"), 3600);
+    await seedEntry(exec, "focus", isoAt(0, "10:00"), 1800);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    (
+      el.querySelector('[aria-label="Edit description"]') as HTMLElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+
+    const input = el.querySelector(
+      'input[aria-label="Edit description"]',
+    ) as HTMLInputElement;
+    input.value = "deep";
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+    expect(el.querySelector("ul[role='listbox']")).not.toBeNull();
+
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await flush();
+    fixture.detectChanges();
+    expect(el.querySelector("ul[role='listbox']")).toBeNull();
+    expect(
+      el.querySelector('input[aria-label="Edit description"]'),
+    ).not.toBeNull(); // still editing
+
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await flush();
+    fixture.detectChanges();
+    expect(el.querySelector('input[aria-label="Edit description"]')).toBeNull();
+    const rows = await exec.select(
+      "SELECT description FROM time_entries ORDER BY id",
+    );
+    expect(rows.map((r) => r.description)).toEqual(["deep work", "focus"]);
+  });
+
+  it("clicking a suggestion row applies its description", async () => {
+    await seedEntry(exec, "deep work", isoAt(0, "08:00"), 3600);
+    await seedEntry(exec, "deep dive", isoAt(0, "09:00"), 3600);
+    await seedEntry(exec, "focus", isoAt(0, "10:00"), 1800);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    (
+      el.querySelector('[aria-label="Edit description"]') as HTMLElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+
+    const input = el.querySelector(
+      'input[aria-label="Edit description"]',
+    ) as HTMLInputElement;
+    input.value = "deep";
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+
+    const row = el.querySelector(
+      "ul[role='listbox'] li[role='option'] button",
+    ) as HTMLButtonElement;
+    expect(row.textContent!.trim()).toBe("deep dive");
+    row.click();
+    await flush();
+    fixture.detectChanges();
+
+    // the pick must not bubble to the row and open the edit dialog
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+    const rows = await exec.select(
+      "SELECT description FROM time_entries ORDER BY id",
+    );
+    expect(rows.map((r) => r.description)).toEqual([
+      "deep work",
+      "deep dive",
+      "deep dive",
+    ]);
+  });
+
+  it("picking a suggestion also applies its project and tags to the entry being edited", async () => {
+    const deep = await seedProjectTagEntry(
+      exec,
+      "deep work",
+      isoAt(0, "08:00"),
+      3600,
+      "Alpha",
+      "core",
+    );
+    const focusId = await seedEntry(exec, "focus", isoAt(0, "10:00"), 1800);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    (
+      el.querySelector('[aria-label="Edit description"]') as HTMLElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+
+    const input = el.querySelector(
+      'input[aria-label="Edit description"]',
+    ) as HTMLInputElement;
+    input.value = "deep";
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+
+    // the row shows the suggestion's project + tags, like the header
+    const row = el.querySelector(
+      "ul[role='listbox'] li[role='option']",
+    ) as HTMLElement;
+    expect(row.textContent).toContain("deep work");
+    expect(row.textContent).toContain("Alpha");
+    expect(row.textContent).toContain("core");
+
+    (row.querySelector("button") as HTMLButtonElement).click();
+    await flush();
+    fixture.detectChanges();
+
+    // the pick must not bubble to the row and open the edit dialog
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
+    const rows = await exec.select<{
+      description: string;
+      project_id: number | null;
+      tag_ids: string;
+    }>(
+      `SELECT e.description, e.project_id,
+              COALESCE((SELECT group_concat(t.tag_id) FROM entry_tags t WHERE t.entry_id = e.id), '') AS tag_ids
+       FROM time_entries e ORDER BY e.id`,
+    );
+    // the source entry is untouched; the edited entry took its description,
+    // project and tags
+    expect(rows).toEqual([
+      { description: "deep work", project_id: deep.projectId, tag_ids: String(deep.tagId) },
+      { description: "deep work", project_id: deep.projectId, tag_ids: String(deep.tagId) },
+    ]);
+    expect(
+      (await exec.select("SELECT id FROM time_entries ORDER BY id")).map(
+        (r) => r.id,
+      ),
+    ).toEqual([deep.id, focusId]);
+  });
+
+  it("picking an all-matching suggestion writes nothing", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "10:00"), 1800);
+    const spy = jest
+      .spyOn(TestBed.inject(EntriesService), "updateGroup")
+      .mockResolvedValue(undefined);
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    (
+      el.querySelector('[aria-label="Edit description"]') as HTMLElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+
+    const input = el.querySelector(
+      'input[aria-label="Edit description"]',
+    ) as HTMLInputElement;
+    input.value = "fo"; // the only suggestion is "focus" itself: no project, no tags
+    input.dispatchEvent(new Event("input"));
+    await flush();
+    fixture.detectChanges();
+
+    (
+      el.querySelector(
+        "ul[role='listbox'] li[role='option'] button",
+      ) as HTMLButtonElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 
   it("cancelling the group dialog closes without persisting", async () => {
