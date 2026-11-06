@@ -58,7 +58,7 @@
                 class="truncate text-xs"
                 [class.font-semibold]="d.day === todayDay"
                 [class.text-primary]="d.day === todayDay">
-                {{ d.day === todayDay ? "Today" : dayLabel(d.day) }}
+                {{ plainDayLabel(d.day) }}
               </span>
               @if (d.tl.trackedSeconds > 0) {
                 <span class="text-xs text-muted-foreground tabular-nums">

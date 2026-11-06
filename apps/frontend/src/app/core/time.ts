@@ -61,13 +61,9 @@ export function parseDuration(text: string): number | null {
   return nums[0] * 3600 + nums[1] * 60 + nums[2];
 }
 
-/** "Today" / "Yesterday" / "Wed, Oct 2" ("Wed, Oct 2 2024" off-year) for a local YYYY-MM-DD day. */
-export function dayLabel(day: string): string {
+/** "Wed, Oct 2" (year appended when not the current year) for a local YYYY-MM-DD day. */
+export function plainDayLabel(day: string): string {
   const now = new Date();
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (day === dayOf(now)) return "Today";
-  if (day === dayOf(yesterday)) return "Yesterday";
   const [yy, mm, dd] = day.split("-").map(Number);
   return new Date(yy, mm - 1, dd).toLocaleDateString(
     "en-US",
@@ -75,6 +71,16 @@ export function dayLabel(day: string): string {
       ? { weekday: "short", month: "short", day: "numeric", year: "numeric" }
       : { weekday: "short", month: "short", day: "numeric" },
   );
+}
+
+/** "Today" / "Yesterday" / "Wed, Oct 2" ("Wed, Oct 2 2024" off-year) for a local YYYY-MM-DD day. */
+export function dayLabel(day: string): string {
+  const now = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (day === dayOf(now)) return "Today";
+  if (day === dayOf(yesterday)) return "Yesterday";
+  return plainDayLabel(day);
 }
 
 /** Local YYYY-MM-DD of a stored ISO 8601 offset time or a local Date. */

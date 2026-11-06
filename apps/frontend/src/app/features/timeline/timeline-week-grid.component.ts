@@ -11,7 +11,13 @@ import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { TimeEntry } from "../../../data/domain";
 import { TimeStore } from "../../../data/time-store";
-import { dayLabel, dayOf, dayShift, durationHms } from "../../core/time";
+import {
+  dayLabel,
+  dayOf,
+  dayShift,
+  durationHms,
+  plainDayLabel,
+} from "../../core/time";
 import { EntryEditDialog } from "../entries/entry-edit-dialog.component";
 import {
   isoWeekOf,
@@ -47,6 +53,7 @@ export class TimelineWeekGrid {
 
   readonly todayDay = dayOf(new Date());
   readonly dayLabel = dayLabel;
+  readonly plainDayLabel = plainDayLabel;
   readonly fmt = durationHms;
 
   readonly week = computed(() => weekDays(this.selectedDay()));
