@@ -1,4 +1,6 @@
+import { NgTemplateOutlet } from "@angular/common";
 import {
+  afterNextRender,
   Component,
   computed,
   Directive,
@@ -9,9 +11,8 @@ import {
   runInInjectionContext,
   signal,
   TemplateRef,
-  type Signal,
   viewChild,
-  afterNextRender,
+  type Signal,
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
@@ -55,6 +56,7 @@ import {
   shortDay,
   toLocalIso,
 } from "../../core/time";
+import { ReferenceCreateDialog } from "../../shared/reference-create-dialog.component";
 import { ProjectBadge } from "../projects/project-badge.component";
 import { TagChip } from "../tags/tag-chip.component";
 import {
@@ -62,12 +64,14 @@ import {
   type Suggestion,
 } from "../timer/description-suggestions";
 import { Timer } from "../timer/timer";
-import { EntryEditDialog } from "./entry-edit-dialog.component";
-import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
 import { DescriptionSuggestionList } from "./description-suggestion-list.component";
+import {
+  endSeconds,
+  EntryEditDialog,
+  retimeEndSeconds,
+} from "./entry-edit-dialog.component";
 import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
 import { ProjectDayDialog } from "./project-day-dialog.component";
-import { ReferenceCreateDialog } from "../../shared/reference-create-dialog.component";
 
 /**
  * Footer sentinel: watches its element and loads the next page of older
@@ -103,6 +107,13 @@ export class LoadOlderSentinel implements OnDestroy {
   }
 }
 
+/** The project/tag menu's act-on target: one entry, or a whole group. */
+export interface RefTarget {
+  ids: number[];
+  projectId: number | null;
+  tagIds: number[];
+}
+
 /**
  * Ledger: description-first, one row per group. Groups of multiple
  * identical entries (same description + tag set, per groupedByDay) show a
@@ -133,6 +144,7 @@ export class LoadOlderSentinel implements OnDestroy {
   ],
   imports: [
     LoadOlderSentinel,
+    NgTemplateOutlet,
     NgIcon,
     ProjectBadge,
     TagChip,
@@ -188,16 +200,23 @@ export class EntryList {
       this.descEditText() !== this.descSuggestionBaseline() &&
       this.descSuggestions().length > 0,
   );
-  /** The entry a right-click context menu was opened on, if any. */
+  /** The entry a right-click context menu was opened on, if any
+   *  (duplicate/delete act on the whole entry). */
   readonly contextMenuEntry = signal<TimeEntry | null>(null);
+  /** The entry — or group of entries — the project/tag menu acts on. */
+  readonly refTarget = signal<RefTarget | null>(null);
   /** The scroll position past which the back-to-top button is offered. */
   private static readonly BACK_TO_TOP_AT = 200;
   readonly showBackToTop = signal(false);
-  private readonly list: Signal<ElementRef<Element>> = viewChild.required("list", {
-    read: ElementRef,
-  });
+  private readonly list: Signal<ElementRef<Element>> = viewChild.required(
+    "list",
+    {
+      read: ElementRef,
+    },
+  );
   /** Sub-menu templates for the entry context menu (project / tags). */
-  readonly projectSubMenuRef = viewChild<TemplateRef<unknown>>("projectSubMenu");
+  readonly projectSubMenuRef =
+    viewChild<TemplateRef<unknown>>("projectSubMenu");
   readonly tagSubMenuRef = viewChild<TemplateRef<unknown>>("tagSubMenu");
 
   onScroll(): void {
@@ -241,11 +260,7 @@ export class EntryList {
   // `autofocus` in a template sets the property after insertion, which browsers
   // ignore — focus the freshly rendered input explicitly.
   private focusLatestInput(
-    getRef: () =>
-      | ElementRef<HTMLInputElement>
-      | HTMLElement
-      | null
-      | undefined,
+    getRef: () => ElementRef<HTMLInputElement> | HTMLElement | null | undefined,
   ): void {
     runInInjectionContext(this.injector, () =>
       afterNextRender(() => {
@@ -424,7 +439,10 @@ export class EntryList {
     const entry = this.store.entries().find((e) => e.id === id);
     if (!entry) return;
     const startedAt = toLocalIso(s);
-    if (startedAt === entry.startedAt && this.timeEditDurSecs() === entry.duration)
+    if (
+      startedAt === entry.startedAt &&
+      this.timeEditDurSecs() === entry.duration
+    )
       return;
     await this.entries.update(id, {
       startedAt,
@@ -479,9 +497,10 @@ export class EntryList {
 
   /** Enter/blur: persist the new description — with a picked suggestion's
    *  project + tags riding along. A no-op when nothing changed. */
-  async commitDescEdit(
-    picked?: { projectId: number | null; tagIds: number[] },
-  ): Promise<void> {
+  async commitDescEdit(picked?: {
+    projectId: number | null;
+    tagIds: number[];
+  }): Promise<void> {
     if (!this.descEditAnchor()) return;
     this.descEditAnchor.set(null);
     const v = this.descEditText();
@@ -518,43 +537,77 @@ export class EntryList {
   /** Right-click on an entry row: remember which entry the shared menu acts on. */
   setContextMenuEntry(entry: TimeEntry): void {
     this.contextMenuEntry.set(entry);
+    this.openRefMenu({
+      ids: [entry.id],
+      projectId: entry.projectId,
+      tagIds: entry.tagIds,
+    });
   }
 
-  /** The context entry's current project (null = none) — the menu checkmarks. */
-  readonly menuProjectId = computed(
-    () => this.contextMenuEntry()?.projectId ?? null,
-  );
-  /** The context entry's current tag ids — the menu checkmarks. */
-  readonly menuTagIds = computed(() => this.contextMenuEntry()?.tagIds ?? []);
+  /** The target's current project (null = none) — the menu checkmarks. */
+  readonly menuProjectId = computed(() => this.refTarget()?.projectId ?? null);
+  /** The target's current tag ids — the menu checkmarks. */
+  readonly menuTagIds = computed(() => this.refTarget()?.tagIds ?? []);
+  /** Make the project/tag menus act on this row's entry or group. */
+  openRefMenu(target: RefTarget): void {
+    this.refTarget.set(target);
+  }
 
-  /** Assign (or clear, null) the context entry's project from the menu. */
+  /** Enter/Space on a chip trigger: the CDK opens the menu; sync the target. */
+  onRefTriggerKeydown(e: KeyboardEvent, target: RefTarget): void {
+    if (e.key === "Enter" || e.key === " ") this.openRefMenu(target);
+  }
+
+  /** Assign (or clear, null) the target's project from the menu. */
   setEntryProject(projectId: number | null): void {
-    const e = this.contextMenuEntry();
-    if (!e || e.projectId === projectId) return;
-    void this.entries.update(e.id, { projectId }).then(() => this.store.refresh());
+    const t = this.refTarget();
+    if (!t || t.projectId === projectId) return;
+    void this.entries
+      .updateGroup(t.ids, { projectId })
+      .then(() => this.store.refresh());
   }
 
-  /** Toggle one tag on the context entry. The toggle re-keys the row's group,
+  /** Toggle one tag on the target. The toggle re-keys the row's group,
    * re-rendering it and closing the menu with it. */
   toggleEntryTag(tagId: number): void {
-    const e = this.contextMenuEntry();
-    if (!e) return;
-    const has = e.tagIds.includes(tagId);
+    const t = this.refTarget();
+    if (!t) return;
+    const has = t.tagIds.includes(tagId);
     const tagIds = has
-      ? e.tagIds.filter((id) => id !== tagId)
-      : [...e.tagIds, tagId];
-    void this.entries.update(e.id, { tagIds }).then(() => this.store.refresh());
+      ? t.tagIds.filter((id) => id !== tagId)
+      : [...t.tagIds, tagId];
+    void this.entries
+      .updateGroup(t.ids, { tagIds })
+      .then(() => this.store.refresh());
   }
 
-  /** Create (or reuse) a project and assign it to the context entry. */
+  /** The chip's × removes that tag from the row's entry (or every group entry). */
+  removeTagFrom(target: RefTarget, tagId: number): void {
+    if (!target.tagIds.includes(tagId)) return;
+    void this.entries
+      .updateGroup(target.ids, {
+        tagIds: target.tagIds.filter((id) => id !== tagId),
+      })
+      .then(() => this.store.refresh());
+  }
+
+  /** The badge's × clears the row's project. */
+  removeProjectFrom(target: RefTarget): void {
+    if (target.projectId === null) return;
+    void this.entries
+      .updateGroup(target.ids, { projectId: null })
+      .then(() => this.store.refresh());
+  }
+
+  /** Create (or reuse) a project and assign it to the target. */
   createProjectForEntry(): void {
-    const e = this.contextMenuEntry();
-    if (!e) return;
+    const t = this.refTarget();
+    if (!t) return;
     this.dialog.open(ReferenceCreateDialog, {
       context: {
         kind: "projects",
         onCreated: async (id: number) => {
-          await this.entries.update(e.id, { projectId: id });
+          await this.entries.updateGroup(t.ids, { projectId: id });
           await this.store.refresh();
         },
       },
@@ -562,16 +615,18 @@ export class EntryList {
     });
   }
 
-  /** Create (or reuse) a tag and add it to the context entry. */
+  /** Create (or reuse) a tag and add it to the target. */
   createTagForEntry(): void {
-    const e = this.contextMenuEntry();
-    if (!e) return;
+    const t = this.refTarget();
+    if (!t) return;
     this.dialog.open(ReferenceCreateDialog, {
       context: {
         kind: "tags",
         onCreated: async (id: number) => {
-          if (!e.tagIds.includes(id)) {
-            await this.entries.update(e.id, { tagIds: [...e.tagIds, id] });
+          if (!t.tagIds.includes(id)) {
+            await this.entries.updateGroup(t.ids, {
+              tagIds: [...t.tagIds, id],
+            });
           }
           await this.store.refresh();
         },

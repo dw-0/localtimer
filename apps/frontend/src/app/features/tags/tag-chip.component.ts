@@ -22,7 +22,7 @@ import { Tag } from "../../../data/domain";
         <button
           class="-mr-0.5 inline-flex size-4 items-center justify-center rounded-full transition-colors hover:bg-foreground/10"
           [attr.aria-label]="'Remove tag ' + tag().label"
-          (click)="remove.emit()">
+          (click)="$event.stopPropagation(); remove.emit()">
           <ng-icon name="lucideX" class="size-3" />
         </button>
       }
