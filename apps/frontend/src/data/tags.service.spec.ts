@@ -40,6 +40,15 @@ describe("TagsService", () => {
     expect(new Set(all.map((t) => t.color)).size).toBe(all.length);
   });
 
+  it("removes a tag in one transaction: junction cleanup + row (FK-pragma contract)", async () => {
+    const tag = await tags.create("Work");
+    const txSpy = jest.spyOn(exec, "transaction");
+    await tags.remove(tag.id);
+    expect(txSpy).toHaveBeenCalledTimes(1);
+    txSpy.mockRestore();
+    expect(await exec.select("SELECT id FROM tags")).toEqual([]);
+  });
+
   it("rejects a duplicate label", async () => {
     await tags.create("Work");
     await expect(tags.create("Work")).rejects.toThrow();

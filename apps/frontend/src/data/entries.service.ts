@@ -116,7 +116,7 @@ export class EntriesService {
     const row = rows[0];
     if (!row) throw new Error("insert returned no row");
     const tagIds = [...new Set(input.tagIds ?? [])];
-    await this.setTags(row.id, tagIds);
+    await this.replaceTags(row.id, tagIds);
     return {
       id: row.id,
       description: row.description,
@@ -137,6 +137,7 @@ export class EntriesService {
       tagIds?: number[];
     },
   ): Promise<void> {
+    const statements: BatchStatement[] = [];
     const sets: string[] = [];
     const params: SqlParam[] = [];
     if (patch.description !== undefined) {
@@ -156,23 +157,23 @@ export class EntriesService {
       params.push(patch.projectId);
     }
     if (sets.length > 0) {
-      await this.exec.execute(
-        `UPDATE time_entries SET ${sets.join(", ")} WHERE id = ?`,
-        [...params, id],
-      );
+      statements.push({
+        sql: `UPDATE time_entries SET ${sets.join(", ")} WHERE id = ?`,
+        params: [...params, id],
+      });
     }
     if (patch.tagIds !== undefined) {
-      await this.setTags(id, [...new Set(patch.tagIds)]);
+      statements.push(...this.tagStatements(id, patch.tagIds));
     }
+    if (statements.length > 0) await this.exec.transaction(statements);
   }
 
   /**
-   * Applies one group edit to every entry of the group.
-   * Deliberately sequential auto-commits, not a transaction: plugin-sql routes
-   * each command to an arbitrary pool connection, so a BEGIN/COMMIT wrapper
-   * cannot share state across the per-entry statements (it left connections
-   * stuck in open transactions -> "cannot start a transaction within a
-   * transaction" / "database is locked").
+   * Applies one group edit to every entry of the group in a single
+   * transaction: one connection, one rollback point. The old per-entry
+   * sequential auto-commits left groups half-edited on a mid-loop failure
+   * (plugin-sql routes each command to an arbitrary pool connection, so only
+   * the batch command can be atomic).
    */
   async updateGroup(
     entryIds: number[],
@@ -182,16 +183,38 @@ export class EntriesService {
       tagIds?: number[];
     },
   ): Promise<void> {
+    const statements: BatchStatement[] = [];
     for (const id of entryIds) {
-      await this.update(id, patch);
+      const sets: string[] = [];
+      const params: SqlParam[] = [];
+      if (patch.description !== undefined) {
+        sets.push("description = ?");
+        params.push(patch.description);
+      }
+      if (patch.projectId !== undefined) {
+        sets.push("project_id = ?");
+        params.push(patch.projectId);
+      }
+      if (sets.length > 0) {
+        statements.push({
+          sql: `UPDATE time_entries SET ${sets.join(", ")} WHERE id = ?`,
+          params: [...params, id],
+        });
+      }
+      if (patch.tagIds !== undefined) {
+        statements.push(...this.tagStatements(id, patch.tagIds));
+      }
     }
+    if (statements.length > 0) await this.exec.transaction(statements);
   }
 
-  /** Removes every entry of the group (junction rows included), sequentially. */
+  /** Removes every entry of the group (junction rows included) in one transaction. */
   async deleteGroup(entryIds: number[]): Promise<void> {
+    const statements: BatchStatement[] = [];
     for (const id of entryIds) {
-      await this.remove(id);
+      statements.push(...this.removeStatements(id));
     }
+    await this.exec.transaction(statements);
   }
 
   /** Whether an entry with this idempotency key exists (a stop already landed). */
@@ -203,21 +226,30 @@ export class EntriesService {
     return rows.length > 0;
   }
 
-  /** Junction rows are removed explicitly — the plugin-sql connection does not guarantee the FK pragma. */
+  /** Junction rows are removed explicitly — the plugin-sql connection does not guarantee the FK pragma. One transaction, one rollback point. */
   async remove(id: number): Promise<void> {
-    await this.exec.execute("DELETE FROM entry_tags WHERE entry_id = ?", [id]);
-    await this.exec.execute("DELETE FROM time_entries WHERE id = ?", [id]);
+    await this.exec.transaction(this.removeStatements(id));
   }
 
-  private async setTags(entryId: number, tagIds: number[]): Promise<void> {
-    await this.exec.execute("DELETE FROM entry_tags WHERE entry_id = ?", [
-      entryId,
-    ]);
-    for (const tagId of tagIds) {
-      await this.exec.execute(
-        "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id) VALUES (?, ?)",
-        [entryId, tagId],
-      );
-    }
+  /** DELETE old tags + INSERT new ones as one atomic statement batch. */
+  private replaceTags(entryId: number, tagIds: number[]): Promise<void> {
+    return this.exec.transaction(this.tagStatements(entryId, tagIds));
+  }
+
+  private tagStatements(entryId: number, tagIds: number[]): BatchStatement[] {
+    return [
+      { sql: "DELETE FROM entry_tags WHERE entry_id = ?", params: [entryId] },
+      ...[...new Set(tagIds)].map((tagId): BatchStatement => ({
+        sql: "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id) VALUES (?, ?)",
+        params: [entryId, tagId],
+      })),
+    ];
+  }
+
+  private removeStatements(id: number): BatchStatement[] {
+    return [
+      { sql: "DELETE FROM entry_tags WHERE entry_id = ?", params: [id] },
+      { sql: "DELETE FROM time_entries WHERE id = ?", params: [id] },
+    ];
   }
 }

@@ -2,7 +2,7 @@ import { TestBed } from "@angular/core/testing";
 import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
 import { dayShift } from "../app/core/time";
 import { EntriesService } from "./entries.service";
-import { EXECUTOR, type SqlParam } from "./executor";
+import { EXECUTOR, type BatchStatement } from "./executor";
 import { ProjectsService } from "./projects.service";
 import { TagsService } from "./tags.service";
 
@@ -16,6 +16,7 @@ describe("EntriesService", () => {
     const emptyExec = {
       select: async <T>(): Promise<T[]> => [],
       execute: async (): Promise<void> => {},
+      transaction: async (): Promise<void> => {},
     };
     await TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
@@ -39,6 +40,84 @@ describe("EntriesService", () => {
     entries = TestBed.inject(EntriesService);
     tags = TestBed.inject(TagsService);
     projects = TestBed.inject(ProjectsService);
+  });
+
+  it("remove() cleans junction rows explicitly (FK-pragma contract) in one transaction", async () => {
+    const work = await tags.create("Work");
+    const e = await entries.create({
+      description: "t",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 60,
+      tagIds: [work.id],
+    });
+    const txSpy = jest.spyOn(exec, "transaction");
+    await entries.remove(e.id);
+    expect(txSpy).toHaveBeenCalledTimes(1);
+    txSpy.mockRestore();
+    expect(await exec.select("SELECT entry_id FROM entry_tags")).toEqual([]);
+    expect(await exec.select("SELECT id FROM time_entries")).toEqual([]);
+  });
+
+  it("updateGroup applies one edit to every entry in a single transaction", async () => {
+    const p = await projects.create("ACME");
+    const ids = (
+      await Promise.all(
+        ["a", "b", "c"].map((d) =>
+          entries.create({
+            description: d,
+            startedAt: "2026-10-02T09:00:00+02:00",
+            duration: 60,
+          }),
+        ),
+      )
+    ).map((e) => e.id);
+    const txSpy = jest.spyOn(exec, "transaction");
+    await entries.updateGroup(ids, { projectId: p.id });
+    expect(txSpy).toHaveBeenCalledTimes(1);
+    const [stmts] = txSpy.mock.calls[0];
+    expect(stmts.length).toBe(ids.length); // one UPDATE statement per entry
+    txSpy.mockRestore();
+    const all = await entries.listAll();
+    expect(all.every((e) => e.projectId === p.id)).toBe(true);
+  });
+
+  it("setTags is one transaction: 1 DELETE + N INSERTs, never N+1 round-trips", async () => {
+    const a = await tags.create("A");
+    const b = await tags.create("B");
+    const e = await entries.create({
+      description: "t",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 60,
+    });
+    const txSpy = jest.spyOn(exec, "transaction");
+    await entries.update(e.id, { tagIds: [a.id, b.id] });
+    expect(txSpy).toHaveBeenCalledTimes(1);
+    const [stmts] = txSpy.mock.calls[0];
+    expect(stmts.length).toBe(3); // 1 DELETE + 2 INSERTs
+    txSpy.mockRestore();
+    expect((await entries.listAll())[0].tagIds).toEqual([a.id, b.id]);
+  });
+
+  it("deleteGroup removes every entry (junctions included) in one transaction", async () => {
+    const work = await tags.create("Work");
+    const ids = (
+      await Promise.all(
+        ["a", "b"].map((d) =>
+          entries.create({
+            description: d,
+            startedAt: "2026-10-02T09:00:00+02:00",
+            duration: 60,
+            tagIds: [work.id],
+          }),
+        ),
+      )
+    ).map((e) => e.id);
+    const txSpy = jest.spyOn(exec, "transaction");
+    await entries.deleteGroup(ids);
+    expect(txSpy).toHaveBeenCalledTimes(1);
+    txSpy.mockRestore();
+    expect(await exec.select("SELECT id FROM time_entries")).toEqual([]);
+    expect(await exec.select("SELECT entry_id FROM entry_tags")).toEqual([]);
   });
 
   it("creates an entry with tags and returns it (duplicate tag ids deduped)", async () => {
@@ -301,7 +380,7 @@ describe("EntriesService", () => {
     expect((await tags.list()).map((t) => t.label)).toEqual(["Work"]);
   });
 
-  it("applies a group edit sequentially without a transaction, so a mid-group failure leaves earlier entries applied", async () => {
+  it("rolls a failed group edit back entirely (one connection, one rollback point)", async () => {
     const work = await tags.create("Work");
     const home = await tags.create("Home");
     const a = await entries.create({
@@ -317,18 +396,18 @@ describe("EntriesService", () => {
       tagIds: [work.id],
     });
 
-    // regression guard: the group op must never open an explicit transaction
-    // (plugin-sql's pool leaves such transactions stuck on one connection)
-    const realExecute = exec.execute.bind(exec);
-    exec.execute = (sql: string, params?: SqlParam[]) => {
-      expect(sql.toUpperCase()).not.toMatch(/\bBEGIN|COMMIT|ROLLBACK\b/);
-      if (
-        sql.startsWith("UPDATE time_entries") &&
-        params?.[params.length - 1] === b.id
-      ) {
-        throw new Error("forced failure");
-      }
-      return realExecute(sql, params);
+    // Force the second entry's statements to fail mid-batch.
+    const realTransaction = exec.transaction.bind(exec);
+    exec.transaction = (statements: BatchStatement[]) => {
+      const wrapped = statements.map((s) =>
+        s.params?.includes(b.id) && !s.params?.includes(a.id)
+          ? {
+              sql: "UPDATE time_entries_missing SET x = 1 WHERE id = ?",
+              params: [b.id],
+            }
+          : s,
+      );
+      return realTransaction(wrapped);
     };
 
     await expect(
@@ -336,14 +415,19 @@ describe("EntriesService", () => {
         description: "new",
         tagIds: [home.id],
       }),
-    ).rejects.toThrow("forced failure");
+    ).rejects.toThrow();
 
-    // sequential auto-commits: the first entry's update sticks, the connection
-    // stays usable
+    // atomic rollback: neither entry changed, the connection stays usable
     const byId = new Map((await entries.listAll()).map((e) => [e.id, e]));
-    expect(byId.get(a.id)).toMatchObject({ description: "new" });
-    expect(byId.get(b.id)).toMatchObject({ description: "old" });
-    exec.execute = realExecute;
+    expect(byId.get(a.id)).toMatchObject({
+      description: "old",
+      tagIds: [work.id],
+    });
+    expect(byId.get(b.id)).toMatchObject({
+      description: "old",
+      tagIds: [work.id],
+    });
+    exec.transaction = realTransaction;
 
     await entries.update(b.id, { description: "fixed" });
     expect(

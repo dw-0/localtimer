@@ -14,7 +14,7 @@ import {
 } from "./csv";
 import { CsvService, ImportIssue, OURS_COLUMNS } from "./csv.service";
 import { EntriesService } from "./entries.service";
-import { EXECUTOR, type SqlParam } from "./executor";
+import { EXECUTOR, type BatchStatement, type SqlParam } from "./executor";
 import { ProjectsService } from "./projects.service";
 import { TagsService } from "./tags.service";
 
@@ -344,6 +344,8 @@ describe("CsvService", () => {
       },
       execute: async (sql: string, params?: SqlParam[]) =>
         base.execute(sql, params),
+      transaction: async (statements: BatchStatement[]) =>
+        base.transaction(statements),
     };
     await TestBed.resetTestingModule();
     await TestBed.configureTestingModule({

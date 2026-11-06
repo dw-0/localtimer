@@ -76,21 +76,22 @@ export class ReferenceTable {
   /**
    * Entries survive, cleaned up explicitly because the plugin-sql connection
    * does not guarantee the FK pragma: tags drop their junction rows, projects'
-   * entries become project-less. Kept as two sequential statements — a real
-   * transaction would need the batch seam (Not yet specified on the map).
+   * entries become project-less. One transaction, one rollback point.
    */
   remove(id: number): Promise<void> {
     if (this.kind === "tags") {
-      return this.exec
-        .execute("DELETE FROM entry_tags WHERE tag_id = ?", [id])
-        .then(() => this.exec.execute("DELETE FROM tags WHERE id = ?", [id]));
+      return this.exec.transaction([
+        { sql: "DELETE FROM entry_tags WHERE tag_id = ?", params: [id] },
+        { sql: "DELETE FROM tags WHERE id = ?", params: [id] },
+      ]);
     }
-    return this.exec
-      .execute(
-        "UPDATE time_entries SET project_id = NULL WHERE project_id = ?",
-        [id],
-      )
-      .then(() => this.exec.execute("DELETE FROM projects WHERE id = ?", [id]));
+    return this.exec.transaction([
+      {
+        sql: "UPDATE time_entries SET project_id = NULL WHERE project_id = ?",
+        params: [id],
+      },
+      { sql: "DELETE FROM projects WHERE id = ?", params: [id] },
+    ]);
   }
 
   usageCounts(): Promise<Record<number, number>> {

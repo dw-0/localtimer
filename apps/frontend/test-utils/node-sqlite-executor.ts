@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Executor, SqlParam } from "../src/data/executor";
+import type { BatchStatement, Executor, SqlParam } from "../src/data/executor";
 
 /**
  * Test-side executor for the seam: real SQLite (node:sqlite, in memory),
@@ -25,6 +25,20 @@ export class NodeSqliteExecutor implements Executor {
   execute(sql: string, params: SqlParam[] = []): Promise<void> {
     this.db.prepare(sql).run(...params);
     return Promise.resolve();
+  }
+
+  /** One connection, one transaction — BEGIN/COMMIT, ROLLBACK on any failure. */
+  async transaction(statements: BatchStatement[]): Promise<void> {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const s of statements) {
+        this.db.prepare(s.sql).run(...(s.params ?? []));
+      }
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
   }
 }
 

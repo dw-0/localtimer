@@ -87,6 +87,30 @@ const server = createServer((req, res) => {
     });
     return;
   }
+  if (req.method === "POST" && url.pathname === "/transaction") {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      try {
+        const { statements } = JSON.parse(raw || "{}");
+        // one connection, one transaction — mirrors the Rust db_transaction
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          for (const [sql, params] of statements) {
+            db.prepare(sql).run(...mapParams(params));
+          }
+          db.exec("COMMIT");
+        } catch (err) {
+          db.exec("ROLLBACK");
+          throw err;
+        }
+        send(200, { ok: true });
+      } catch (err) {
+        send(500, { error: err?.message ?? String(err) });
+      }
+    });
+    return;
+  }
   send(404, { error: `no route: ${req.method} ${url.pathname}` });
 });
 
