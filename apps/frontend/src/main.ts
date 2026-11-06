@@ -1,5 +1,6 @@
 import { bootstrapApplication } from "@angular/platform-browser";
 import { AppComponent } from "./app/app.component";
+import { suppressNativeContextMenu } from "./app/context-menu";
 import { appConfig } from "./app/app.config";
 import { EXECUTOR, createTauriExecutor, type Executor } from "./data/executor";
 
@@ -17,7 +18,7 @@ async function bootstrap(): Promise<void> {
   if (inTauri) {
     // WKWebView natively offers "Reload Page" on right-click; swallow it so a
     // custom context menu is the only one.
-    window.addEventListener("contextmenu", (e) => e.preventDefault());
+    window.addEventListener("contextmenu", suppressNativeContextMenu);
   }
   const executor = await createTauriExecutor().catch((err: unknown) => {
     console.error(
