@@ -3,6 +3,7 @@
 import { Component, computed, inject, input, output } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
+  lucideCalendar,
   lucideChevronLeft,
   lucideChevronRight,
 } from "@ng-icons/lucide";
@@ -33,7 +34,7 @@ interface MonthCell {
 
 @Component({
   selector: "app-timeline-month-grid",
-  providers: [provideIcons({ lucideChevronLeft, lucideChevronRight })],
+  providers: [provideIcons({ lucideCalendar, lucideChevronLeft, lucideChevronRight })],
   imports: [HlmButton, NgIcon, VariantSwitcher],
   templateUrl: "./timeline-month-grid.component.html",
 })

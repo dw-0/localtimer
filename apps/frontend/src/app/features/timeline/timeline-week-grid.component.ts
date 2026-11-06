@@ -3,6 +3,7 @@
 import { Component, computed, input, inject, output } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
+  lucideCalendar,
   lucideChevronLeft,
   lucideChevronRight,
 } from "@ng-icons/lucide";
@@ -31,7 +32,7 @@ interface DayCell {
 
 @Component({
   selector: "app-timeline-week-grid",
-  providers: [provideIcons({ lucideChevronLeft, lucideChevronRight })],
+  providers: [provideIcons({ lucideCalendar, lucideChevronLeft, lucideChevronRight })],
   imports: [HlmButton, NgIcon, VariantSwitcher],
   templateUrl: "./timeline-week-grid.component.html",
 })

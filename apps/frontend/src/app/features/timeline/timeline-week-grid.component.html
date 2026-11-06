@@ -10,6 +10,7 @@
       (click)="nav(-7)">
       <ng-icon name="lucideChevronLeft" />
     </button>
+    <span class="text-sm font-semibold">{{ rangeLabel() }}</span>
     <button
       hlmBtn
       variant="ghost"
@@ -20,8 +21,10 @@
       (click)="nav(7)">
       <ng-icon name="lucideChevronRight" />
     </button>
-    <button hlmBtn variant="ghost" size="sm" (click)="today()">Today</button>
-    <span class="text-sm font-semibold">{{ rangeLabel() }}</span>
+    <button hlmBtn variant="ghost" size="sm" (click)="today()">
+      <ng-icon name="lucideCalendar" />
+      Today
+    </button>
     <span class="ml-auto text-sm text-muted-foreground tabular-nums">
       {{ fmt(weekTotal()) }} tracked
     </span>

@@ -10,6 +10,7 @@
       (click)="monthNav(-1)">
       <ng-icon name="lucideChevronLeft" />
     </button>
+    <span class="text-sm font-semibold">{{ monthLabel() }}</span>
     <button
       hlmBtn
       variant="ghost"
@@ -20,8 +21,10 @@
       (click)="monthNav(1)">
       <ng-icon name="lucideChevronRight" />
     </button>
-    <button hlmBtn variant="ghost" size="sm" (click)="today()">Today</button>
-    <span class="text-sm font-semibold">{{ monthLabel() }}</span>
+    <button hlmBtn variant="ghost" size="sm" (click)="today()">
+      <ng-icon name="lucideCalendar" />
+      Today
+    </button>
     <app-variant-switcher
       class="ml-auto"
       [variant]="variant()"

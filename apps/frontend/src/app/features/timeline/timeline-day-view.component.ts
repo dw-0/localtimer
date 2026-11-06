@@ -3,6 +3,7 @@
 import { Component, computed, input, inject, output } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
+  lucideCalendar,
   lucideChevronLeft,
   lucideChevronRight,
 } from "@ng-icons/lucide";
@@ -30,7 +31,7 @@ const HOUR_PX = 64;
 
 @Component({
   selector: "app-timeline-day-view",
-  providers: [provideIcons({ lucideChevronLeft, lucideChevronRight })],
+  providers: [provideIcons({ lucideCalendar, lucideChevronLeft, lucideChevronRight })],
   imports: [HlmButton, NgIcon, VariantSwitcher],
   templateUrl: "./timeline-day-view.component.html",
 })
