@@ -205,6 +205,12 @@ export class EntryList {
   /** The entry a right-click context menu was opened on, if any
    *  (duplicate/delete act on the whole entry). */
   readonly contextMenuEntry = signal<TimeEntry | null>(null);
+  /** The group a right-click context menu was opened on, if any
+   *  (edit/delete act on every entry of the group). */
+  readonly contextMenuGroup = signal<EntryGroup | null>(null);
+  /** Two-step delete arming: first click arms (menu stays open, label reads
+   *  "Confirm delete"), second click performs the delete. */
+  readonly confirmDelete = signal(false);
   /** The entry — or group of entries — the project/tag menu acts on. */
   readonly refTarget = signal<RefTarget | null>(null);
   /** The scroll position past which the back-to-top button is offered. */
@@ -538,11 +544,25 @@ export class EntryList {
 
   /** Right-click on an entry row: remember which entry the shared menu acts on. */
   setContextMenuEntry(entry: TimeEntry): void {
+    this.confirmDelete.set(false);
+    this.contextMenuGroup.set(null);
     this.contextMenuEntry.set(entry);
     this.openRefMenu({
       ids: [entry.id],
       projectId: entry.projectId,
       tagIds: entry.tagIds,
+    });
+  }
+  /** Right-click on a group row: remember which group the shared menu acts on;
+   *  the project/tag submenus and delete target every entry of the group. */
+  setContextMenuGroup(group: EntryGroup): void {
+    this.confirmDelete.set(false);
+    this.contextMenuEntry.set(null);
+    this.contextMenuGroup.set(group);
+    this.openRefMenu({
+      ids: group.entries.map((e) => e.id),
+      projectId: group.projectId,
+      tagIds: group.tagIds,
     });
   }
 
@@ -643,6 +663,13 @@ export class EntryList {
     if (!e) return;
     this.openEdit(e);
   }
+  /** Open the group editor for the right-clicked group; its description, project
+   *  and tags apply to every entry of the group. */
+  editGroup(): void {
+    const g = this.contextMenuGroup();
+    if (!g) return;
+    this.openEditGroup(g);
+  }
   /** New entry that is an exact copy of the right-clicked entry (same day + group). */
   async duplicateEntry(): Promise<void> {
     const e = this.contextMenuEntry();
@@ -657,11 +684,30 @@ export class EntryList {
     await this.store.refresh();
   }
 
-  /** Permanently remove the right-clicked entry. */
-  async deleteEntry(): Promise<void> {
+  /** Two-step destructive delete: the first click only arms the item — the menu
+   *  stays open and the label switches to "Confirm delete" — and the second click
+   *  removes the right-clicked entry, or the whole group. */
+  onDeleteClick(): void {
+    if (!this.confirmDelete()) {
+      this.confirmDelete.set(true);
+      return;
+    }
+    this.confirmDelete.set(false);
+    void this.performDelete();
+  }
+  /** Delete the armed target: the whole group if a group menu was opened, else one entry. */
+  private async performDelete(): Promise<void> {
+    const g = this.contextMenuGroup();
+    if (g) {
+      await this.entries.deleteGroup(g.entries.map((e) => e.id));
+      this.contextMenuGroup.set(null);
+      await this.store.refresh();
+      return;
+    }
     const e = this.contextMenuEntry();
     if (!e) return;
     await this.entries.remove(e.id);
+    this.contextMenuEntry.set(null);
     await this.store.refresh();
   }
 

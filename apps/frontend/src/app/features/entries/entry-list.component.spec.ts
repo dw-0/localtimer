@@ -518,7 +518,7 @@ describe("EntryList", () => {
     expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
   });
 
-  it("Delete from the entry context menu removes the entry", async () => {
+  it("Delete from the entry context menu is a two-step confirm", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
@@ -529,12 +529,111 @@ describe("EntryList", () => {
     );
     fixture.detectChanges();
     await flush();
+    // First click only arms the delete — the entry is still there.
     bodyMenuButton("Delete").click();
+    fixture.detectChanges();
+    await flush();
+    expect(store.entries().length).toBe(1);
+    expect(bodyMenuButton("Confirm delete")).toBeTruthy(); // menu stays open
+    // Second click performs the delete.
+    bodyMenuButton("Confirm delete").click();
     fixture.detectChanges();
     await flush();
     fixture.detectChanges();
     expect(store.entries().length).toBe(0);
     expect(el.textContent).toContain("No entries yet");
+  });
+
+  it("right-clicking a group row offers Edit, Project, Tags and Delete — no Duplicate", async () => {
+    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800);
+    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800);
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const group = el.querySelector('[aria-label="Edit group"]') as HTMLElement;
+    group.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    await flush();
+    expect(bodyMenuButton("Edit")).toBeTruthy();
+    expect(bodyMenuButton("Project")).toBeTruthy();
+    expect(bodyMenuButton("Tags")).toBeTruthy();
+    expect(bodyMenuButton("Delete")).toBeTruthy();
+    expect(
+      [...document.body.querySelectorAll("button")].some(
+        (b) => b.textContent?.trim() === "Duplicate",
+      ),
+    ).toBe(false);
+  });
+
+  it("Edit from the group context menu opens the group edit dialog", async () => {
+    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800);
+    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800);
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const group = el.querySelector('[aria-label="Edit group"]') as HTMLElement;
+    group.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    await flush();
+    bodyMenuButton("Edit").click();
+    fixture.detectChanges();
+    await flush();
+    const dlg = dialogRoot();
+    expect(dlg.textContent).toContain("Editing 2 time entries");
+    expect((dialogInput("(no description)") as HTMLInputElement).value).toBe(
+      "standup",
+    );
+    dialogButton("Cancel").click();
+    await flush();
+  });
+
+  it("Delete from the group context menu removes the whole group (two-step)", async () => {
+    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800);
+    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800);
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(store.entries().length).toBe(2);
+    const group = el.querySelector('[aria-label="Edit group"]') as HTMLElement;
+    group.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    await flush();
+    bodyMenuButton("Delete").click();
+    fixture.detectChanges();
+    await flush();
+    expect(store.entries().length).toBe(2); // armed, not deleted
+    bodyMenuButton("Confirm delete").click();
+    fixture.detectChanges();
+    await flush();
+    fixture.detectChanges();
+    expect(store.entries().length).toBe(0);
+    expect(el.textContent).toContain("No entries yet");
+  });
+
+  it("the group context menu targets every entry of the group (project/tag/delete)", async () => {
+    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800);
+    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800);
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const c = fixture.componentInstance;
+    const group = el.querySelector('[aria-label="Edit group"]') as HTMLElement;
+    group.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    await flush();
+    // The Project/Tags/Delete items act on this target; it must cover both entries.
+    const target = c.refTarget();
+    expect(target).not.toBeNull();
+    const allIds = store
+      .entries()
+      .map((e) => e.id)
+      .sort((a, b) => a - b);
+    expect([...(target?.ids ?? [])].sort((a, b) => a - b)).toEqual(allIds);
+    expect(allIds.length).toBe(2);
   });
 
   it("caps the count box at '9+' while the aria-label keeps the exact count", async () => {

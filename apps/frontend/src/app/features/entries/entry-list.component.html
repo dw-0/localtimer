@@ -220,11 +220,50 @@
             </button>
             <hlm-dropdown-menu-separator />
             <button
-              hlmDropdownMenuItem
+              hlmDropdownMenuItemKeepOpen
               variant="destructive"
-              (click)="deleteEntry()">
+              [keepOpen]="!confirmDelete()"
+              (click)="onDeleteClick()">
               <ng-icon name="lucideTrash2" />
-              Delete
+              {{ confirmDelete() ? "Confirm delete" : "Delete" }}
+            </button>
+          </hlm-dropdown-menu-group>
+        </hlm-dropdown-menu>
+      </ng-template>
+      <ng-template #groupRowMenu>
+        <hlm-dropdown-menu>
+          <hlm-dropdown-menu-group>
+            <button hlmDropdownMenuItem (click)="editGroup()">
+              <ng-icon name="lucidePencil" />
+              Edit
+            </button>
+            <hlm-dropdown-menu-separator />
+            <button
+              hlmDropdownMenuSubTrigger
+              hlmDropdownMenuItem
+              [hlmDropdownMenuSubTrigger]="projectSubMenuRef()"
+              side="right">
+              <ng-icon name="lucideFolder" />
+              Project
+              <hlm-dropdown-menu-item-sub-indicator />
+            </button>
+            <button
+              hlmDropdownMenuSubTrigger
+              hlmDropdownMenuItem
+              [hlmDropdownMenuSubTrigger]="tagSubMenuRef()"
+              side="right">
+              <ng-icon name="lucideTag" />
+              Tags
+              <hlm-dropdown-menu-item-sub-indicator />
+            </button>
+            <hlm-dropdown-menu-separator />
+            <button
+              hlmDropdownMenuItemKeepOpen
+              variant="destructive"
+              [keepOpen]="!confirmDelete()"
+              (click)="onDeleteClick()">
+              <ng-icon name="lucideTrash2" />
+              {{ confirmDelete() ? "Confirm delete" : "Delete" }}
             </button>
           </hlm-dropdown-menu-group>
         </hlm-dropdown-menu>
@@ -261,6 +300,8 @@
                       role="button"
                       tabindex="0"
                       [attr.aria-label]="'Edit group'"
+                      [hlmContextMenuTrigger]="groupRowMenu"
+                      (contextmenu)="setContextMenuGroup(g)"
                       (click)="openEditGroup(g)"
                       (keydown)="onGroupRowKeydown($event, g)">
                       <button
