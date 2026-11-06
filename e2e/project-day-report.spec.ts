@@ -66,13 +66,11 @@ test("the day header's report button opens the per-project day report", async ({
   expect(text).toContain("Website");
   expect(text).toContain("Mobile");
   expect(text).toContain("No project");
-  expect(text).toContain("2 h 00 min"); // Website 7200 s
-  expect(text).toContain("45 min"); // Mobile 2700 s
-  expect(text).toContain("30 min"); // unassigned 1800 s
+  expect(text).toContain("02:00:00"); // Website 7200 s
+  expect(text).toContain("00:45:00"); // Mobile 2700 s
+  expect(text).toContain("00:30:00"); // unassigned 1800 s
   expect(text).toContain("62%"); // 7200 / 11700
-  expect(text).toContain(
-    "4 h 45 min left of the 8 h 00 min budget",
-  );
+  expect(text).toContain("04:45:00 left of the 08:00:00 budget");
 
   await dialog
     .locator("hlm-dialog-footer")

@@ -1,5 +1,12 @@
 import { test, expect } from "./test";
-import { seedDefaultData, selectSql, sqlLog } from "./seed";
+import {
+  seedDefaultData,
+  seedProject,
+  seedTag,
+  selectSql,
+  sqlLog,
+  todayAt,
+} from "./seed";
 
 /**
  * Boots the app against the seeded shim and waits for ledger data to render.
@@ -174,15 +181,218 @@ test.describe("inline duration editing", () => {
     // the SELECT above already proves the update hit focusNewer and only focusNewer
   });
 
-  test("clicking the row (not the duration) still opens the edit dialog", async ({ page }) => {
+  test("clicking the row (not the description or duration) still opens the edit dialog", async ({ page }) => {
     await seedDefaultData();
     const { errors } = await boot(page);
-    await standupRow(page).getByText("standup", { exact: true }).click();
+    // the left padding of the row is neutral: neither description nor duration
+    await standupRow(page).click({ position: { x: 4, y: 12 } });
     const dialog = page.locator('[data-slot="dialog-content"]');
     await expect(dialog).toBeVisible();
     await expect(dialog.locator("input[aria-label='duration']")).toHaveValue("01:00:00");
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     expect(errors.join("\n")).not.toContain("unhandled Tauri command");
+  });
+});
+
+test.describe("inline description editing", () => {
+  test("clicking the description opens a focused, selected inline input — no dialog", async ({ page }) => {
+    await seedDefaultData();
+    await boot(page);
+    const desc = standupRow(page).locator("span[aria-label='Edit description']");
+    await expect(desc).toHaveText("standup");
+    await desc.click();
+    const input = page.locator("input[aria-label='Edit description']");
+    await expect(input).toBeVisible();
+    await expect(input).toHaveValue("standup");
+    await expect(input).toBeFocused();
+    expect(await input.evaluate((el) => [el.selectionStart, el.selectionEnd])).toEqual([0, 7]);
+    expect(await page.locator('[data-slot="dialog-content"]').count()).toBe(0);
+    // clicking the input only moves the caret; it never opens the edit dialog
+    await input.click();
+    expect(await page.locator('[data-slot="dialog-content"]').count()).toBe(0);
+  });
+
+  test("Enter commits the new description, persists, and updates the row", async ({ page }) => {
+    const { standup } = await seedDefaultData();
+    await boot(page);
+    await standupRow(page).locator("span[aria-label='Edit description']").click();
+    const input = page.locator("input[aria-label='Edit description']");
+    await input.fill("stand-up");
+    await input.press("Enter"); // keydown commits; the ensuing blur must not commit again
+    // the row's text changed, so re-locate it by the new description
+    const row = page.locator("div[aria-label='Edit entry']", { hasText: "stand-up" });
+    await expect(row.locator("span[aria-label='Edit description']")).toHaveText("stand-up");
+    const rows = await selectSql<{ description: string }>(
+      "SELECT description FROM time_entries WHERE id = ?",
+      [standup],
+    );
+    expect(rows[0].description).toBe("stand-up");
+    expect(updatesInLog(await sqlLog())).toHaveLength(1);
+  });
+
+  test("Escape cancels without writing anything", async ({ page }) => {
+    await seedDefaultData();
+    await boot(page);
+    await standupRow(page).locator("span[aria-label='Edit description']").click();
+    const input = page.locator("input[aria-label='Edit description']");
+    await input.fill("nope");
+    await input.press("Escape");
+    await expect(standupRow(page).locator("span[aria-label='Edit description']")).toHaveText(
+      "standup",
+    );
+    expect(updatesInLog(await sqlLog())).toHaveLength(0);
+  });
+
+  test("committing the unchanged value is a no-op", async ({ page }) => {
+    await seedDefaultData();
+    await boot(page);
+    await standupRow(page).locator("span[aria-label='Edit description']").click();
+    const input = page.locator("input[aria-label='Edit description']");
+    await expect(input).toHaveValue("standup");
+    await input.press("Enter");
+    await expect(standupRow(page).locator("span[aria-label='Edit description']")).toHaveText(
+      "standup",
+    );
+    expect(updatesInLog(await sqlLog())).toHaveLength(0);
+  });
+
+  test("renaming a group row's description updates every entry in the group", async ({ page }) => {
+    const { focusOlder, focusNewer } = await seedDefaultData();
+    await boot(page);
+    const groupRow = page.locator("div[aria-label='Edit group']");
+    await groupRow.locator("span[aria-label='Edit description']").click();
+    const input = page.locator("input[aria-label='Edit description']");
+    await expect(input).toHaveValue("focus");
+    await input.fill("deep work");
+    await input.press("Enter");
+    await expect(groupRow).toContainText("deep work");
+    const rows = await selectSql<{ description: string }>(
+      "SELECT description FROM time_entries WHERE id IN (?, ?) ORDER BY id",
+      [focusOlder, focusNewer],
+    );
+    expect(rows).toEqual([
+      { description: "deep work" },
+      { description: "deep work" },
+    ]);
+    expect(updatesInLog(await sqlLog())).toHaveLength(2);
+  });
+});
+
+test.describe("inline description suggestions", () => {
+  test("typing a prefix shows the header's suggestions; arrows wrap; Enter applies the highlighted one", async ({ page }) => {
+    const { standup } = await seedDefaultData();
+    await boot(page);
+    await standupRow(page).locator("span[aria-label='Edit description']").click();
+    const input = page.locator("input[aria-label='Edit description']");
+    await input.fill("s"); // matches "focus" and "standup", newest first
+    const list = page.locator("ul[role='listbox']");
+    await expect(list).toBeVisible();
+    const options = list.locator("li[role='option']");
+    await expect(options).toHaveCount(2);
+    await expect(options.nth(0)).toContainText("focus");
+    await expect(options.nth(1)).toContainText("standup");
+    // ArrowDown wraps past the end: standup, then focus again
+    await input.press("ArrowDown");
+    await input.press("ArrowDown");
+    await input.press("Enter"); // picks "focus"
+    const rows = await selectSql<{ description: string }>(
+      "SELECT description FROM time_entries WHERE id = ?",
+      [standup],
+    );
+    expect(rows[0].description).toBe("focus");
+    expect(updatesInLog(await sqlLog())).toHaveLength(1);
+  });
+
+  test("clicking a suggestion row applies its description", async ({ page }) => {
+    const { standup } = await seedDefaultData();
+    await boot(page);
+    await standupRow(page).locator("span[aria-label='Edit description']").click();
+    const input = page.locator("input[aria-label='Edit description']");
+    await input.fill("fo");
+    const option = page
+      .locator("ul[role='listbox'] li[role='option']")
+      .filter({ hasText: "focus" });
+    await expect(option).toBeVisible();
+    await option.locator("button").click();
+    await expect(page.locator('[data-slot="dialog-content"]')).toHaveCount(0); // the pick must not open the edit dialog
+    const rows = await selectSql<{ description: string }>(
+      "SELECT description FROM time_entries WHERE id = ?",
+      [standup],
+    );
+    expect(rows[0].description).toBe("focus");
+    expect(updatesInLog(await sqlLog())).toHaveLength(1);
+  });
+
+  test("clicking a suggestion applies its project and tags to the entry being edited", async ({ page }) => {
+    const { standup } = await seedDefaultData();
+    const projectId = await seedProject("Alpha");
+    const tagId = await seedTag("core");
+    await selectSql(
+      "INSERT INTO time_entries (description, started_at, duration, project_id) VALUES (?, ?, ?, ?)",
+      ["deep work", todayAt(8, 0), 3600, projectId],
+    );
+    const deepId = (
+      await selectSql<{ id: number }>(
+        "SELECT id FROM time_entries WHERE description = 'deep work'",
+      )
+    )[0].id;
+    await selectSql(
+      "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id) VALUES (?, ?)",
+      [deepId, tagId],
+    );
+
+    await boot(page);
+    await standupRow(page).locator("span[aria-label='Edit description']").click();
+    const input = page.locator("input[aria-label='Edit description']");
+    await input.fill("deep");
+    const option = page
+      .locator("ul[role='listbox'] li[role='option']")
+      .filter({ hasText: "deep work" });
+    await expect(option).toContainText("Alpha"); // the row shows its project + tag
+    await expect(option).toContainText("core");
+    await option.locator("button").click();
+    await expect(page.locator('[data-slot="dialog-content"]')).toHaveCount(0); // the pick must not open the edit dialog
+
+    const rows = await selectSql<{ description: string; project_id: number | null }>(
+      "SELECT description, project_id FROM time_entries WHERE id = ?",
+      [standup],
+    );
+    expect(rows[0]).toEqual({ description: "deep work", project_id: projectId });
+    // the tag rows land in the INSERT following the UPDATE — wait for them
+    await expect
+      .poll(async () =>
+        (
+          await selectSql<{ tag_id: number }>(
+            "SELECT tag_id FROM entry_tags WHERE entry_id = ?",
+            [standup],
+          )
+        ).length,
+      )
+      .toBe(1);
+    const tags = await selectSql<{ tag_id: number }>(
+      "SELECT tag_id FROM entry_tags WHERE entry_id = ?",
+      [standup],
+    );
+    expect(tags).toEqual([{ tag_id: tagId }]);
+    expect(updatesInLog(await sqlLog())).toHaveLength(1);
+  });
+
+  test("Escape closes the suggestions; a second Escape cancels the edit", async ({ page }) => {
+    const { standup } = await seedDefaultData();
+    await boot(page);
+    await standupRow(page).locator("span[aria-label='Edit description']").click();
+    const input = page.locator("input[aria-label='Edit description']");
+    await input.fill("fo");
+    await expect(page.locator("ul[role='listbox']")).toBeVisible();
+    await input.press("Escape");
+    await expect(page.locator("ul[role='listbox']")).toBeHidden();
+    await expect(input).toHaveValue("fo"); // still editing
+    await input.press("Escape");
+    await expect(input).toBeHidden();
+    await expect(
+      standupRow(page).locator("span[aria-label='Edit description']"),
+    ).toHaveText("standup");
+    expect(updatesInLog(await sqlLog())).toHaveLength(0);
   });
 });

@@ -36,6 +36,20 @@ export function dateTime(d: Date): string {
   return `${dayLabel(dayOf(d))} · ${clock(d)}`;
 }
 
+/**
+ * Short label for a day cell/trigger: "Wed, Oct 2"; the year is appended
+ * when the day is not in the current year.
+ */
+export function shortDay(d: Date): string {
+  const offYear = d.getFullYear() !== new Date().getFullYear();
+  return d.toLocaleDateString(
+    "en-US",
+    offYear
+      ? { weekday: "short", month: "short", day: "numeric", year: "numeric" }
+      : { weekday: "short", month: "short", day: "numeric" },
+  );
+}
+
 /** "5" -> 5 min, "5:30" -> 5m 30s, "1:02:03" -> h:m:s; empty/garbage -> null. */
 export function parseDuration(text: string): number | null {
   const parts = text.trim().split(":");
