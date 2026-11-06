@@ -123,8 +123,8 @@ export interface RefTarget {
  * (00:00:00) inline. Clicking a description of a single or child entry row
  * edits it inline; clicking the duration of a single or child entry row opens
  * an inline editor for its start day/time, end day/time and duration
- * (Enter/blur commits, Escape cancels); clicking the rest of a row opens the
- * entry edit dialog.
+ * (Enter/blur commits, Escape cancels). The edit dialog opens from the row's
+ * right-click context menu.
  */
 @Component({
   selector: "app-entry-list",
@@ -747,15 +747,6 @@ export class EntryList {
   }
 
   /** Only the row itself, not the nested buttons (keydown would bubble). */
-  onGroupRowKeydown(e: KeyboardEvent, g: EntryGroup): void {
-    if (e.key === "Enter" && e.target === e.currentTarget)
-      this.openEditGroup(g);
-  }
-
-  onEntryRowKeydown(e: KeyboardEvent, entry: TimeEntry): void {
-    if (e.key === "Enter" && e.target === e.currentTarget) this.openEdit(entry);
-  }
-
   isOpen(key: string): boolean {
     return this.openState()[key] ?? false;
   }

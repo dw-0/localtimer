@@ -219,7 +219,7 @@ describe("EntryList", () => {
     expect(multi.textContent).toContain("work"); // group tag
 
     const single = day.querySelector(
-      '[aria-label="Edit entry"]',
+      '[data-entry-row]',
     ) as HTMLElement;
     expect(single.textContent).toContain("00:15:00");
     expect(single.textContent).toContain("deep");
@@ -240,16 +240,16 @@ describe("EntryList", () => {
     const day = el.querySelector("section") as HTMLElement;
     const header = day.querySelector("button") as HTMLElement;
     expect(header.getAttribute("aria-expanded")).toBe("true");
-    expect(day.querySelector('[aria-label="Edit entry"]')).toBeTruthy();
+    expect(day.querySelector('[data-entry-row]')).toBeTruthy();
 
     header.click();
     fixture.detectChanges();
     expect(header.getAttribute("aria-expanded")).toBe("false");
-    expect(day.querySelector('[aria-label="Edit entry"]')).toBeNull(); // content removed from the DOM
+    expect(day.querySelector('[data-entry-row]')).toBeNull(); // content removed from the DOM
 
     header.click();
     fixture.detectChanges();
-    expect(day.querySelector('[aria-label="Edit entry"]')).toBeTruthy();
+    expect(day.querySelector('[data-entry-row]')).toBeTruthy();
   });
 
   it("the day header offers a report button that opens the per-project day report", async () => {
@@ -311,7 +311,7 @@ describe("EntryList", () => {
     await flush();
 
     expect(header.getAttribute("aria-expanded")).toBe("true");
-    expect(day.querySelector('[aria-label="Edit entry"]')).toBeTruthy();
+    expect(day.querySelector('[data-entry-row]')).toBeTruthy();
   });
 
   it("shows a single entry as a flat row with its duration in timer format", async () => {
@@ -389,7 +389,7 @@ describe("EntryList", () => {
     const daySections = [...el.querySelectorAll("section")] as HTMLElement[];
     expect(daySections).toHaveLength(3);
     expect(
-      daySections.every((d) => d.querySelector('[aria-label="Edit entry"]')),
+      daySections.every((d) => d.querySelector('[data-entry-row]')),
     ).toBe(true); // all days start open
 
     // right-clicking a day header opens the context menu (CDK overlay in body)
@@ -406,7 +406,7 @@ describe("EntryList", () => {
     list.collapseAll();
     fixture.detectChanges();
     expect(
-      daySections.every((d) => !d.querySelector('[aria-label="Edit entry"]')),
+      daySections.every((d) => !d.querySelector('[data-entry-row]')),
     ).toBe(true);
 
     // re-open one day, then the menu offers Expand all again
@@ -422,7 +422,7 @@ describe("EntryList", () => {
     list.expandAll();
     fixture.detectChanges();
     expect(
-      daySections.every((d) => d.querySelector('[aria-label="Edit entry"]')),
+      daySections.every((d) => d.querySelector('[data-entry-row]')),
     ).toBe(true);
   });
 
@@ -430,7 +430,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
-    const row = el.querySelector('[aria-label="Edit entry"]') as HTMLElement;
+    const row = el.querySelector('[data-entry-row]') as HTMLElement;
     row.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -453,7 +453,7 @@ describe("EntryList", () => {
     ).click(); // expand the group to reveal its child rows
     fixture.detectChanges();
     const child = el.querySelector(
-      '[data-group] [aria-label="Edit entry"]',
+      '[data-group] [data-entry-row]',
     ) as HTMLElement;
     child.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
@@ -470,7 +470,7 @@ describe("EntryList", () => {
     const el = fixture.nativeElement as HTMLElement;
     const original = store.entries()[0];
     const before = store.entries().length;
-    const row = el.querySelector('[aria-label="Edit entry"]') as HTMLElement;
+    const row = el.querySelector('[data-entry-row]') as HTMLElement;
     row.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -497,7 +497,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
-    const row = el.querySelector('[aria-label="Edit entry"]') as HTMLElement;
+    const row = el.querySelector('[data-entry-row]') as HTMLElement;
     row.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -523,7 +523,7 @@ describe("EntryList", () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
     expect(store.entries().length).toBe(1);
-    const row = el.querySelector('[aria-label="Edit entry"]') as HTMLElement;
+    const row = el.querySelector('[data-entry-row]') as HTMLElement;
     row.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -549,7 +549,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800);
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
-    const group = el.querySelector('[aria-label="Edit group"]') as HTMLElement;
+    const group = el.querySelector('[data-group-row]') as HTMLElement;
     group.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -571,7 +571,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800);
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
-    const group = el.querySelector('[aria-label="Edit group"]') as HTMLElement;
+    const group = el.querySelector('[data-group-row]') as HTMLElement;
     group.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -595,7 +595,7 @@ describe("EntryList", () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
     expect(store.entries().length).toBe(2);
-    const group = el.querySelector('[aria-label="Edit group"]') as HTMLElement;
+    const group = el.querySelector('[data-group-row]') as HTMLElement;
     group.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -619,7 +619,7 @@ describe("EntryList", () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
     const c = fixture.componentInstance;
-    const group = el.querySelector('[aria-label="Edit group"]') as HTMLElement;
+    const group = el.querySelector('[data-group-row]') as HTMLElement;
     group.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -668,11 +668,25 @@ describe("EntryList", () => {
     expect(el.textContent).toContain("00:10:00");
   });
 
-  async function openEditDialog(fixture: { detectChanges(): void }) {
-    const el = fixture.nativeElement as HTMLElement;
-    const row = el.querySelector('[aria-label="Edit entry"]');
-    if (!row) throw new Error("entry row button not found");
-    (row as HTMLElement).click();
+  async function openEditDialog(fixture: {
+    detectChanges(): void;
+    componentInstance: EntryList;
+  }) {
+    const entry = store.entries().reduce((a, b) => (a.id >= b.id ? a : b));
+    if (!entry) throw new Error("no entries to edit");
+    fixture.componentInstance.openEdit(entry);
+    await flush();
+    return dialogRoot();
+  }
+
+  async function openGroupDialog(fixture: {
+    detectChanges(): void;
+    componentInstance: EntryList;
+  }) {
+    const groups = fixture.componentInstance.days().flatMap((d) => d.groups);
+    const group = groups.find((g) => g.entries.length > 1);
+    if (!group) throw new Error("multi-entry group not found");
+    fixture.componentInstance.openEditGroup(group);
     await flush();
     return dialogRoot();
   }
@@ -686,19 +700,12 @@ describe("EntryList", () => {
     input.dispatchEvent(new Event("input"));
   }
 
-  it("clicking a group row opens the group edit dialog with the group's current values", async () => {
+  it("the group edit dialog opens with the group's current values", async () => {
     await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work");
     await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work");
 
     const fixture = await createList();
-    const el = fixture.nativeElement as HTMLElement;
-
-    const group = el.querySelector(
-      '[data-group] > div[aria-label="Edit group"]',
-    ) as HTMLElement;
-    expect(group).toBeTruthy();
-    group.click();
-    await flush();
+    await openGroupDialog(fixture);
     fixture.detectChanges();
 
     const dlg = dialogRoot();
@@ -728,7 +735,7 @@ describe("EntryList", () => {
     fixture.detectChanges();
 
     expect(group.getAttribute("data-state")).toBeNull(); // no spartan collapsible any more
-    expect(group.querySelector('[aria-label="Edit entry"]')).toBeTruthy(); // children now in the DOM
+    expect(group.querySelector('[data-entry-row]')).toBeTruthy(); // children now in the DOM
     expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
   });
 
@@ -743,13 +750,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work");
 
     const fixture = await createList();
-    const el = fixture.nativeElement as HTMLElement;
-    const group = el.querySelector(
-      '[data-group] > div[aria-label="Edit group"]',
-    ) as HTMLElement;
-    group.click();
-    await flush();
-    const dlg = dialogRoot();
+    const dlg = await openGroupDialog(fixture);
 
     const d = dialogInput("(no description)");
     d.value = "team standup";
@@ -801,12 +802,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work");
 
     const fixture = await createList();
-    const el = fixture.nativeElement as HTMLElement;
-    const group = el.querySelector(
-      '[data-group] > div[aria-label="Edit group"]',
-    ) as HTMLElement;
-    group.click();
-    await flush();
+    await openGroupDialog(fixture);
 
     const d = dialogInput("(no description)");
     d.value = "renamed";
@@ -825,13 +821,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "other", isoAt(0, "10:00"), 600);
 
     const fixture = await createList();
-    const el = fixture.nativeElement as HTMLElement;
-    const group = el.querySelector(
-      '[data-group] > div[aria-label="Edit group"]',
-    ) as HTMLElement;
-    group.click();
-    await flush();
-    const dlg = dialogRoot();
+    const dlg = await openGroupDialog(fixture);
 
     dialogButton("Delete").click();
     await flush();
@@ -1219,7 +1209,7 @@ describe("EntryList", () => {
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
     const group = el.querySelector(
-      '[data-group] > div[aria-label="Edit group"]',
+      '[data-group] > div[data-group-row]',
     ) as HTMLElement;
     (
       group.querySelector('[aria-label="Edit description"]') as HTMLElement
@@ -1438,7 +1428,7 @@ describe("EntryList", () => {
     await flush();
     fixture.detectChanges();
 
-    // the pick must not bubble to the row and open the edit dialog
+    // picking must not open the entry edit dialog
     expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
     const rows = await exec.select(
       "SELECT description FROM time_entries ORDER BY id",
@@ -1489,7 +1479,7 @@ describe("EntryList", () => {
     await flush();
     fixture.detectChanges();
 
-    // the pick must not bubble to the row and open the edit dialog
+    // picking must not open the entry edit dialog
     expect(document.querySelector('[data-slot="dialog-content"]')).toBeNull();
     const rows = await exec.select<{
       description: string;
@@ -1560,12 +1550,7 @@ describe("EntryList", () => {
     await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work");
 
     const fixture = await createList();
-    const el = fixture.nativeElement as HTMLElement;
-    const group = el.querySelector(
-      '[data-group] > div[aria-label="Edit group"]',
-    ) as HTMLElement;
-    group.click();
-    await flush();
+    await openGroupDialog(fixture);
 
     const d = dialogInput("(no description)");
     d.value = "should not stick";
@@ -1581,7 +1566,7 @@ describe("EntryList", () => {
     expect(rows.map((r) => r.description)).toEqual(["standup", "standup"]);
   });
 
-  it("clicking an entry row opens the edit dialog with the entry's current values", async () => {
+  it("the entry edit dialog opens with the entry's current values", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
 
     const fixture = await createList();
@@ -1882,7 +1867,7 @@ describe("EntryList", () => {
     expect(trigger.textContent?.trim()).toBe("2");
     expect(multi.textContent).toContain("ACME"); // project badge in the group row
 
-    const flat = day.querySelector('[aria-label="Edit entry"]') as HTMLElement;
+    const flat = day.querySelector('[data-entry-row]') as HTMLElement;
     expect(flat.textContent).toContain("standup");
     expect(flat.textContent).not.toContain("ACME");
 
@@ -1902,14 +1887,8 @@ describe("EntryList", () => {
     await seedProjectEntry(exec, "standup", isoAt(0, "09:30"), 1800, "ACME");
 
     const fixture = await createList();
-    const el = fixture.nativeElement as HTMLElement;
-    const group = el.querySelector(
-      '[data-group] > div[aria-label="Edit group"]',
-    ) as HTMLElement;
-    group.click();
-    await flush();
+    const dlg = await openGroupDialog(fixture);
     fixture.detectChanges();
-    const dlg = dialogRoot();
 
     expect(dlg.textContent).toContain("Project"); // section label
     const pill = dlg.querySelector(
