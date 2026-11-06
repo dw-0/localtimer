@@ -48,10 +48,8 @@ import {
   describeSuggestions,
   type Suggestion,
 } from "./description-suggestions";
+import { GOAL_SECONDS } from "../../core/time";
 import { Timer } from "./timer";
-
-/** The 8 h day goal the header chip celebrates. */
-const GOAL_SECONDS = 8 * 3600;
 
 /** The two content views the header's segmented control switches between. */
 export type AppView = "ledger" | "overview";

@@ -1,3 +1,6 @@
+/** The day-goal both the header chip and the project day-report budget measure against. */
+export const GOAL_SECONDS = 8 * 3600;
+
 /** Timer style: 7509 s -> "02:05:09". */
 export function durationHms(seconds: number): string {
   const s = Math.max(0, seconds);

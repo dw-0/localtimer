@@ -1,4 +1,5 @@
 import {
+  GOAL_SECONDS,
   clock,
   dateTime,
   dayLabel,
@@ -105,5 +106,11 @@ describe("dayShift", () => {
     expect(dayShift("2024-03-01", -1)).toBe("2024-02-29");
     expect(dayShift("2027-01-01", -1)).toBe("2026-12-31");
     expect(dayShift("2026-08-01", -90)).toBe("2026-05-03");
+  });
+});
+
+describe("GOAL_SECONDS", () => {
+  it("is the single 8 h day-goal constant (header chip and day-report budget share it)", () => {
+    expect(GOAL_SECONDS).toBe(8 * 3600);
   });
 });

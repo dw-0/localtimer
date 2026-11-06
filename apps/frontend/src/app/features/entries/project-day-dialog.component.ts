@@ -9,16 +9,13 @@ import {
 } from "@spartan-ng/helm/dialog";
 import { DayGroup, ProjectTotal } from "../../../data/domain";
 import { TimeStore } from "../../../data/time-store";
-import { dayLabel, durationHms } from "../../core/time";
+import { GOAL_SECONDS, dayLabel, durationHms } from "../../core/time";
 import { ProjectBadge } from "../projects/project-badge.component";
 
 export interface ProjectDayDialogContext {
   day: DayGroup;
   totals: ProjectTotal[];
 }
-
-/** 8 h working day for the budget line. */
-const BUDGET_SECONDS = 8 * 3600;
 
 /**
  * The per-project breakdown of one day: a stacked composition bar, a row per
@@ -62,12 +59,12 @@ export class ProjectDayDialog {
   fmt = durationHms;
   /** Budget line vs. the 8 h day. */
   readonly budgetLine = computed(() => {
-    const diff = BUDGET_SECONDS - this.day.totalSeconds;
-    if (diff === 0) return `${durationHms(BUDGET_SECONDS)} budget — right on`;
+    const diff = GOAL_SECONDS - this.day.totalSeconds;
+    if (diff === 0) return `${durationHms(GOAL_SECONDS)} budget — right on`;
     const t = durationHms(Math.abs(diff));
     return diff > 0
-      ? `${t} left of the ${durationHms(BUDGET_SECONDS)} budget`
-      : `${t} over the ${durationHms(BUDGET_SECONDS)} budget`;
+      ? `${t} left of the ${durationHms(GOAL_SECONDS)} budget`
+      : `${t} over the ${durationHms(GOAL_SECONDS)} budget`;
   });
   close(): void {
     this.ref.close();
