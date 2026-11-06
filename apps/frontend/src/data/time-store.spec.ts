@@ -236,6 +236,15 @@ describe("TimeStore windowed loading", () => {
     expect(store.oldestLoadedDay()).toBe(rangeStart(0));
   });
 
+  it("keeps the cursor at the range start even when the oldest entry in range starts mid-window", async () => {
+    const { store, exec } = await setup();
+    await seed(exec, "midWindow", 10); // nowhere near the range start
+
+    await store.refresh();
+    expect(store.oldestLoadedDay()).toBe(rangeStart(0));
+    expect(store.hasOlder()).toBe(false);
+  });
+
   it("hasOlder is false when everything fits the window", async () => {
     const { store, exec } = await setup();
     await seed(exec, "only", 1);

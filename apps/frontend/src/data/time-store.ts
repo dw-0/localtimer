@@ -128,11 +128,7 @@ export class TimeStore {
     this.projects.set(projects);
     // Cursor is the start of the loaded range, not the newest missing day:
     // pages must tile [rangeStart .. now] without gaps or overlaps.
-    const oldestEntry =
-      entries.length > 0
-        ? dayOf(entries[entries.length - 1].startedAt)
-        : fromDay;
-    this.oldestLoadedDay.set(oldestEntry < fromDay ? oldestEntry : fromDay);
+    this.oldestLoadedDay.set(fromDay);
     this.hasOlder.set(older);
     this.hasEntries.set(anyEntry);
     this.suggestionHistory.set(history);
