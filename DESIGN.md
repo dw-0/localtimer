@@ -88,6 +88,15 @@ running-only line.
   *expand → edit*.
 - **Empty state** is `hlmEmpty`, centered, muted.
 
+**The overview** (statistics view, swapped in place by the header's
+**Ledger ⇄ Overview** toggle button — no router): three integrated
+variants, switched by quiet ghost buttons in each view's toolbar row —
+**week grid**, **day view** (day inspector) and **month grid**. The day-local
+axis defaults to 06:00–18:00 and widens on the hour when entries run outside
+it; the month grid shows total tracked hours per day as a project-colored
+stack, and clicking a month day opens that day's view. The selected variant
+is remembered in settings.
+
 ## Projects & tags
 
 - Two parallel reference systems, same shape: colored names, create/rename/
@@ -176,13 +185,6 @@ override blocks:
 
 These were the Phase-1 design intents and are deliberately **not** in the
 shipped app:
-
-- **Timeline overview (statistics page).** Three integrated variants live on
-  branch `feature/timeline-overview` (week grid, day inspector, month grid);
-  entry point is the header's **Overview** toggle, an in-place view swap (no
-  router). Axis defaults to 06:00–18:00 and widens on the hour when entries
-  run outside it; the month grid shows total tracked hours per day as a
-  project-colored stack; clicking a month day opens the day overview.
 
 - **`max-w-3xl` content column.** The ledger stretches edge-to-edge on wide
   screens.
