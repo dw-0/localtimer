@@ -321,41 +321,11 @@
                           {{ g.entries.length }}
                         }
                       </button>
-                      <div
-                        class="flex min-h-12 min-w-0 flex-col justify-center gap-1.5"
-                        [class.flex-1]="descEditAnchor() === 'g:' + g.key">
-                        @if (descEditAnchor() === "g:" + g.key) {
-                          <app-desc-suggestion
-                            [text]="descEditText()"
-                            (textChange)="onDescText($event)"
-                            [history]="store.suggestionHistory()"
-                            ariaLabel="Edit description"
-                            inputClass="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
-                            [stopClick]="true"
-                            (pick)="pickDescSuggestion($event)"
-                            (enter)="onDescEnter($event)"
-                            (escape)="cancelDescEdit()"
-                            (inputBlur)="commitDescEdit()" />
-                        } @else {
-                          <span
-                            class="cursor-pointer truncate text-sm"
-                            tabindex="0"
-                            [attr.aria-label]="'Edit description'"
-                            (click)="
-                              startDescEditGroup(g); $event.stopPropagation()
-                            "
-                            (keydown.enter)="
-                              startDescEditGroup(g); $event.stopPropagation()
-                            ">
-                            @if (g.description) {
-                              {{ g.description }}
-                            } @else {
-                              <span class="text-muted-foreground"
-                                >+ Add details</span
-                              >
-                            }
-                          </span>
-                        }
+                      <app-inline-entry-editor
+                        [subject]="g"
+                        [descEditing]="descEditAnchor() === 'g:' + g.key"
+                        (descEditStart)="descEditAnchor.set('g:' + g.key)"
+                        (descEditEnd)="descEditAnchor.set(null)">
                         <ng-container
                           *ngTemplateOutlet="
                             chipRow;
@@ -367,11 +337,7 @@
                               },
                             }
                           " />
-                      </div>
-                      <span
-                        class="ml-auto shrink-0 text-sm text-foreground tabular-nums">
-                        {{ timeFmt(g.totalSeconds) }}
-                      </span>
+                      </app-inline-entry-editor>
                       <button
                         class="flex w-7 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:outline-1"
                         [attr.aria-label]="'Start timer with entry details'"
@@ -390,43 +356,14 @@
                             class="group flex w-full items-center gap-3 border-t border-border bg-muted/15 py-2 pr-2.5 pl-11 text-left transition-colors hover:bg-muted/30"
                             [hlmContextMenuTrigger]="entryMenu"
                             (contextmenu)="setContextMenuEntry(e)">
-                            <div
-                              class="flex min-h-12 min-w-0 flex-col justify-center gap-1.5"
-                              [class.flex-1]="descEditAnchor() === 'e:' + e.id">
-                              @if (descEditAnchor() === "e:" + e.id) {
-                                <app-desc-suggestion
-                                  [text]="descEditText()"
-                                  (textChange)="onDescText($event)"
-                                  [history]="store.suggestionHistory()"
-                                  ariaLabel="Edit description"
-                                  inputClass="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
-                                  [stopClick]="true"
-                                  (pick)="pickDescSuggestion($event)"
-                                  (enter)="onDescEnter($event)"
-                                  (escape)="cancelDescEdit()"
-                                  (inputBlur)="commitDescEdit()" />
-                              } @else {
-                                <span
-                                  class="cursor-pointer truncate text-sm"
-                                  tabindex="0"
-                                  [attr.aria-label]="'Edit description'"
-                                  (click)="
-                                    startDescEditEntry(e);
-                                    $event.stopPropagation()
-                                  "
-                                  (keydown.enter)="
-                                    startDescEditEntry(e);
-                                    $event.stopPropagation()
-                                  ">
-                                  @if (g.description) {
-                                    {{ g.description }}
-                                  } @else {
-                                    <span class="text-muted-foreground"
-                                      >+ Add details</span
-                                    >
-                                  }
-                                </span>
-                              }
+                            <app-inline-entry-editor
+                              [subject]="e"
+                              [descEditing]="descEditAnchor() === 'e:' + e.id"
+                              (descEditStart)="descEditAnchor.set('e:' + e.id)"
+                              (descEditEnd)="descEditAnchor.set(null)"
+                              [timeEditing]="timeEditId() === e.id"
+                              (timeEditOpen)="timeEditId.set(e.id)"
+                              (timeEditClose)="timeEditId.set(null)">
                               <ng-container
                                 *ngTemplateOutlet="
                                   chipRow;
@@ -438,99 +375,7 @@
                                     },
                                   }
                                 " />
-                            </div>
-                            @if (timeEditId() === e.id) {
-                              <div
-                                class="time-edit ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1 rounded bg-muted-foreground/15 px-1.5 py-1"
-                                tabindex="-1"
-                                (click)="$event.stopPropagation()"
-                                (keydown)="onTimeEditKeydown($event)"
-                                (focusout)="onTimeEditBlur($event)">
-                                <input
-                                  #timeStartInput
-                                  type="time"
-                                  class="shrink-0 rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground tabular-nums"
-                                  [attr.aria-label]="'Start time'"
-                                  [value]="timeEditStartHm()"
-                                  (input)="onTimeEditStartChange($event)" />
-                                <hlm-popover class="shrink-0">
-                                  <button
-                                    hlmPopoverTrigger
-                                    class="flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-sm text-foreground tabular-nums"
-                                    [attr.aria-label]="'Pick start day'">
-                                    <ng-icon
-                                      name="lucideCalendar"
-                                      class="size-3.5" />
-                                    {{ timeEditStartDayLabel() }}
-                                  </button>
-                                  <hlm-popover-content
-                                    *hlmPopoverPortal
-                                    class="w-fit p-0">
-                                    <hlm-calendar
-                                      captionLayout="dropdown"
-                                      class="rounded-md"
-                                      [date]="timeEditStartCal()"
-                                      [max]="maxDate"
-                                      (dateChange)="
-                                        onTimeEditStartDatePick($event)
-                                      " />
-                                  </hlm-popover-content>
-                                </hlm-popover>
-                                <span
-                                  class="shrink-0 text-sm text-muted-foreground"
-                                  >→</span
-                                >
-                                <input
-                                  type="time"
-                                  class="shrink-0 rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground tabular-nums"
-                                  [attr.aria-label]="'End time'"
-                                  [value]="timeEditEndClock()"
-                                  (input)="onTimeEditEndChange($event)" />
-                                <hlm-popover class="shrink-0">
-                                  <button
-                                    hlmPopoverTrigger
-                                    class="flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-sm text-foreground tabular-nums"
-                                    [attr.aria-label]="'Pick end day'">
-                                    <ng-icon
-                                      name="lucideCalendar"
-                                      class="size-3.5" />
-                                    {{ timeEditEndDayLabel() }}
-                                  </button>
-                                  <hlm-popover-content
-                                    *hlmPopoverPortal
-                                    class="w-fit p-0">
-                                    <hlm-calendar
-                                      captionLayout="dropdown"
-                                      class="rounded-md"
-                                      [date]="timeEditEndCal()"
-                                      [max]="maxDate"
-                                      (dateChange)="
-                                        onTimeEditEndDatePick($event)
-                                      " />
-                                  </hlm-popover-content>
-                                </hlm-popover>
-                                <input
-                                  type="text"
-                                  class="w-[9ch] shrink-0 rounded border border-border bg-background px-1 py-0.5 text-right text-sm text-foreground tabular-nums"
-                                  [attr.aria-label]="'Duration'"
-                                  [value]="timeEditDurText()"
-                                  (input)="onTimeEditDurInput($event)"
-                                  (blur)="onTimeEditDurBlur()" />
-                              </div>
-                            } @else {
-                              <span
-                                class="ml-auto flex shrink-0 cursor-pointer items-center rounded px-1.5 py-0.5 text-right text-sm text-foreground tabular-nums hover:bg-muted-foreground/15"
-                                tabindex="0"
-                                [attr.aria-label]="'Edit start, end and duration'"
-                                (click)="
-                                  startEditTime(e); $event.stopPropagation()
-                                "
-                                (keydown.enter)="
-                                  startEditTime(e); $event.stopPropagation()
-                                ">
-                                {{ timeFmt(e.duration) }}
-                              </span>
-                            }
+                            </app-inline-entry-editor>
                             <button
                               class="flex w-7 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:outline-1"
                               [attr.aria-label]="'Start timer with entry details'"
@@ -551,45 +396,14 @@
                     class="group flex w-full items-center gap-3 border-t border-border bg-muted/30 py-2 pr-2.5 pl-2 transition-colors hover:bg-muted/50"
                     [hlmContextMenuTrigger]="entryMenu"
                     (contextmenu)="setContextMenuEntry(g.entries[0])">
-                    <div
-                      class="flex min-h-12 min-w-0 flex-col justify-center gap-1.5"
-                      [class.flex-1]="
-                        descEditAnchor() === 'e:' + g.entries[0].id
-                      ">
-                      @if (descEditAnchor() === "e:" + g.entries[0].id) {
-                        <app-desc-suggestion
-                          [text]="descEditText()"
-                          (textChange)="onDescText($event)"
-                          [history]="store.suggestionHistory()"
-                          ariaLabel="Edit description"
-                          inputClass="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
-                          [stopClick]="true"
-                          (pick)="pickDescSuggestion($event)"
-                          (enter)="onDescEnter($event)"
-                          (escape)="cancelDescEdit()"
-                          (inputBlur)="commitDescEdit()" />
-                      } @else {
-                        <span
-                          class="cursor-pointer truncate text-sm"
-                          tabindex="0"
-                          [attr.aria-label]="'Edit description'"
-                          (click)="
-                            startDescEditEntry(g.entries[0]);
-                            $event.stopPropagation()
-                          "
-                          (keydown.enter)="
-                            startDescEditEntry(g.entries[0]);
-                            $event.stopPropagation()
-                          ">
-                          @if (g.description) {
-                            {{ g.description }}
-                          } @else {
-                            <span class="text-muted-foreground"
-                              >+ Add details</span
-                            >
-                          }
-                        </span>
-                      }
+                    <app-inline-entry-editor
+                      [subject]="g.entries[0]"
+                      [descEditing]="descEditAnchor() === 'e:' + g.entries[0].id"
+                      (descEditStart)="descEditAnchor.set('e:' + g.entries[0].id)"
+                      (descEditEnd)="descEditAnchor.set(null)"
+                      [timeEditing]="timeEditId() === g.entries[0].id"
+                      (timeEditOpen)="timeEditId.set(g.entries[0].id)"
+                      (timeEditClose)="timeEditId.set(null)">
                       <ng-container
                         *ngTemplateOutlet="
                           chipRow;
@@ -601,90 +415,7 @@
                             },
                           }
                         " />
-                    </div>
-                    @if (timeEditId() === g.entries[0].id) {
-                      <div
-                        class="time-edit ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1 rounded bg-muted-foreground/15 px-1.5 py-1"
-                        tabindex="-1"
-                        (click)="$event.stopPropagation()"
-                        (keydown)="onTimeEditKeydown($event)"
-                        (focusout)="onTimeEditBlur($event)">
-                        <input
-                          #timeStartInput
-                          type="time"
-                          class="shrink-0 rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground tabular-nums"
-                          [attr.aria-label]="'Start time'"
-                          [value]="timeEditStartHm()"
-                          (input)="onTimeEditStartChange($event)" />
-                        <hlm-popover class="shrink-0">
-                          <button
-                            hlmPopoverTrigger
-                            class="flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-sm text-foreground tabular-nums"
-                            [attr.aria-label]="'Pick start day'">
-                            <ng-icon name="lucideCalendar" class="size-3.5" />
-                            {{ timeEditStartDayLabel() }}
-                          </button>
-                          <hlm-popover-content
-                            *hlmPopoverPortal
-                            class="w-fit p-0">
-                            <hlm-calendar
-                              captionLayout="dropdown"
-                              class="rounded-md"
-                              [date]="timeEditStartCal()"
-                              [max]="maxDate"
-                              (dateChange)="onTimeEditStartDatePick($event)" />
-                          </hlm-popover-content>
-                        </hlm-popover>
-                        <span class="shrink-0 text-sm text-muted-foreground"
-                          >→</span
-                        >
-                        <input
-                          type="time"
-                          class="shrink-0 rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground tabular-nums"
-                          [attr.aria-label]="'End time'"
-                          [value]="timeEditEndClock()"
-                          (input)="onTimeEditEndChange($event)" />
-                        <hlm-popover class="shrink-0">
-                          <button
-                            hlmPopoverTrigger
-                            class="flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-sm text-foreground tabular-nums"
-                            [attr.aria-label]="'Pick end day'">
-                            <ng-icon name="lucideCalendar" class="size-3.5" />
-                            {{ timeEditEndDayLabel() }}
-                          </button>
-                          <hlm-popover-content
-                            *hlmPopoverPortal
-                            class="w-fit p-0">
-                            <hlm-calendar
-                              captionLayout="dropdown"
-                              class="rounded-md"
-                              [date]="timeEditEndCal()"
-                              [max]="maxDate"
-                              (dateChange)="onTimeEditEndDatePick($event)" />
-                          </hlm-popover-content>
-                        </hlm-popover>
-                        <input
-                          type="text"
-                          class="w-[9ch] shrink-0 rounded border border-border bg-background px-1 py-0.5 text-right text-sm text-foreground tabular-nums"
-                          [attr.aria-label]="'Duration'"
-                          [value]="timeEditDurText()"
-                          (input)="onTimeEditDurInput($event)"
-                          (blur)="onTimeEditDurBlur()" />
-                      </div>
-                    } @else {
-                      <span
-                        class="ml-auto flex shrink-0 cursor-pointer items-center rounded px-1.5 py-0.5 text-right text-sm text-foreground tabular-nums hover:bg-muted-foreground/15"
-                        tabindex="0"
-                        [attr.aria-label]="'Edit start, end and duration'"
-                        (click)="
-                          startEditTime(g.entries[0]); $event.stopPropagation()
-                        "
-                        (keydown.enter)="
-                          startEditTime(g.entries[0]); $event.stopPropagation()
-                        ">
-                        {{ timeFmt(g.entries[0].duration) }}
-                      </span>
-                    }
+                    </app-inline-entry-editor>
                     <button
                       class="flex w-7 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:outline-1"
                       [attr.aria-label]="'Start timer with entry details'"

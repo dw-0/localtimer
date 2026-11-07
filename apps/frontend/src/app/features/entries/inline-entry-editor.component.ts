@@ -1,0 +1,497 @@
+import {
+  Component,
+  Injector,
+  computed,
+  inject,
+  input,
+  output,
+  runInInjectionContext,
+  signal,
+  viewChild,
+  afterNextRender,
+  type ElementRef,
+} from "@angular/core";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideCalendar } from "@ng-icons/lucide";
+import { HlmCalendar } from "@spartan-ng/helm/calendar";
+import { HlmPopoverImports } from "@spartan-ng/helm/popover";
+import { EntryGroup, TimeEntry } from "../../../data/domain";
+import { EntriesService } from "../../../data/entries.service";
+import { TimeStore } from "../../../data/time-store";
+import {
+  clock,
+  durationHms,
+  parseDuration,
+  shortDay,
+  toLocalIso,
+} from "../../core/time";
+import { safeRun } from "../../shared/errors";
+import { DescriptionSuggestion } from "../../shared/description-suggestion.component";
+import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
+import { type Suggestion } from "../timer/description-suggestions";
+
+/**
+ * One inline row editor for a single entry (or a multi-entry group row):
+ * description input + suggestion list, and — for a single entry — the
+ * start/end/duration editor. The entry list's three row templates (group
+ * row, child row, single-entry row) each carried their own copy; the
+ * `descEditing`/`timeEditing` inputs keep the list's "at most one inline
+ * editor at a time" rule, so a row entering edit mode closes the previous
+ * one through the parent's anchor/id signals.
+ *
+ * Multi-root component: root 1 is the description column (the row's chip
+ * row is projected into it), root 2 the time cell. The host row supplies
+ * the play button itself.
+ */
+@Component({
+  selector: "app-inline-entry-editor",
+  providers: [provideIcons({ lucideCalendar })],
+  imports: [NgIcon, HlmCalendar, HlmPopoverImports, DescriptionSuggestion],
+  template: `
+    <div
+      class="flex min-h-12 min-w-0 flex-col justify-center gap-1.5"
+      [class.flex-1]="descEditing()">
+      @if (descEditing()) {
+        <app-desc-suggestion
+          #descSuggestion
+          [text]="descText()"
+          (textChange)="onDescText($event)"
+          [history]="store.suggestionHistory()"
+          ariaLabel="Edit description"
+          inputClass="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
+          [stopClick]="true"
+          (pick)="pickDescSuggestion($event)"
+          (enter)="onDescEnter($event)"
+          (escape)="cancelDescEdit()"
+          (inputBlur)="commitDescEdit()" />
+      } @else {
+        <span
+          class="cursor-pointer truncate text-sm"
+          tabindex="0"
+          [attr.aria-label]="'Edit description'"
+          (click)="startDescEdit(); $event.stopPropagation()"
+          (keydown.enter)="startDescEdit(); $event.stopPropagation()">
+          @if (desc()) {
+            {{ desc() }}
+          } @else {
+            <span class="text-muted-foreground">+ Add details</span>
+          }
+        </span>
+      }
+      <ng-content />
+    </div>
+    @if (entry(); as e) {
+      @if (timeEditing()) {
+        <div
+          class="time-edit ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1 rounded bg-muted-foreground/15 px-1.5 py-1"
+          tabindex="-1"
+          (click)="$event.stopPropagation()"
+          (keydown)="onTimeEditKeydown($event)"
+          (focusout)="onTimeEditBlur($event)">
+          <input
+            #timeStartInput
+            type="time"
+            class="shrink-0 rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground tabular-nums"
+            [attr.aria-label]="'Start time'"
+            [value]="timeEditStartHm()"
+            (input)="onTimeEditStartChange($event)" />
+          <hlm-popover class="shrink-0">
+            <button
+              hlmPopoverTrigger
+              class="flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-sm text-foreground tabular-nums"
+              [attr.aria-label]="'Pick start day'">
+              <ng-icon name="lucideCalendar" class="size-3.5" />
+              {{ timeEditStartDayLabel() }}
+            </button>
+            <hlm-popover-content *hlmPopoverPortal class="w-fit p-0">
+              <hlm-calendar
+                captionLayout="dropdown"
+                class="rounded-md"
+                [date]="timeEditStartCal()"
+                [max]="maxDate"
+                (dateChange)="onTimeEditStartDatePick($event)" />
+            </hlm-popover-content>
+          </hlm-popover>
+          <span class="shrink-0 text-sm text-muted-foreground">→</span>
+          <input
+            type="time"
+            class="shrink-0 rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground tabular-nums"
+            [attr.aria-label]="'End time'"
+            [value]="timeEditEndClock()"
+            (input)="onTimeEditEndChange($event)" />
+          <hlm-popover class="shrink-0">
+            <button
+              hlmPopoverTrigger
+              class="flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-sm text-foreground tabular-nums"
+              [attr.aria-label]="'Pick end day'">
+              <ng-icon name="lucideCalendar" class="size-3.5" />
+              {{ timeEditEndDayLabel() }}
+            </button>
+            <hlm-popover-content *hlmPopoverPortal class="w-fit p-0">
+              <hlm-calendar
+                captionLayout="dropdown"
+                class="rounded-md"
+                [date]="timeEditEndCal()"
+                [max]="maxDate"
+                (dateChange)="onTimeEditEndDatePick($event)" />
+            </hlm-popover-content>
+          </hlm-popover>
+          <input
+            type="text"
+            class="w-[9ch] shrink-0 rounded border border-border bg-background px-1 py-0.5 text-right text-sm text-foreground tabular-nums"
+            [attr.aria-label]="'Duration'"
+            [value]="timeEditDurText()"
+            (input)="onTimeEditDurInput($event)"
+            (blur)="onTimeEditDurBlur()" />
+        </div>
+      } @else {
+        <span
+          class="ml-auto flex shrink-0 cursor-pointer items-center rounded px-1.5 py-0.5 text-right text-sm text-foreground tabular-nums hover:bg-muted-foreground/15"
+          tabindex="0"
+          [attr.aria-label]="'Edit start, end and duration'"
+          (click)="startEditTime(); $event.stopPropagation()"
+          (keydown.enter)="startEditTime(); $event.stopPropagation()">
+          {{ timeFmt(e.duration) }}
+        </span>
+      }
+    } @else {
+      @if (group(); as g) {
+        <span
+          class="ml-auto shrink-0 text-sm text-foreground tabular-nums">{{
+            timeFmt(g.totalSeconds)
+          }}</span>
+      }
+    }
+  `,
+})
+export class InlineEntryEditor {
+  private readonly injector = inject(Injector);
+  private readonly entries = inject(EntriesService);
+  readonly store = inject(TimeStore);
+
+  /** Multi-entry group (shared description, no time editing) or a single
+   *  entry (child row, or a group with exactly one entry). */
+  readonly subject = input.required<EntryGroup | TimeEntry>();
+  /** A group subject has an `entries` array; an entry subject does not. */
+  readonly isGroup = computed(() => "entries" in this.subject());
+  readonly group = computed<EntryGroup | null>(() => {
+    const s = this.subject();
+    return "entries" in s ? s : null;
+  });
+  readonly entry = computed<TimeEntry | null>(() => {
+    const s = this.subject();
+    return "entries" in s ? null : s;
+  });
+  /** The list's "at most one description editor" rule, driven by its anchor. */
+  readonly descEditing = input(false);
+  /** The list's "at most one time editor" rule, driven by its timeEditId. */
+  readonly timeEditing = input(false);
+
+  /** Emitted when the row's description span is clicked; the list arms its
+   *  description-edit anchor (at most one editor at a time). */
+  readonly descEditStart = output<void>();
+  readonly descEditEnd = output<void>();
+  /** Same for the time cell (the list arms its time-edit id). */
+  readonly timeEditOpen = output<void>();
+  readonly timeEditClose = output<void>();
+  /** Fires after a successful inline commit (the list refreshes its view). */
+  readonly changed = output<void>();
+
+  readonly descText = signal("");
+  private readonly descOriginal = signal("");
+  /** The entry's project/tags at edit start: a picked suggestion must only
+   *  write them when they actually differ. */
+  private readonly descOriginalProject = signal<number | null>(null);
+  private readonly descOriginalTags = signal<number[]>([]);
+
+  private readonly descSuggestion = viewChild(DescriptionSuggestion);
+  private readonly timeStartInput =
+    viewChild<ElementRef<HTMLInputElement>>("timeStartInput");
+
+  /** Both subjects carry the description shown in the row. */
+  readonly desc = computed(() => this.subject().description);
+
+  // --- inline description edit --------------------------------------------
+
+  startDescEdit(): void {
+    const s = this.subject();
+    this.descText.set(s.description);
+    this.descOriginal.set(s.description);
+    this.descOriginalProject.set(s.projectId);
+    this.descOriginalTags.set(s.tagIds);
+    this.descEditStart.emit();
+    // `autofocus` in a template sets the property after insertion, which
+    // browsers ignore — focus the freshly rendered input explicitly.
+    this.focusLatestInput(() => this.descSuggestion());
+  }
+
+  onDescText(v: string): void {
+    this.descText.set(v);
+  }
+
+  /** Enter: pick the highlighted suggestion if the list is open, else commit. */
+  onDescEnter(s: Suggestion | null): void {
+    if (s) safeRun("Update failed", () => this.pickDescSuggestion(s));
+    else safeRun("Update failed", () => this.commitDescEdit());
+  }
+
+  /** Picked suggestion: its description, project and tags ride along —
+   *  same as the header's picker. */
+  async pickDescSuggestion(s: Suggestion): Promise<void> {
+    this.descText.set(s.description);
+    await this.commitDescEdit(s);
+  }
+
+  /** Enter/blur: persist the new description — with a picked suggestion's
+   *  project + tags riding along. A no-op when nothing changed. */
+  async commitDescEdit(picked?: {
+    projectId: number | null;
+    tagIds: number[];
+  }): Promise<void> {
+    if (!this.descEditing()) return;
+    this.descEditEnd.emit();
+    const v = this.descText();
+    const descChanged = v !== this.descOriginal();
+    const projectChanged =
+      picked !== undefined && picked.projectId !== this.descOriginalProject();
+    const tagsChanged =
+      picked !== undefined &&
+      picked.tagIds.join(",") !== this.descOriginalTags().join(",");
+    if (!descChanged && !projectChanged && !tagsChanged) return;
+    await this.entries.updateGroup(this.ids(), {
+      description: v,
+      ...(picked !== undefined
+        ? { projectId: picked.projectId, tagIds: picked.tagIds }
+        : {}),
+    });
+    await this.store.refresh();
+    this.changed.emit();
+  }
+
+  cancelDescEdit(): void {
+    if (!this.descEditing()) return;
+    this.descEditEnd.emit();
+  }
+
+  private ids(): number[] {
+    const s = this.subject();
+    return "entries" in s ? s.entries.map((e) => e.id) : [s.id];
+  }
+
+  // --- inline time edit (single entries only) ------------------------------
+
+  /** Inline-edit the entry's start day/time, end day/time and duration. */
+  startEditTime(): void {
+    const e = this.entry();
+    if (!e) return;
+    this.timeStart.set(new Date(e.startedAt));
+    this.timeEditDurSecs.set(e.duration);
+    this.timeEditDurText.set(durationHms(e.duration));
+    this.timeEditOpen.emit();
+    this.focusLatestInput(() => this.timeStartInput());
+  }
+
+  private readonly timeStart = signal<Date | null>(null);
+  /** Bumped after a calendar pick/deselect so the calendar values emit a
+   *  fresh reference (Brain clears its internal selection on click). */
+  private readonly timeEditDateVersion = signal(0);
+  private readonly timeEditDurSecs = signal(0);
+  readonly timeEditDurText = signal("");
+
+  readonly endDate = computed(() => {
+    const s = this.timeStart();
+    return s ? new Date(s.getTime() + this.timeEditDurSecs() * 1000) : null;
+  });
+  readonly timeEditEndClock = computed(() => {
+    const e = this.endDate();
+    return e ? clock(e) : "";
+  });
+  readonly timeEditStartHm = computed(() => {
+    const s = this.timeStart();
+    return s ? clock(s) : "";
+  });
+  /** Calendar value for the start-day popover; a fresh reference after each
+   *  pick so Brain re-asserts the highlight. */
+  readonly timeEditStartCal = computed(() => {
+    this.timeEditDateVersion();
+    const s = this.timeStart();
+    return s ? new Date(s.getFullYear(), s.getMonth(), s.getDate()) : null;
+  });
+  readonly timeEditEndCal = computed(() => {
+    this.timeEditDateVersion();
+    const e = this.endDate();
+    return e ? new Date(e.getFullYear(), e.getMonth(), e.getDate()) : null;
+  });
+  readonly timeEditStartDayLabel = computed(() => {
+    const s = this.timeStart();
+    return s ? shortDay(s) : "";
+  });
+  readonly timeEditEndDayLabel = computed(() => {
+    const e = this.endDate();
+    return e ? shortDay(e) : "";
+  });
+  /** Future days are disabled in both calendars; today stays selectable. */
+  readonly maxDate = new Date();
+  readonly timeFmt = durationHms;
+
+  /** Start time is the edit granularity; keep the stored seconds unless the
+   *  time actually changes (same rule as the edit dialog). */
+  onTimeEditStartChange(e: Event): void {
+    const v = (e.target as HTMLInputElement).value;
+    const m = /^(\d{2}):(\d{2})$/.exec(v);
+    const s = this.timeStart();
+    if (!m || !s) return;
+    const n = new Date(s);
+    n.setHours(+m[1], +m[2], v === clock(s) ? s.getSeconds() : 0, 0);
+    this.timeStart.set(n);
+  }
+
+  /** Pick the start day (calendar); the time of day carries over, as in the
+   *  edit dialog. */
+  onTimeEditStartDatePick(d: Date | null): void {
+    if (!d) {
+      this.timeEditDateVersion.update((v) => v + 1);
+      return;
+    }
+    const s = this.timeStart();
+    if (!s) return;
+    const n = new Date(s);
+    n.setFullYear(d.getFullYear(), d.getMonth(), d.getDate());
+    this.timeStart.set(n);
+  }
+
+  /** End time is editable; duration becomes end - start (dialog semantics:
+   *  keep the end day, roll forward when the time lands before the start). */
+  onTimeEditEndChange(e: Event): void {
+    const v = (e.target as HTMLInputElement).value;
+    const m = /^(\d{2}):(\d{2})$/.exec(v);
+    const s = this.timeStart();
+    const end = this.endDate();
+    if (!m || !s || !end) return;
+    const day = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+    const secs = retimeEndSeconds(s, day, +m[1], +m[2]);
+    this.timeEditDurSecs.set(secs);
+    this.timeEditDurText.set(durationHms(secs));
+  }
+
+  /** Pick the end day (calendar, multi-day entries); keep the end time. */
+  onTimeEditEndDatePick(d: Date | null): void {
+    if (!d) {
+      this.timeEditDateVersion.update((v) => v + 1);
+      return;
+    }
+    const s = this.timeStart();
+    const end = this.endDate();
+    if (!s || !end) return;
+    const secs = endSeconds(s, d, end.getHours(), end.getMinutes());
+    this.timeEditDurSecs.set(secs);
+    this.timeEditDurText.set(durationHms(secs));
+  }
+
+  onTimeEditDurInput(e: Event): void {
+    const el = e.target as HTMLInputElement;
+    // digits and ":" only, at most HH:MM:SS (same as the edit dialog)
+    let v = el.value.replace(/[^0-9:]/g, "");
+    const parts = v.split(":");
+    if (parts.length > 3) v = parts.slice(0, 3).join(":");
+    if (v !== el.value) el.value = v;
+    this.timeEditDurText.set(v);
+    // empty or unparseable text keeps the previous duration instead of zeroing
+    if (v.trim()) {
+      const secs = parseDuration(v);
+      if (secs !== null) this.timeEditDurSecs.set(secs);
+    }
+  }
+
+  /** Normalize the duration text to the parsed value on blur. */
+  onTimeEditDurBlur(): void {
+    this.timeEditDurText.set(durationHms(this.timeEditDurSecs()));
+  }
+
+  /** Enter commits, Escape cancels; the row's handlers must not see the key. */
+  onTimeEditKeydown(e: KeyboardEvent): void {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      safeRun("Update failed", () => this.commitEditTime());
+    } else if (e.key === "Escape") {
+      this.cancelEditTime();
+    }
+    e.stopPropagation();
+  }
+
+  /** Leaving the editor commits; moving between its fields or into the open
+   *  calendar popover does not. The popover opens + auto-focuses
+   *  synchronously in real browsers, so `relatedTarget` on the focusout
+   *  doesn't reliably say where focus lands — decide one tick later from the
+   *  active element instead. */
+  onTimeEditBlur(e: FocusEvent): void {
+    const next = e.relatedTarget as Element | null;
+    if (next?.closest(".time-edit")) return; // moved between fields
+    setTimeout(() => {
+      const ae = document.activeElement;
+      if (
+        ae instanceof Element &&
+        (ae.closest(".time-edit") || ae.closest(".cdk-overlay-container"))
+      )
+        return;
+      safeRun("Update failed", () => this.commitEditTime());
+    }, 0);
+  }
+
+  /** Persist the edited start + duration; unchanged is a no-op. */
+  async commitEditTime(): Promise<void> {
+    if (!this.timeEditing()) return;
+    this.timeEditClose.emit();
+    const row = this.entry();
+    const s = this.timeStart();
+    if (!row || s === null) return;
+    const entry = this.store.entries().find((e) => e.id === row.id);
+    if (!entry) return;
+    const startedAt = toLocalIso(s);
+    if (
+      startedAt === entry.startedAt &&
+      this.timeEditDurSecs() === entry.duration
+    )
+      return;
+    await this.entries.update(row.id, {
+      startedAt,
+      duration: this.timeEditDurSecs(),
+    });
+    await this.store.refresh();
+    this.changed.emit();
+  }
+
+  cancelEditTime(): void {
+    if (!this.timeEditing()) return;
+    this.timeEditClose.emit();
+  }
+
+  // `autofocus` in a template sets the property after insertion, which browsers
+  // ignore — focus the freshly rendered input explicitly.
+  private focusLatestInput(
+    getRef: () =>
+      | ElementRef<HTMLInputElement>
+      | HTMLElement
+      | DescriptionSuggestion
+      | null
+      | undefined,
+  ): void {
+    runInInjectionContext(this.injector, () =>
+      afterNextRender(() => {
+        const ref = getRef();
+        if (!ref) return;
+        if (ref instanceof DescriptionSuggestion) {
+          ref.focus();
+          return;
+        }
+        // dev JIT hands back an ElementRef, AOT the element itself
+        const el =
+          ref instanceof HTMLElement
+            ? (ref as unknown as HTMLInputElement)
+            : ref.nativeElement;
+        el?.focus();
+        el?.select();
+      }),
+    );
+  }
+}
