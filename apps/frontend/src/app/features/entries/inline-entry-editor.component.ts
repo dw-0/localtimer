@@ -47,6 +47,11 @@ import { type Suggestion } from "../timer/description-suggestions";
   selector: "app-inline-entry-editor",
   providers: [provideIcons({ lucideCalendar })],
   imports: [NgIcon, HlmCalendar, HlmPopoverImports, DescriptionSuggestion],
+  // The row (group/child/single) is a flex container that right-aligns the
+  // duration via its ml-auto and keeps the play button as a row-level flex
+  // item. A host box would collapse all roots into one flex item, so flatten
+  // the host into the row's layout.
+  styles: [":host { display: contents; }"],
   template: `
     <div
       class="flex min-h-12 min-w-0 flex-col justify-center gap-1.5"

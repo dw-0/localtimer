@@ -45,6 +45,29 @@ test.describe("inline duration editing", () => {
     expect(errors.join("\n")).not.toContain("dataless");
   });
 
+  test("duration and play button sit right-aligned, on the row's line", async ({ page }) => {
+    await seedDefaultData();
+    await boot(page);
+    const row = standupRow(page);
+    const desc = row.locator("span[aria-label='Edit description']");
+    const dur = row.locator("span[aria-label='Edit start, end and duration']");
+    const play = row.getByRole("button", { name: "Start timer with entry details" });
+    const [rb, db, ub, pb] = await Promise.all([
+      row.boundingBox(),
+      desc.boundingBox(),
+      dur.boundingBox(),
+      play.boundingBox(),
+    ]);
+    const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
+    // same visual line as the description — not wrapped below it
+    expect(Math.abs(mid(db!) - mid(ub!))).toBeLessThan(db!.height / 2);
+    expect(Math.abs(mid(db!) - mid(pb!))).toBeLessThan(db!.height / 2);
+    // right-aligned: play after the duration, both at the row's right edge
+    expect(ub!.x).toBeGreaterThan(db!.x);
+    expect(ub!.x + ub!.width).toBeLessThan(pb!.x);
+    expect(pb!.x + pb!.width).toBeGreaterThan(rb!.width - 60);
+  });
+
   test("clicking the duration opens the focused inline time editor — no dialog", async ({ page }) => {
     await seedDefaultData();
     await boot(page);
