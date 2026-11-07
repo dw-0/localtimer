@@ -44,7 +44,7 @@ async function boot(page: import("@playwright/test").Page) {
   });
   page.on("pageerror", (err) => errors.push(String(err)));
   await page.goto("/");
-  await page.locator("div[aria-label='Edit entry']").first().waitFor();
+  await page.locator("div[data-entry-row]").first().waitFor();
   return { errors };
 }
 
@@ -79,5 +79,5 @@ test("the day header's report button opens the per-project day report", async ({
   await expect(dialog).toBeHidden();
 
   // The day is still expanded — the report button never collapses it.
-  await expect(page.locator("div[aria-label='Edit entry']").first()).toBeVisible();
+  await expect(page.locator("div[data-entry-row]").first()).toBeVisible();
 });

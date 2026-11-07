@@ -22,16 +22,16 @@ const check = (page: Page, name: string) =>
 async function boot(page: Page) {
   await page.goto("/");
   await page
-    .locator("div[aria-label='Edit entry']", { hasText: "standup" })
+    .locator("div[data-entry-row]", { hasText: "standup" })
     .waitFor();
 }
 
 const standupRow = (page: Page) =>
-  page.locator("div[aria-label='Edit entry']", { hasText: "standup" });
+  page.locator("div[data-entry-row]", { hasText: "standup" });
 
 /** The 2-entry "focus" group row (identical description ⇒ grouped). */
 const groupRow = (page: Page) =>
-  page.locator("div[aria-label='Edit group']", { hasText: "focus" });
+  page.locator("div[data-group-row]", { hasText: "focus" });
 
 /** Right-click the standup row and wait for the menu to render. */
 async function openEntryMenu(page: Page) {
@@ -247,7 +247,7 @@ test.describe("entry right-click menu: project and tags", () => {
     await expect(standupRow(page)).toContainText("v2");
   });
 
-  test("Escape closes the menu without opening a dialog; left click still opens the editor", async ({
+  test("Escape closes the menu without opening a dialog; left click opens nothing", async ({
     page,
   }) => {
     await seedDefaultData();
@@ -257,8 +257,7 @@ test.describe("entry right-click menu: project and tags", () => {
     await page.keyboard.press("Escape");
     await expect(item(page, "Project")).toBeHidden();
     await standupRow(page).click({ position: { x: 4, y: 12 } }); // left padding: neither description nor duration
-    await expect(dialog(page)).toBeVisible();
-    await expect(dialog(page)).toContainText("Edit");
+    await expect(dialog(page)).toHaveCount(0);
   });
 });
 

@@ -20,12 +20,12 @@ async function boot(page: import("@playwright/test").Page) {
   });
   page.on("pageerror", (err) => errors.push(String(err)));
   await page.goto("/");
-  await page.locator("div[aria-label='Edit entry']", { hasText: "standup" }).waitFor();
+  await page.locator("div[data-entry-row]", { hasText: "standup" }).waitFor();
   return { errors };
 }
 
 const standupRow = (page: import("@playwright/test").Page) =>
-  page.locator("div[aria-label='Edit entry']", { hasText: "standup" });
+  page.locator("div[data-entry-row]", { hasText: "standup" });
 
 const updatesInLog = (log: string[]) => log.filter((s) => s.startsWith("UPDATE"));
 
@@ -37,7 +37,7 @@ test.describe("inline duration editing", () => {
     // day total: 3600 + 3600 + 1800 = 9000 s (scoped to the day header — the
     // week total button shows the same HH:MM:SS value when all data is today)
     await expect(page.getByRole("button", { name: "Today 02:30:00" })).toBeVisible();
-    const groupRow = page.locator("div[aria-label='Edit group']");
+    const groupRow = page.locator("div[data-group-row]");
     await expect(groupRow).toBeVisible();
     await expect(groupRow).toContainText("01:30:00"); // group total 5400 s
     await expect(groupRow.getByText("2", { exact: true })).toBeVisible(); // count box
@@ -45,31 +45,35 @@ test.describe("inline duration editing", () => {
     expect(errors.join("\n")).not.toContain("dataless");
   });
 
-  test("clicking the duration opens a focused, selected inline input — no dialog", async ({ page }) => {
+  test("clicking the duration opens the focused inline time editor — no dialog", async ({ page }) => {
     await seedDefaultData();
     await boot(page);
-    const dur = standupRow(page).locator("span[aria-label='Edit duration']");
+    const dur = standupRow(page).locator("span[aria-label='Edit start, end and duration']");
     await expect(dur).toHaveText("01:00:00");
     await dur.click();
-    const input = page.locator("input[aria-label='Edit duration']");
-    await expect(input).toBeVisible();
-    await expect(input).toHaveValue("01:00:00");
-    await expect(input).toBeFocused();
-    expect(await input.evaluate((el) => [el.selectionStart, el.selectionEnd])).toEqual([0, 8]);
+    const start = page.locator("input[aria-label='Start time']");
+    const end = page.locator("input[aria-label='End time']");
+    const durInput = page.locator("input[aria-label='Duration']");
+    await expect(start).toBeVisible();
+    await expect(start).toHaveValue("08:30");
+    await expect(end).toHaveValue("09:30");
+    await expect(durInput).toHaveValue("01:00:00");
+    // the editor opens with the start time focused for direct typing
+    await expect(start).toBeFocused();
     expect(await page.locator('[data-slot="dialog-content"]').count()).toBe(0);
-    // clicking the input only moves the caret; it never opens the edit dialog
-    await input.click();
+    // clicking an input only moves the caret; it never opens the edit dialog
+    await durInput.click();
     expect(await page.locator('[data-slot="dialog-content"]').count()).toBe(0);
   });
 
   test("Enter commits, persists, and updates row + day totals exactly once", async ({ page }) => {
     const { standup } = await seedDefaultData();
     await boot(page);
-    await standupRow(page).locator("span[aria-label='Edit duration']").click();
-    const input = page.locator("input[aria-label='Edit duration']");
+    await standupRow(page).locator("span[aria-label='Edit start, end and duration']").click();
+    const input = page.locator("input[aria-label='Duration']");
     await input.fill("5"); // one segment = minutes -> 300 s
     await input.press("Enter"); // keydown commits; the ensuing blur must not commit again
-    await expect(standupRow(page).locator("span[aria-label='Edit duration']")).toHaveText(
+    await expect(standupRow(page).locator("span[aria-label='Edit start, end and duration']")).toHaveText(
       "00:05:00",
     );
     // day total now 300 + 3600 + 1800 = 5700 s
@@ -85,11 +89,11 @@ test.describe("inline duration editing", () => {
   test("Escape cancels without writing anything", async ({ page }) => {
     await seedDefaultData();
     await boot(page);
-    await standupRow(page).locator("span[aria-label='Edit duration']").click();
-    const input = page.locator("input[aria-label='Edit duration']");
+    await standupRow(page).locator("span[aria-label='Edit start, end and duration']").click();
+    const input = page.locator("input[aria-label='Duration']");
     await input.fill("12");
     await input.press("Escape");
-    await expect(standupRow(page).locator("span[aria-label='Edit duration']")).toHaveText(
+    await expect(standupRow(page).locator("span[aria-label='Edit start, end and duration']")).toHaveText(
       "01:00:00",
     );
     expect(updatesInLog(await sqlLog())).toHaveLength(0);
@@ -98,11 +102,11 @@ test.describe("inline duration editing", () => {
   test("committing the unchanged value is a no-op", async ({ page }) => {
     await seedDefaultData();
     await boot(page);
-    await standupRow(page).locator("span[aria-label='Edit duration']").click();
-    const input = page.locator("input[aria-label='Edit duration']");
+    await standupRow(page).locator("span[aria-label='Edit start, end and duration']").click();
+    const input = page.locator("input[aria-label='Duration']");
     await expect(input).toHaveValue("01:00:00");
     await input.press("Enter");
-    await expect(standupRow(page).locator("span[aria-label='Edit duration']")).toHaveText(
+    await expect(standupRow(page).locator("span[aria-label='Edit start, end and duration']")).toHaveText(
       "01:00:00",
     );
     expect(updatesInLog(await sqlLog())).toHaveLength(0);
@@ -111,11 +115,11 @@ test.describe("inline duration editing", () => {
   test("clearing the input and committing is a no-op", async ({ page }) => {
     await seedDefaultData();
     await boot(page);
-    await standupRow(page).locator("span[aria-label='Edit duration']").click();
-    const input = page.locator("input[aria-label='Edit duration']");
+    await standupRow(page).locator("span[aria-label='Edit start, end and duration']").click();
+    const input = page.locator("input[aria-label='Duration']");
     await input.fill("");
     await input.press("Enter");
-    await expect(standupRow(page).locator("span[aria-label='Edit duration']")).toHaveText(
+    await expect(standupRow(page).locator("span[aria-label='Edit start, end and duration']")).toHaveText(
       "01:00:00",
     );
     expect(updatesInLog(await sqlLog())).toHaveLength(0);
@@ -124,8 +128,8 @@ test.describe("inline duration editing", () => {
   test("input filters to digits/colons and clamps to three segments", async ({ page }) => {
     const { standup } = await seedDefaultData();
     await boot(page);
-    await standupRow(page).locator("span[aria-label='Edit duration']").click();
-    const input = page.locator("input[aria-label='Edit duration']");
+    await standupRow(page).locator("span[aria-label='Edit start, end and duration']").click();
+    const input = page.locator("input[aria-label='Duration']");
     // each fill() is one input event; the handler must sanitize exactly like this
     await input.fill("a:b"); // letters stripped, colons kept
     await expect(input).toHaveValue(":");
@@ -134,7 +138,7 @@ test.describe("inline duration editing", () => {
     await input.fill("5:3:21"); // valid 3-segment value passes untouched
     await expect(input).toHaveValue("5:3:21");
     await input.press("Enter");
-    await expect(standupRow(page).locator("span[aria-label='Edit duration']")).toHaveText(
+    await expect(standupRow(page).locator("span[aria-label='Edit start, end and duration']")).toHaveText(
       "05:03:21",
     );
     const rows = await selectSql<{ duration: number }>(
@@ -149,24 +153,24 @@ test.describe("inline duration editing", () => {
   }) => {
     await seedDefaultData();
     await boot(page);
-    const groupRow = page.locator("div[aria-label='Edit group']");
+    const groupRow = page.locator("div[data-group-row]");
     await groupRow.getByRole("button", { name: "Show or hide 2 entries" }).click();
     // the children live in the hlmCollapsibleContent sibling of the group row
     const groupSection = groupRow.locator("xpath=..");
-    const children = groupSection.locator("div[aria-label='Edit entry']");
+    const children = groupSection.locator("div[data-entry-row]");
     await expect(children).toHaveCount(2);
     // newest first: 1800 s, then 3600 s
-    await expect(children.first().locator("span[aria-label='Edit duration']")).toHaveText(
+    await expect(children.first().locator("span[aria-label='Edit start, end and duration']")).toHaveText(
       "00:30:00",
     );
-    await children.first().locator("span[aria-label='Edit duration']").click();
-    const input = page.locator("input[aria-label='Edit duration']");
+    await children.first().locator("span[aria-label='Edit start, end and duration']").click();
+    const input = page.locator("input[aria-label='Duration']");
     await input.fill("5:30"); // 330 s
     await input.press("Enter");
-    await expect(children.first().locator("span[aria-label='Edit duration']")).toHaveText(
+    await expect(children.first().locator("span[aria-label='Edit start, end and duration']")).toHaveText(
       "00:05:30",
     );
-    await expect(children.last().locator("span[aria-label='Edit duration']")).toHaveText(
+    await expect(children.last().locator("span[aria-label='Edit start, end and duration']")).toHaveText(
       "01:00:00",
     );
     // group total 330 + 3600 = 3930 s; day total + standup 3600 = 7530 s -> "02:05:30"
@@ -181,16 +185,18 @@ test.describe("inline duration editing", () => {
     // the SELECT above already proves the update hit focusNewer and only focusNewer
   });
 
-  test("clicking the row (not the description or duration) still opens the edit dialog", async ({ page }) => {
+  test("a plain row click opens no dialog — editing is right-click and inline only", async ({ page }) => {
     await seedDefaultData();
     const { errors } = await boot(page);
     // the left padding of the row is neutral: neither description nor duration
     await standupRow(page).click({ position: { x: 4, y: 12 } });
     const dialog = page.locator('[data-slot="dialog-content"]');
-    await expect(dialog).toBeVisible();
-    await expect(dialog.locator("input[aria-label='duration']")).toHaveValue("01:00:00");
+    await expect(dialog).toHaveCount(0);
+    // right-click is still the dialog path
+    await standupRow(page).click({ button: "right" });
+    await expect(page.getByRole("menuitem", { name: "Edit", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(dialog).toBeHidden();
+    await expect(dialog).toHaveCount(0);
     expect(errors.join("\n")).not.toContain("unhandled Tauri command");
   });
 });
@@ -221,7 +227,7 @@ test.describe("inline description editing", () => {
     await input.fill("stand-up");
     await input.press("Enter"); // keydown commits; the ensuing blur must not commit again
     // the row's text changed, so re-locate it by the new description
-    const row = page.locator("div[aria-label='Edit entry']", { hasText: "stand-up" });
+    const row = page.locator("div[data-entry-row]", { hasText: "stand-up" });
     await expect(row.locator("span[aria-label='Edit description']")).toHaveText("stand-up");
     const rows = await selectSql<{ description: string }>(
       "SELECT description FROM time_entries WHERE id = ?",
@@ -260,7 +266,7 @@ test.describe("inline description editing", () => {
   test("renaming a group row's description updates every entry in the group", async ({ page }) => {
     const { focusOlder, focusNewer } = await seedDefaultData();
     await boot(page);
-    const groupRow = page.locator("div[aria-label='Edit group']");
+    const groupRow = page.locator("div[data-group-row]");
     await groupRow.locator("span[aria-label='Edit description']").click();
     const input = page.locator("input[aria-label='Edit description']");
     await expect(input).toHaveValue("focus");

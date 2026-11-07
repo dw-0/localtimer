@@ -97,6 +97,7 @@ const server = createServer((req, res) => {
         db.exec("BEGIN IMMEDIATE");
         try {
           for (const [sql, params] of statements) {
+            sqlLog.push(sql);
             db.prepare(sql).run(...mapParams(params));
           }
           db.exec("COMMIT");
