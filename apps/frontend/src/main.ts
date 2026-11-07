@@ -1,6 +1,7 @@
 import { bootstrapApplication } from "@angular/platform-browser";
 import { AppComponent } from "./app/app.component";
 import { appConfig } from "./app/app.config";
+import { notifyDatalessBoot, renderBootFailure } from "./app/boot-failure";
 import { suppressNativeContextMenu } from "./app/context-menu";
 import { EXECUTOR, createTauriExecutor, type Executor } from "./data/executor";
 
@@ -37,6 +38,9 @@ async function bootstrap(): Promise<void> {
       { provide: EXECUTOR, useValue: executor },
     ],
   });
+  // A dataless boot inside the packaged app presents an empty ledger as the
+  // truth; say so explicitly and keep the warning until dismissed.
+  if (inTauri && executor === browserStub) notifyDatalessBoot();
 }
 
-bootstrap().catch(console.error);
+bootstrap().catch(renderBootFailure);
