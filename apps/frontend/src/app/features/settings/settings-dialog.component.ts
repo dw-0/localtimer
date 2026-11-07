@@ -7,7 +7,14 @@ import {
   viewChild,
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideCheck, lucideFileDown, lucideFileUp } from "@ng-icons/lucide";
+import {
+  lucideCalendar,
+  lucideCheck,
+  lucideDatabase,
+  lucideFileDown,
+  lucideFileUp,
+  lucidePalette,
+} from "@ng-icons/lucide";
 import { BrnDialogRef } from "@spartan-ng/brain/dialog";
 import { toast } from "@spartan-ng/brain/sonner";
 import { HlmButton } from "@spartan-ng/helm/button";
@@ -19,6 +26,7 @@ import {
   HlmDialogTitle,
 } from "@spartan-ng/helm/dialog";
 import { HlmLabel } from "@spartan-ng/helm/label";
+import { HlmSeparator } from "@spartan-ng/helm/separator";
 import { firstValueFrom } from "rxjs";
 import {
   CsvService,
@@ -41,6 +49,14 @@ export const THEME_OPTIONS: { value: Theme; label: string }[] = [
   { value: "dark", label: "Dark" },
 ];
 
+type PaneKey = "timeline" | "appearance" | "data";
+
+const SECTIONS: { key: PaneKey; label: string; icon: string }[] = [
+  { key: "timeline", label: "Timeline", icon: "lucideCalendar" },
+  { key: "appearance", label: "Appearance", icon: "lucidePalette" },
+  { key: "data", label: "Data", icon: "lucideDatabase" },
+];
+
 /** Directory picked in the last save dialog, offered as the next default. */
 const LAST_EXPORT_DIR_KEY = "localtimer.lastExportDir";
 
@@ -53,7 +69,16 @@ function exportFileName(now = new Date()): string {
 
 @Component({
   selector: "app-settings-dialog",
-  providers: [provideIcons({ lucideCheck, lucideFileDown, lucideFileUp })],
+  providers: [
+    provideIcons({
+      lucideCalendar,
+      lucideCheck,
+      lucideDatabase,
+      lucideFileDown,
+      lucideFileUp,
+      lucidePalette,
+    }),
+  ],
   imports: [
     NgIcon,
     HlmButton,
@@ -62,151 +87,163 @@ function exportFileName(now = new Date()): string {
     HlmDialogHeader,
     HlmDialogTitle,
     HlmLabel,
+    HlmSeparator,
   ],
   template: `
-    <div class="flex w-80 flex-col gap-5">
+    <div class="flex flex-col gap-4">
       <hlm-dialog-header>
         <div hlmDialogTitle>Settings</div>
       </hlm-dialog-header>
 
-      <div class="flex flex-col gap-3">
-        <div
-          class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-          Timeline
-        </div>
-        <div class="flex flex-col gap-2">
-          <span hlmLabel>Core working time</span>
-          <div class="flex items-center gap-2">
-            <input
-              type="time"
-              class="h-8 rounded-md border bg-background px-2 text-sm tabular-nums"
-              [value]="s.coreStart()"
-              [attr.aria-label]="'Core working time start'"
-              (change)="onCoreTime('start', $event)" />
-            <span class="text-muted-foreground">–</span>
-            <input
-              type="time"
-              class="h-8 rounded-md border bg-background px-2 text-sm tabular-nums"
-              [value]="s.coreEnd()"
-              [attr.aria-label]="'Core working time end'"
-              (change)="onCoreTime('end', $event)" />
-          </div>
-          @if (coreError(); as err) {
-            <p class="text-xs text-destructive">{{ err }}</p>
+      <div class="grid grid-cols-[10rem_1px_1fr] gap-x-3">
+        <nav class="flex flex-col gap-1" aria-label="Settings sections">
+          @for (sec of sections; track sec.key) {
+            <button
+              hlmBtn
+              variant="ghost"
+              class="w-full justify-start"
+              [class]="
+                activePane() === sec.key
+                  ? 'bg-muted font-medium text-foreground'
+                  : 'text-muted-foreground'
+              "
+              [attr.aria-current]="activePane() === sec.key ? 'true' : null"
+              (click)="setPane(sec.key)">
+              <ng-icon [name]="sec.icon" />
+              {{ sec.label }}
+            </button>
           }
-          <p class="-mt-1 text-xs text-muted-foreground">
-            Highlighted on the day and week time axis; the view starts centered
-            on it.
-          </p>
-        </div>
-        <div class="flex items-center gap-2 text-sm">
-          <hlm-checkbox
-            inputId="weekend-visible"
-            aria-label="Show weekends in the week view"
-            [checked]="s.weekendVisible()"
-            (checkedChange)="onWeekend($event)"></hlm-checkbox>
-          <label hlmLabel for="weekend-visible">
-            Show weekends in the week view
-          </label>
-        </div>
-      </div>
+        </nav>
+        <hlm-separator orientation="vertical"></hlm-separator>
 
-      <div class="flex flex-col gap-3">
-        <div
-          class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-          Appearance
-        </div>
-        <div class="flex flex-col gap-2">
-          <div
-            class="grid grid-cols-3 gap-0.5 rounded-md bg-muted p-0.5"
-            role="radiogroup"
-            aria-label="Theme">
-            @for (o of themeOptions; track o.value) {
-              <button
-                role="radio"
-                [attr.aria-checked]="s.theme() === o.value"
-                class="rounded-[5px] px-2 py-1.5 text-sm transition-colors"
-                [class]="
-                  s.theme() === o.value
-                    ? 'bg-background font-medium text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                "
-                (click)="onTheme(o.value)">
-                {{ o.label }}
-              </button>
-            }
-          </div>
-        </div>
-
-        <div class="flex flex-col gap-2">
-          <span hlmLabel>Accent</span>
-          <div class="grid grid-cols-2 gap-1.5">
-            @for (a of accentOptions; track a.value) {
-              <button
-                class="flex items-center gap-2 rounded-md border p-2 text-sm transition-colors"
-                [class]="
-                  s.accent() === a.value
-                    ? 'border-primary bg-primary/5'
-                    : 'hover:bg-muted'
-                "
-                [attr.aria-pressed]="s.accent() === a.value"
-                (click)="onAccent(a.value)">
-                <span
-                  class="size-4 shrink-0 rounded-full"
-                  [style.background]="a.swatch"></span>
-                <span class="flex-1 text-left">{{ a.label }}</span>
-                @if (s.accent() === a.value) {
-                  <ng-icon name="lucideCheck" class="size-3.5" />
+        <div class="flex min-h-[13rem] flex-col gap-5">
+          @switch (activePane()) {
+            @case ("timeline") {
+              <div class="flex flex-col gap-2">
+                <span hlmLabel>Core working time</span>
+                <div class="flex items-center gap-2">
+                  <input
+                    type="time"
+                    class="h-8 rounded-md border bg-background px-2 text-sm tabular-nums"
+                    [value]="s.coreStart()"
+                    [attr.aria-label]="'Core working time start'"
+                    (change)="onCoreTime('start', $event)" />
+                  <span class="text-muted-foreground">–</span>
+                  <input
+                    type="time"
+                    class="h-8 rounded-md border bg-background px-2 text-sm tabular-nums"
+                    [value]="s.coreEnd()"
+                    [attr.aria-label]="'Core working time end'"
+                    (change)="onCoreTime('end', $event)" />
+                </div>
+                @if (coreError(); as err) {
+                  <p class="text-xs text-destructive">{{ err }}</p>
                 }
-              </button>
+                <p class="-mt-1 text-xs text-muted-foreground">
+                  Highlighted on the day and week time axis; the view starts
+                  centered on it.
+                </p>
+              </div>
+              <div class="flex items-center gap-2 text-sm">
+                <hlm-checkbox
+                  inputId="weekend-visible"
+                  aria-label="Show weekends in the week view"
+                  [checked]="s.weekendVisible()"
+                  (checkedChange)="onWeekend($event)"></hlm-checkbox>
+                <label hlmLabel for="weekend-visible">
+                  Show weekends in the week view
+                </label>
+              </div>
             }
-          </div>
+            @case ("appearance") {
+              <div class="flex flex-col gap-2">
+                <span hlmLabel>Theme</span>
+                <div
+                  class="grid grid-cols-3 gap-0.5 rounded-md bg-muted p-0.5"
+                  role="radiogroup"
+                  aria-label="Theme">
+                  @for (o of themeOptions; track o.value) {
+                    <button
+                      role="radio"
+                      [attr.aria-checked]="s.theme() === o.value"
+                      class="rounded-[5px] px-2 py-1.5 text-sm transition-colors"
+                      [class]="
+                        s.theme() === o.value
+                          ? 'bg-background font-medium text-foreground shadow-sm'
+                          : 'text-muted-foreground hover:text-foreground'
+                      "
+                      (click)="onTheme(o.value)">
+                      {{ o.label }}
+                    </button>
+                  }
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-2">
+                <span hlmLabel>Accent</span>
+                <div class="grid grid-cols-2 gap-1.5">
+                  @for (a of accentOptions; track a.value) {
+                    <button
+                      class="flex items-center gap-2 rounded-md border p-2 text-sm transition-colors"
+                      [class]="
+                        s.accent() === a.value
+                          ? 'border-primary bg-primary/5'
+                          : 'hover:bg-muted'
+                      "
+                      [attr.aria-pressed]="s.accent() === a.value"
+                      (click)="onAccent(a.value)">
+                      <span
+                        class="size-4 shrink-0 rounded-full"
+                        [style.background]="a.swatch"></span>
+                      <span class="flex-1 text-left">{{ a.label }}</span>
+                      @if (s.accent() === a.value) {
+                        <ng-icon name="lucideCheck" class="size-3.5" />
+                      }
+                    </button>
+                  }
+                </div>
+              </div>
+            }
+            @case ("data") {
+              <p class="text-xs text-muted-foreground">
+                CSV in and out of your time entries
+              </p>
+              <div class="flex gap-2">
+                <button
+                  hlmBtn
+                  variant="secondary"
+                  size="sm"
+                  class="flex-1"
+                  [disabled]="!hasEntries()"
+                  (click)="exportCsv()">
+                  <ng-icon name="lucideFileDown" /> Export
+                </button>
+                <button
+                  hlmBtn
+                  variant="secondary"
+                  size="sm"
+                  class="flex-1"
+                  [disabled]="importing()"
+                  (click)="openImport()">
+                  <ng-icon name="lucideFileUp" /> Import
+                </button>
+              </div>
+            }
+          }
         </div>
-
-        <div class="flex flex-col gap-3">
-          <div
-            class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-            Data
-          </div>
-          <div class="flex flex-col gap-2">
-            <p class="text-xs text-muted-foreground">
-              CSV in and out of your time entries
-            </p>
-            <div class="flex gap-2">
-              <button
-                hlmBtn
-                variant="secondary"
-                size="sm"
-                class="flex-1"
-                [disabled]="!hasEntries()"
-                (click)="exportCsv()">
-                <ng-icon name="lucideFileDown" /> Export
-              </button>
-              <button
-                hlmBtn
-                variant="secondary"
-                size="sm"
-                class="flex-1"
-                [disabled]="importing()"
-                (click)="openImport()">
-                <ng-icon name="lucideFileUp" /> Import
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <hlm-dialog-footer>
-          <div class="flex-1"></div>
-          <button hlmBtn size="sm" (click)="close()">Done</button>
-        </hlm-dialog-footer>
-
-        <input
-          #importFile
-          type="file"
-          accept=".csv,text/csv"
-          class="hidden"
-          (change)="onImportFile($event)" />
       </div>
+
+      <hlm-dialog-footer>
+        <div class="flex-1"></div>
+        <button hlmBtn size="sm" (click)="close()">Done</button>
+      </hlm-dialog-footer>
+
+      <input
+        #importFile
+        type="file"
+        accept=".csv,text/csv"
+        class="hidden"
+        (change)="onImportFile($event)" />
     </div>
   `,
 })
@@ -218,6 +255,8 @@ export class SettingsDialog {
   private readonly store = inject(TimeStore);
   private readonly importFile =
     viewChild.required<ElementRef<HTMLInputElement>>("importFile");
+  readonly sections = SECTIONS;
+  readonly activePane = signal<PaneKey>("timeline");
   readonly themeOptions = THEME_OPTIONS;
   readonly accentOptions = ACCENT_OPTIONS;
   /** DB may hold entries outside the loaded window, so this is a dedicated signal. */
@@ -226,6 +265,10 @@ export class SettingsDialog {
   readonly importing = signal(false);
   /** Validation message for the core time inputs; null when consistent. */
   readonly coreError = signal<string | null>(null);
+
+  setPane(key: PaneKey): void {
+    this.activePane.set(key);
+  }
 
   onTheme(v: Theme): void {
     this.s.setTheme(v);

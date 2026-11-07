@@ -165,7 +165,9 @@ export class TimerHeader {
   }
 
   openSettings(): void {
-    this.dialog.open(SettingsDialog);
+    this.dialog.open(SettingsDialog, {
+      contentClass: "sm:w-[32.5rem] sm:max-w-[32.5rem]",
+    });
   }
 
   /** Opens the shared entry dialog in add mode, appending after today's last entry. */

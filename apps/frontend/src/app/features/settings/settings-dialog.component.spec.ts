@@ -195,6 +195,20 @@ describe("SettingsDialog (from the header)", () => {
     return b as HTMLElement;
   }
 
+  async function openPane(
+    dialog: HTMLElement,
+    fixture: { detectChanges(): void },
+    label: string,
+  ): Promise<void> {
+    const b = [...dialog.querySelectorAll("button")].find(
+      (x) => x.textContent?.trim() === label,
+    );
+    if (!b) throw new Error(`pane "${label}" not found`);
+    b.click();
+    await flush();
+    fixture.detectChanges();
+  }
+
   beforeEach(async () => {
     exec = new NodeSqliteExecutor();
     document.documentElement.classList.remove("dark");
@@ -206,10 +220,28 @@ describe("SettingsDialog (from the header)", () => {
     localStorage.removeItem("localtimer.lastExportDir");
   });
 
+  it("opens on the Timeline pane and switches sections", async () => {
+    const { dialog, fixture } = await openSettings();
+    expect(dialog.textContent).toContain("Core working time");
+    expect(dialog.textContent).not.toContain(
+      "CSV in and out of your time entries",
+    );
+
+    await openPane(dialog, fixture, "Data");
+    expect(dialog.textContent).toContain(
+      "CSV in and out of your time entries",
+    );
+    expect(dialog.textContent).not.toContain("Core working time");
+
+    await openPane(dialog, fixture, "Timeline");
+    expect(dialog.textContent).toContain("Core working time");
+  });
+
   it("opens with the current settings (system by default)", async () => {
     const { dialog, fixture } = await openSettings();
     await flush();
     fixture.detectChanges();
+    await openPane(dialog, fixture, "Appearance");
     expect(themeRadio(dialog, "System").getAttribute("aria-checked")).toBe(
       "true",
     );
@@ -219,6 +251,7 @@ describe("SettingsDialog (from the header)", () => {
     const { dialog, fixture } = await openSettings();
     await flush();
     fixture.detectChanges();
+    await openPane(dialog, fixture, "Appearance");
 
     themeRadio(dialog, "Dark").click();
     await flush();
@@ -237,6 +270,7 @@ describe("SettingsDialog (from the header)", () => {
     const { dialog, fixture } = await openSettings();
     await flush();
     fixture.detectChanges();
+    await openPane(dialog, fixture, "Appearance");
 
     const card = accentCard(dialog, "Sky");
     expect(card.getAttribute("aria-pressed")).toBe("false");
@@ -251,8 +285,9 @@ describe("SettingsDialog (from the header)", () => {
     ).toEqual([{ value: "sky" }]);
   });
 
-  it("shows the Data section with caption and both buttons", async () => {
-    const { dialog } = await openSettings();
+  it("shows the Data pane with caption and both buttons", async () => {
+    const { dialog, fixture } = await openSettings();
+    await openPane(dialog, fixture, "Data");
     expect(dialog.textContent).toContain("Data");
     expect(dialog.textContent).toContain("CSV in and out of your time entries");
     const labels = [...dialog.querySelectorAll("button")].map((b) =>
@@ -292,6 +327,7 @@ describe("SettingsDialog (from the header)", () => {
       });
 
     const { dialog, fixture } = await openSettings();
+    await openPane(dialog, fixture, "Data");
     await expectExportEnabled(dialog, fixture);
 
     exportBtnFrom(dialog).click();
@@ -326,6 +362,7 @@ describe("SettingsDialog (from the header)", () => {
     );
 
     const { dialog, fixture } = await openSettings();
+    await openPane(dialog, fixture, "Data");
     await expectExportEnabled(dialog, fixture);
 
     exportBtnFrom(dialog).click();
@@ -357,6 +394,7 @@ describe("SettingsDialog (from the header)", () => {
 
   it("disables Export while the database is empty, and enables it once entries exist", async () => {
     const { dialog, fixture } = await openSettings();
+    await openPane(dialog, fixture, "Data");
     const store = TestBed.inject(TimeStore);
     await store.refresh();
     await flush();
