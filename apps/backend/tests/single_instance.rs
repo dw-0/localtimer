@@ -38,9 +38,15 @@ fn second_instance_exits_when_one_is_already_running() {
     }
 
     let exe = env!("CARGO_BIN_EXE_localtimer");
-    let mut first = Command::new(exe)
-        .spawn()
-        .expect("failed to start first instance");
+    // Debug builds register the plugin only on opt-in (devs run several
+    // instances at once) — force it on for both.
+    let spawn = |exe: &str| {
+        Command::new(exe)
+            .env("LOCALTIMER_SINGLE_INSTANCE", "1")
+            .spawn()
+            .expect("failed to start instance")
+    };
+    let mut first = spawn(exe);
     // give the first instance time to start up and register the single-instance socket
     std::thread::sleep(Duration::from_secs(4));
     assert!(
@@ -48,9 +54,7 @@ fn second_instance_exits_when_one_is_already_running() {
         "first instance died on startup"
     );
 
-    let mut second = Command::new(exe)
-        .spawn()
-        .expect("failed to start second instance");
+    let mut second = spawn(exe);
     // The plugin makes the second process exit immediately (no window, no
     // tray icon); 3s is a headroom bound for slow machines, not an expectation.
     let second_exited = exited_within(&mut second, Duration::from_secs(3));

@@ -216,12 +216,20 @@ fn main() {
         });
     // A second launch exits by itself; the plugin fires this callback in the
     // running instance so the user lands on the window instead of a dead spawn.
-    #[cfg(not(debug_assertions))]
-    let app = app.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-        if let Err(e) = create_main_window(app) {
-            eprintln!("failed to focus window on new instance: {e}");
-        }
-    }));
+    // Off by default in debug builds (devs may run several instances at
+    // once); LOCALTIMER_SINGLE_INSTANCE=1 forces it on so the release
+    // behavior stays testable without a release build.
+    let app = if !cfg!(debug_assertions)
+        || std::env::var_os("LOCALTIMER_SINGLE_INSTANCE").is_some()
+    {
+        app.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Err(e) = create_main_window(app) {
+                eprintln!("failed to focus window on new instance: {e}");
+            }
+        }))
+    } else {
+        app
+    };
     let app = app
         .build(tauri::generate_context!())
         .expect("error while running Localtimer");
