@@ -1,4 +1,4 @@
-use localtimer::db::{db_file_path, run_transaction};
+use localtimer::db::run_transaction;
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -99,11 +99,4 @@ fn succeeds_with_zero_statements() {
     let path = temp_db("empty");
     init_schema(&path);
     assert!(run_transaction(&path, &[]).is_ok());
-}
-
-#[test]
-fn db_file_path_selects_dev_or_prod_name() {
-    let dir = PathBuf::from("/data/app");
-    assert_eq!(db_file_path(&dir, true), dir.join("app.dev.db"));
-    assert_eq!(db_file_path(&dir, false), dir.join("app.db"));
 }

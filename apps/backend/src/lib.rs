@@ -1,10 +1,13 @@
 pub mod db {
     use rusqlite::{params_from_iter, Connection};
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     /// Executes all statements on a single connection, atomically.
     /// One BEGIN before the first statement, one COMMIT when all succeed;
     /// any failure rolls the whole batch back and returns the error.
+    ///
+    /// Callers must pass the exact file the frontend's plugin-sql pool
+    /// uses — see main.rs `db_transaction` for the resolution and why.
     pub fn run_transaction(
         db_path: &Path,
         statements: &[(String, Vec<serde_json::Value>)],
@@ -28,10 +31,6 @@ pub mod db {
             }
         }
         conn.execute_batch("COMMIT;").map_err(|e| e.to_string())
-    }
-
-    pub fn db_file_path(data_dir: &Path, dev: bool) -> PathBuf {
-        data_dir.join(if dev { "app.dev.db" } else { "app.db" })
     }
 
     fn json_value_to_sqlite(v: &serde_json::Value) -> Result<rusqlite::types::Value, String> {
