@@ -268,6 +268,29 @@ describe("csv (pure)", () => {
     expect(parseHms("99:59:59")).toBe(359999);
     expect(parseHms("23:59:59")).toBe(86399);
   });
+
+  it("specFor(ours): a jira_key column validates like the UI (empty valid, mixed case valid, junk fails)", () => {
+    const spec = specFor("ours", [
+      "id",
+      "description",
+      "start",
+      "duration",
+      "jira_key",
+    ]);
+    const check = spec.columns[4].check;
+    const fix = spec.columns[4].fix;
+    expect(check("")).toBeNull();
+    expect(check("META-7")).toBeNull();
+    expect(check("META_INFRA-7")).toBeNull(); // underscores allowed in the key
+    expect(check("  abc-12  ")).toBeNull(); // case-insensitive, trimmed
+    expect(check("abc-")).not.toBeNull();
+    expect(check("1-2")).not.toBeNull(); // must start with a letter
+    expect(check("abc-def-7")).not.toBeNull(); // only one dash
+    expect(check("nope")).not.toBeNull();
+    // the fix normalizes valid keys to UPPERCASE; unfixable values get null
+    expect(fix!("abc-12")).toBe("ABC-12");
+    expect(fix!("nope")).toBeNull();
+  });
 });
 
 describe("CsvService", () => {
@@ -727,5 +750,118 @@ describe("CsvService", () => {
     await expect(csv.importText("id,description\n")).rejects.toThrow(
       "CSV is empty",
     );
+  });
+
+  it("exports jira_key as the last column; an entry without a key exports an empty field", async () => {
+    const work = await projects.create("web/frontend");
+    await entries.create({
+      description: "no key",
+      startedAt: "2026-10-01T07:00:00+02:00",
+      duration: 60,
+    });
+    await entries.create({
+      description: "with key",
+      startedAt: "2026-10-02T08:30:15+02:00",
+      duration: 120,
+      projectId: work.id,
+      jiraKey: "abc-12",
+    });
+    const rows = parseCsv(await csv.exportText()).rows;
+    expect(rows[0]).toEqual([
+      "id",
+      "description",
+      "project",
+      "start",
+      "end",
+      "duration",
+      "tags",
+      "jira_key",
+    ]);
+    // sorted by start: the keyless entry first, the keyed one second
+    expect(rows[1][1]).toBe("no key");
+    expect(rows[1][7]).toBe(""); // empty field, not "null"/"NULL"
+    expect(rows[2][1]).toBe("with key");
+    expect(rows[2][7]).toBe("ABC-12"); // stored/exported UPPERCASE
+  });
+
+  it("imports an old file without the jira_key column: entries get no key (backward compat)", async () => {
+    const res = await csv.importText(
+      "id,description,project,start,end,duration,tags\n,work,,2026-10-02T08:30:15+02:00,,60,\n",
+    );
+    expect(res.imported).toBe(1);
+    expect(res.skipped).toBe(0);
+    const [e] = await entries.listAll();
+    expect(e.jiraKey).toBeNull();
+  });
+
+  it("imports a file with a jira_key column: valid keys stored UPPERCASE, empty values get no key", async () => {
+    const res = await csv.importText(
+      "id,description,project,start,end,duration,tags,jira_key\n,work,,2026-10-02T08:30:15+02:00,,60,,abc-12\n,work2,,2026-10-03T09:00:00+02:00,,30,,\n",
+    );
+    expect(res.imported).toBe(2);
+    expect(res.skipped).toBe(0);
+    const all = (await entries.listAll()).sort(
+      (a, b) => a.startedAt.localeCompare(b.startedAt),
+    );
+    expect(all[0].jiraKey).toBe("ABC-12");
+    expect(all[1].jiraKey).toBeNull();
+  });
+
+  it("surfaces an invalid jira_key as a row issue: skip discards, edited values import UPPERCASE", async () => {
+    const badCsv =
+      "id,description,project,start,end,duration,tags,jira_key\n,work,,2026-10-02T08:30:15+02:00,,60,,META-\n";
+    let issue: ImportIssue | null = null;
+    const res = await csv.importText(
+      badCsv,
+      async (i) => {
+        issue = i;
+        return { kind: "values", values: i.columns.map((c) => c.value) };
+      },
+    );
+    expect(issue).not.toBeNull();
+    const col = issue!.columns.find((c) => c.name === "jira_key");
+    expect(col).toBeDefined();
+    expect(col!.value).toBe("META-");
+    expect(col!.error).not.toBeNull();
+    expect(col!.fix).toBeNull(); // no best-effort fix for junk
+    // the values round-trip unchanged (still invalid) -> the row is skipped, not imported
+    expect(res.imported).toBe(0);
+    expect(res.skipped).toBe(1);
+
+    // the user edits the value to a valid key (mixed case) -> imported UPPERCASE
+    issue = null;
+    const fixed = await csv.importText(
+      badCsv,
+      async (i) => {
+        issue = i;
+        return { kind: "values", values: ["", "work", "", "2026-10-02T08:30:15+02:00", "", "60", "", "meta-7"] };
+      },
+    );
+    expect(fixed.imported).toBe(1);
+    expect(fixed.fixed).toBe(1);
+    const [e] = await entries.listAll();
+    expect(e.jiraKey).toBe("META-7");
+
+    // and the dialog's skip resolution discards the row
+    const skipped = await csv.importText(
+      badCsv,
+      async () => ({ kind: "skip" }),
+    );
+    expect(skipped.imported).toBe(0);
+    expect(skipped.skipped).toBe(1);
+    const all = await entries.listAll();
+    expect(all).toHaveLength(1);
+  });
+
+  it("a Toggl file with a jira_key column: the column is ignored, import succeeds", async () => {
+    const text = [
+      "User,Project,Description,Start date,Start time,Duration,Tags,jira_key",
+      "bob,web,work,2026-01-05,08:30:00,00:10:00,,ABC-1",
+    ].join("\n");
+    const res = await csv.importText(text);
+    expect(res.imported).toBe(1);
+    expect(res.skipped).toBe(0);
+    const [e] = await entries.listAll();
+    expect(e.jiraKey).toBeNull(); // not parsed, not an error
   });
 });

@@ -413,7 +413,7 @@ describe("SettingsDialog (from the header)", () => {
     const text = await captured!.text();
     const rows = parseCsv(text).rows;
     expect(rows[0].join(",")).toBe(
-      "id,description,project,start,end,duration,tags",
+      "id,description,project,start,end,duration,tags,jira_key",
     );
     expect(rows[1][1]).toBe('chore | fix, "docs"');
     expect(rows[1][2]).toBe("web/frontend");
@@ -461,7 +461,7 @@ describe("SettingsDialog (from the header)", () => {
     ];
     expect(writtenPath).toBe(defaultPath);
     expect(parseCsv(text).rows[0].join(",")).toBe(
-      "id,description,project,start,end,duration,tags",
+      "id,description,project,start,end,duration,tags,jira_key",
     );
     expect(localStorage.getItem("localtimer.lastExportDir")).toBe("/exports");
   });

@@ -23,6 +23,7 @@ export const OURS_COLUMNS = [
   "end",
   "duration",
   "tags",
+  "jira_key",
 ] as const;
 
 /** One file column, as presented in the row-issue dialog. */
@@ -103,6 +104,7 @@ export class CsvService {
         toLocalIso(new Date(Date.parse(e.startedAt) + e.duration * 1000)),
         e.duration,
         e.tagIds.map(tagName).join(";"),
+        e.jiraKey ?? "",
       ]);
     return serializeCsv([OURS_COLUMNS, ...body]);
   }
@@ -238,6 +240,9 @@ export class CsvService {
     const iProject = i("project");
     const iTags = i("tags");
     const iDesc = i("description");
+    // Toggl files may carry a jira_key column; the branch maps only its own
+    // columns, so the key is silently ignored there.
+    const iJira = format === "toggl" ? -1 : i("jira_key");
     const projectName = iProject < 0 ? "" : (values[iProject] ?? "").trim();
     const projectId = projectName
       ? (
@@ -303,6 +308,7 @@ export class CsvService {
       duration,
       projectId,
       tagIds,
+      jiraKey: iJira < 0 ? null : (values[iJira] ?? ""),
     });
   }
 

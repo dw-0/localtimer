@@ -2,6 +2,8 @@
  * Minimal RFC 4180 CSV: fields containing a comma, quote, or newline are
  * quoted; embedded quotes are doubled.
  */
+import { isValidJiraKey, normalizeJiraKey } from "./jira-key";
+
 export function csvField(value: string | number): string {
   const s = String(value);
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -223,6 +225,17 @@ const checkInt = (v: string): string | null =>
     ? null
     : `Duration must be a whole number of seconds (got "${v.trim()}")`;
 
+/** Empty is valid (the column is optional); junk fails like the UI does. */
+const checkJiraKey = (v: string): string | null => {
+  const t = v.trim();
+  return isValidJiraKey(t)
+    ? null
+    : `Jira key must look like ABC-12 (got "${t}")`;
+};
+
+/** UPPERCASE-normalizes a valid key; values that fail the check are unfixable. */
+const fixJiraKey = (v: string): string | null => normalizeJiraKey(v);
+
 function fixInt(value: string): string | null {
   const t = value.trim();
   if (/^\d+$/.test(t)) return t;
@@ -239,6 +252,7 @@ const TOGGL_RULES = new Map<string, Omit<ColumnRule, "name">>([
 const OURS_RULES = new Map<string, Omit<ColumnRule, "name">>([
   ["start", { check: checkIso, fix: fixIso }],
   ["duration", { check: checkInt, fix: fixInt }],
+  ["jira_key", { check: checkJiraKey, fix: fixJiraKey }],
 ]);
 
 /**
