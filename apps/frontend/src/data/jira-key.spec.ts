@@ -24,13 +24,18 @@ describe("normalizeJiraKey", () => {
     expect(normalizeJiraKey("a0b-0")).toBe("A0B-0");
   });
 
+  it("covers multi-word project keys (dashes inside the project part)", () => {
+    expect(normalizeJiraKey("meta-infra-7")).toBe("META-INFRA-7");
+    expect(normalizeJiraKey("META-INFRA-7")).toBe("META-INFRA-7");
+    expect(normalizeJiraKey("ABC-123-456")).toBe("ABC-123-456");
+  });
+
   it.each([
     ["123-45", "numeric project"],
     ["ABC-", "missing number"],
     ["ABC", "missing dash and number"],
     ["-123", "leading dash"],
-    ["ABC-123-456", "two dashes"],
-    ["META-INFRA-7", "dash inside the project part (not in the decided pattern)"],
+    ["A--1", "double dash"],
     ["AB C-1", "space inside"],
     ["ABC-12a", "non-digit tail"],
     ["ABC-1_2", "underscore in the number"],

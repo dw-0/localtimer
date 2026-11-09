@@ -7,7 +7,7 @@
  * (`abc-12` -> `ABC-12`). An empty key is always valid (the field is
  * optional); an invalid key is dropped (null), never blocks the entry.
  */
-export const JIRA_KEY_PATTERN = /^[A-Z][A-Z0-9_]*-[0-9]+$/i;
+export const JIRA_KEY_PATTERN = /^[A-Z][A-Z0-9_]*(?:-[A-Z0-9_]+)*-[0-9]+$/i;
 
 /**
  * Trims the input; empty -> null (optional field); valid -> UPPERCASE;

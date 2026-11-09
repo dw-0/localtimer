@@ -285,7 +285,8 @@ describe("csv (pure)", () => {
     expect(check("  abc-12  ")).toBeNull(); // case-insensitive, trimmed
     expect(check("abc-")).not.toBeNull();
     expect(check("1-2")).not.toBeNull(); // must start with a letter
-    expect(check("abc-def-7")).not.toBeNull(); // only one dash
+    expect(check("abc-def-7")).toBeNull(); // dashes inside the project part are allowed
+    expect(check("abc--7")).not.toBeNull(); // double dash is not
     expect(check("nope")).not.toBeNull();
     // the fix normalizes valid keys to UPPERCASE; unfixable values get null
     expect(fix!("abc-12")).toBe("ABC-12");
