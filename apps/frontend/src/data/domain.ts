@@ -11,6 +11,8 @@ export interface TimeEntry {
   projectId: number | null;
   /** Grouping key input — ids, not labels, so tag renames never move entries. */
   tagIds: number[];
+  /** Optional Jira ticket key; null = no key (empty input maps to null). */
+  jiraKey: string | null;
 }
 
 export interface Tag {

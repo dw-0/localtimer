@@ -95,6 +95,8 @@ export class Timer {
       projectId,
       tagIds,
       token: newRunToken(),
+      // the key is editable only once the mode is on; a run starts without one
+      jiraKey: "",
     };
     this.running.set(entry);
     this.elapsed.set(0);
@@ -128,6 +130,7 @@ export class Timer {
         duration,
         projectId: r.projectId,
         tagIds: r.tagIds,
+        jiraKey: r.jiraKey,
         idempotencyKey: r.token || null,
       })
       .then(async () => {

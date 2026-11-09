@@ -22,6 +22,7 @@ describe("SessionService (the running session's home)", () => {
       projectId: null,
       tagIds: [],
       token: "run-1",
+      jiraKey: "",
     });
     expect(await session.get()).toEqual({
       description: "focus",
@@ -29,6 +30,7 @@ describe("SessionService (the running session's home)", () => {
       projectId: null,
       tagIds: [],
       token: "run-1",
+      jiraKey: "",
     });
 
     await session.save({
@@ -37,6 +39,7 @@ describe("SessionService (the running session's home)", () => {
       projectId: 7,
       tagIds: [1, 2],
       token: "run-2",
+      jiraKey: "",
     });
     expect(await session.get()).toEqual({
       description: "edited",
@@ -44,11 +47,44 @@ describe("SessionService (the running session's home)", () => {
       projectId: 7,
       tagIds: [1, 2],
       token: "run-2",
+      jiraKey: "",
     });
     // still one row: the singleton is overwritten, never appended
     expect(
       await exec.select("SELECT COUNT(*) AS c FROM running_session"),
     ).toEqual([{ c: 1 }]);
+  });
+
+  it("save→get round-trip carries the jira key (empty string = no key)", async () => {
+    const { session } = await setup();
+    await session.save({
+      description: "focus",
+      startedAt: 1700000000000,
+      projectId: null,
+      tagIds: [],
+      token: "run-1",
+      jiraKey: "TPROJ-1234",
+    });
+    expect((await session.get())!.jiraKey).toBe("TPROJ-1234");
+
+    // a key is cleared by saving the empty string, not by null
+    await session.save({
+      description: "focus",
+      startedAt: 1700000000000,
+      projectId: null,
+      tagIds: [],
+      token: "run-1",
+      jiraKey: "",
+    });
+    expect((await session.get())!.jiraKey).toBe("");
+  });
+
+  it("restores a pre-0005 session row with an empty jira key", async () => {
+    const { exec, session } = await setup();
+    await exec.execute(
+      "INSERT INTO running_session (singleton, description, tag_ids, project_id, started_at, token) VALUES (1, 'old', '[]', NULL, 1700000000000, 'tok')",
+    );
+    expect((await session.get())!.jiraKey).toBe("");
   });
 
   it("clear: row gone, get null, idempotent", async () => {
@@ -59,6 +95,7 @@ describe("SessionService (the running session's home)", () => {
       projectId: null,
       tagIds: [],
       token: "run-x",
+      jiraKey: "",
     });
     await session.clear();
     expect(await session.get()).toBeNull();

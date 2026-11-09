@@ -39,6 +39,7 @@ describe("Timer (the running-entry machine)", () => {
       projectId: 3,
       tagIds: [1, 2],
       token: expect.any(String),
+      jiraKey: "",
     });
     expect(timer.elapsed()).toBe(0);
 
@@ -104,6 +105,7 @@ describe("Timer (the running-entry machine)", () => {
       projectId: null,
       tagIds: [3, 4],
       token: expect.any(String),
+      jiraKey: "",
     });
   });
 
@@ -134,6 +136,7 @@ describe("Timer (the running-entry machine)", () => {
       projectId: project.id,
       tagIds: tags.map((x) => x.id),
       token: expect.any(String),
+      jiraKey: "",
     });
 
     timer.setDescription("running edit"); // routes to the running entry, not the draft
@@ -224,6 +227,7 @@ describe("Timer (the running-entry machine)", () => {
       projectId: null,
       tagIds: [2],
       token: expect.any(String),
+      jiraKey: "",
     });
     const rows = await exec.select<{ description: string }>(
       "SELECT description FROM time_entries",
@@ -251,6 +255,7 @@ describe("Timer (the running-entry machine)", () => {
       projectId: null,
       tagIds: [],
       token: expect.any(String),
+      jiraKey: "",
     });
 
     t += 30_000;

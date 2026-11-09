@@ -204,6 +204,12 @@ fn main() {
                             sql: include_str!("../../../migrations/0004_stop_idempotency.sql"),
                             kind: tauri_plugin_sql::MigrationKind::Up,
                         },
+                        tauri_plugin_sql::Migration {
+                            version: 5,
+                            description: "optional jira key on entries and the running session",
+                            sql: include_str!("../../../migrations/0005_jira_key.sql"),
+                            kind: tauri_plugin_sql::MigrationKind::Up,
+                        },
                     ],
                 )
                 .build(),

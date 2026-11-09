@@ -48,6 +48,8 @@ export class AppSettings {
   readonly coreStart = signal<string>(CORE_TIME_DEFAULTS.start);
   readonly coreEnd = signal<string>(CORE_TIME_DEFAULTS.end);
   readonly weekendVisible = signal(true);
+  /** Jira mode: an optional ticket key shown before the description. */
+  readonly jiraMode = signal(false);
   /** Core working time in day-local seconds. */
   readonly coreWindow = computed<TimeWindow>(() => ({
     startSec: timeToSec(this.coreStart()),
@@ -102,8 +104,23 @@ export class AppSettings {
     );
   }
 
+  setJiraMode(enabled: boolean): void {
+    this.jiraMode.set(enabled);
+    safeRun("Failed to save settings", () =>
+      this.settings.set("jiraMode", enabled ? "1" : "0"),
+    );
+  }
+
   private async load(): Promise<void> {
-    const [theme, accent, timelineVariant, coreStart, coreEnd, weekendVisible] =
+    const [
+      theme,
+      accent,
+      timelineVariant,
+      coreStart,
+      coreEnd,
+      weekendVisible,
+      jiraMode,
+    ] =
       await Promise.all([
         this.settings.get("theme"),
         this.settings.get("accent"),
@@ -111,6 +128,7 @@ export class AppSettings {
         this.settings.get("coreStart"),
         this.settings.get("coreEnd"),
         this.settings.get("weekendVisible"),
+        this.settings.get("jiraMode"),
       ]);
     if (isTheme(theme)) this.theme.set(theme);
     if (accent !== null && ACCENT_OPTIONS.some((a) => a.value === accent)) {
@@ -128,6 +146,7 @@ export class AppSettings {
       this.coreEnd.set(coreEnd);
     }
     if (weekendVisible === "0") this.weekendVisible.set(false);
+    if (jiraMode === "1") this.jiraMode.set(true);
     this.applyTheme();
     this.applyAccent();
   }

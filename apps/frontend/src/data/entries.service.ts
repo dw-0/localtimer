@@ -13,6 +13,7 @@ interface EntryRow {
   duration: number;
   project_id: number | null;
   tag_ids: string;
+  jira_key: string | null;
 }
 
 const rowToEntry = (r: EntryRow): TimeEntry => ({
@@ -22,7 +23,12 @@ const rowToEntry = (r: EntryRow): TimeEntry => ({
   duration: r.duration,
   projectId: r.project_id,
   tagIds: r.tag_ids ? r.tag_ids.split(",").map(Number) : [],
+  jiraKey: r.jira_key,
 });
+
+/** Empty string and null both mean "no key"; the column holds null, never ''. */
+const jiraKeyOrNull = (v: string | null | undefined): string | null =>
+  v ? v : null;
 
 @Injectable({ providedIn: "root" })
 export class EntriesService {
@@ -52,7 +58,7 @@ export class EntriesService {
   ): Promise<TimeEntry[]> {
     return this.exec
       .select<EntryRow>(
-        `SELECT e.id, e.description, e.started_at, e.duration, e.project_id,
+        `SELECT e.id, e.description, e.started_at, e.duration, e.project_id, e.jira_key,
                 COALESCE((SELECT group_concat(t.tag_id) FROM entry_tags t WHERE t.entry_id = e.id), '') AS tag_ids
          FROM time_entries e
          ${where}
@@ -84,7 +90,7 @@ export class EntriesService {
    */
   async suggestionHistory(): Promise<TimeEntry[]> {
     const rows = await this.exec.select<EntryRow>(
-      `SELECT e.id, e.description, e.started_at, e.duration, e.project_id,
+      `SELECT e.id, e.description, e.started_at, e.duration, e.project_id, e.jira_key,
               COALESCE((SELECT group_concat(t.tag_id) FROM entry_tags t WHERE t.entry_id = e.id), '') AS tag_ids
        FROM time_entries e
        WHERE e.id IN (SELECT MAX(id) FROM time_entries GROUP BY description, project_id)
@@ -100,16 +106,19 @@ export class EntriesService {
     duration: number;
     projectId?: number | null;
     tagIds?: number[];
+    jiraKey?: string | null;
     /** Per-run token; a stop whose app died after this write but before the session clear is recognized on restore. */
     idempotencyKey?: string | null;
   }): Promise<TimeEntry> {
+    const jiraKey = jiraKeyOrNull(input.jiraKey);
     const rows = await this.exec.select<Omit<EntryRow, "tag_ids">>(
-      "INSERT INTO time_entries (description, started_at, duration, project_id, idempotency_key) VALUES (?, ?, ?, ?, ?) RETURNING id, description, started_at, duration, project_id",
+      "INSERT INTO time_entries (description, started_at, duration, project_id, jira_key, idempotency_key) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, description, started_at, duration, project_id, jira_key",
       [
         input.description,
         input.startedAt,
         input.duration,
         input.projectId ?? null,
+        jiraKey,
         input.idempotencyKey ?? null,
       ],
     );
@@ -124,6 +133,7 @@ export class EntriesService {
       duration: row.duration,
       projectId: row.project_id,
       tagIds,
+      jiraKey: row.jira_key,
     };
   }
 
@@ -135,6 +145,7 @@ export class EntriesService {
       duration?: number;
       projectId?: number | null;
       tagIds?: number[];
+      jiraKey?: string | null;
     },
   ): Promise<void> {
     const statements: BatchStatement[] = [];
@@ -155,6 +166,10 @@ export class EntriesService {
     if (patch.projectId !== undefined) {
       sets.push("project_id = ?");
       params.push(patch.projectId);
+    }
+    if (patch.jiraKey !== undefined) {
+      sets.push("jira_key = ?");
+      params.push(jiraKeyOrNull(patch.jiraKey));
     }
     if (sets.length > 0) {
       statements.push({
@@ -181,6 +196,7 @@ export class EntriesService {
       description?: string;
       projectId?: number | null;
       tagIds?: number[];
+      jiraKey?: string | null;
     },
   ): Promise<void> {
     const statements: BatchStatement[] = [];
@@ -194,6 +210,10 @@ export class EntriesService {
       if (patch.projectId !== undefined) {
         sets.push("project_id = ?");
         params.push(patch.projectId);
+      }
+      if (patch.jiraKey !== undefined) {
+        sets.push("jira_key = ?");
+        params.push(jiraKeyOrNull(patch.jiraKey));
       }
       if (sets.length > 0) {
         statements.push({

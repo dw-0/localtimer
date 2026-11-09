@@ -118,3 +118,46 @@ describe("AppSettings core time & weekend", () => {
     expect(app.coreEnd()).toBe("17:00");
   });
 });
+
+describe("AppSettings jira mode", () => {
+  it("defaults to off when unset", async () => {
+    const app = await makeApp({});
+    expect(app.jiraMode()).toBe(false);
+  });
+
+  it("applies a stored jiraMode of 1 and drops corrupted values", async () => {
+    const on = await makeApp({ jiraMode: "1" });
+    expect(on.jiraMode()).toBe(true);
+    const off = await makeApp({ jiraMode: "0" });
+    expect(off.jiraMode()).toBe(false);
+    const corrupted = await makeApp({ jiraMode: "garbage" });
+    expect(corrupted.jiraMode()).toBe(false);
+  });
+
+  it("setJiraMode flips the signal and persists as 1/0", async () => {
+    const writes: (string | null)[][] = [];
+    const recording = {
+      select: async <T>(): Promise<T[]> => [] as T[],
+      execute: async (
+        _sql: string,
+        params?: (string | number | boolean | null)[],
+      ) => {
+        writes.push((params ?? []) as (string | null)[]);
+      },
+    };
+    await TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      providers: [{ provide: EXECUTOR, useValue: recording }],
+    }).compileComponents();
+    const app = TestBed.inject(AppSettings);
+    await new Promise((r) => setTimeout(r, 0));
+
+    app.setJiraMode(true);
+    expect(app.jiraMode()).toBe(true);
+    expect(writes).toContainEqual(["jiraMode", "1"]);
+
+    app.setJiraMode(false);
+    expect(app.jiraMode()).toBe(false);
+    expect(writes).toContainEqual(["jiraMode", "0"]);
+  });
+});

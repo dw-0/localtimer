@@ -584,3 +584,105 @@ describe("EntriesService windowed loading", () => {
     expect(hist.map((e) => e.description)).toEqual(["recent", "ancient"]);
   });
 });
+
+describe("EntriesService jira key", () => {
+  let exec: NodeSqliteExecutor;
+  let entries: EntriesService;
+
+  const at = (day: string, hm: string) => `${day}T${hm}:00+02:00`;
+
+  beforeEach(async () => {
+    exec = new NodeSqliteExecutor();
+    await TestBed.configureTestingModule({
+      providers: [{ provide: EXECUTOR, useValue: exec }],
+    }).compileComponents();
+    entries = TestBed.inject(EntriesService);
+  });
+
+  it("create persists a non-empty key and leaves NULL when omitted/empty/null", async () => {
+    const withKey = await entries.create({
+      description: "a",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+      jiraKey: "TPROJ-1234",
+    });
+    expect(withKey.jiraKey).toBe("TPROJ-1234");
+
+    const empty = await entries.create({
+      description: "b",
+      startedAt: at("2026-10-02", "10:00"),
+      duration: 60,
+      jiraKey: "",
+    });
+    expect(empty.jiraKey).toBeNull();
+
+    const nulled = await entries.create({
+      description: "c",
+      startedAt: at("2026-10-02", "11:00"),
+      duration: 60,
+      jiraKey: null,
+    });
+    expect(nulled.jiraKey).toBeNull();
+
+    // the column holds exactly: key, NULL, NULL — empty maps to NULL, not ''
+    const rows = await exec.select<{ jira_key: string | null }>(
+      "SELECT jira_key FROM time_entries ORDER BY id",
+    );
+    expect(rows.map((r) => r.jira_key)).toEqual(["TPROJ-1234", null, null]);
+  });
+
+  it("listAll and suggestionHistory surface the stored key", async () => {
+    await entries.create({
+      description: "keyed",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+      jiraKey: "TPROJ-7",
+    });
+    expect((await entries.listAll())[0].jiraKey).toBe("TPROJ-7");
+    expect((await entries.suggestionHistory())[0].jiraKey).toBe("TPROJ-7");
+  });
+
+  it("update sets, overwrites, and clears (to NULL) the key", async () => {
+    const e = await entries.create({
+      description: "x",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+    });
+    expect(e.jiraKey).toBeNull();
+
+    await entries.update(e.id, { jiraKey: "TPROJ-1" });
+    expect((await entries.listAll()).find((x) => x.id === e.id)?.jiraKey).toBe(
+      "TPROJ-1",
+    );
+
+    await entries.update(e.id, { jiraKey: "TPROJ-2" });
+    expect((await entries.listAll()).find((x) => x.id === e.id)?.jiraKey).toBe(
+      "TPROJ-2",
+    );
+
+    // clearing maps back to NULL, not ''
+    await entries.update(e.id, { jiraKey: "" });
+    const row = await exec.select<{ jira_key: string | null }>(
+      "SELECT jira_key FROM time_entries WHERE id = ?",
+      [e.id],
+    );
+    expect(row[0].jira_key).toBeNull();
+  });
+
+  it("updateGroup applies the key to every entry of the group", async () => {
+    const ids = (
+      await Promise.all(
+        ["a", "b"].map((d) =>
+          entries.create({
+            description: d,
+            startedAt: at("2026-10-02", "09:00"),
+            duration: 60,
+          }),
+        ),
+      )
+    ).map((e) => e.id);
+    await entries.updateGroup(ids, { jiraKey: "TPROJ-9" });
+    const all = (await entries.listAll()).filter((e) => ids.includes(e.id));
+    expect(all.every((e) => e.jiraKey === "TPROJ-9")).toBe(true);
+  });
+});
