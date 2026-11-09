@@ -2758,6 +2758,47 @@ describe("EntryList", () => {
       ]);
     });
 
+    it("inline: mode on, picking a keyless suggestion clears the entry's key", async () => {
+      settings.setJiraMode(true);
+      // newest = the entry being edited, carrying a key
+      await seedEntry(exec, "deep work", isoAt(0, "09:05"), 3600, undefined, "ABC-7");
+      // older = the keyless suggestion source
+      await seedEntry(exec, "focus", isoAt(1, "09:00"), 3600);
+
+      const fixture = await createList();
+      const el = fixture.nativeElement as HTMLElement;
+      (
+        el.querySelector('[aria-label="Edit description"]') as HTMLElement
+      ).click();
+      await flush();
+      fixture.detectChanges();
+
+      const input = el.querySelector(
+        'input[aria-label="Edit description"]',
+      ) as HTMLInputElement;
+      input.value = "focus";
+      input.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+
+      const row = el.querySelector(
+        "ul[role='listbox'] li[role='option'] button",
+      ) as HTMLElement;
+      expect(row.textContent).toContain("focus");
+      row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await flush();
+      fixture.detectChanges();
+
+      const rows = await exec.select<{
+        description: string;
+        jira_key: string | null;
+      }>("SELECT description, jira_key FROM time_entries ORDER BY id");
+      expect(rows).toEqual([
+        { description: "focus", jira_key: null }, // edited entry: key cleared
+        { description: "focus", jira_key: null },
+      ]);
+    });
+
     it("inline: mode off, no key in the suggestion row and none adopted", async () => {
       await seedEntry(exec, "deep work", isoAt(1, "09:00"), 3600, undefined, "ABC-7");
       await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
@@ -2885,6 +2926,50 @@ describe("EntryList", () => {
       expect(rows).toEqual([
         { description: "deep work", jira_key: "ABC-8" },
         { description: "deep work", jira_key: "ABC-8" },
+      ]);
+    });
+
+    it("dialog: mode on, picking a keyless suggestion clears the key on save", async () => {
+      settings.setJiraMode(true);
+      // the dialog opens the highest-id entry: seed it last, with the key
+      await seedEntry(exec, "focus", isoAt(1, "09:00"), 3600);
+      await seedEntry(exec, "deep work", isoAt(0, "09:05"), 3600, undefined, "ABC-8");
+
+      const fixture = await createList();
+      const dlg = await openEditDialog(fixture);
+      fixture.detectChanges();
+      expect(
+        (dlg.querySelector('input[aria-label="Jira key"]') as HTMLInputElement)
+          .value,
+      ).toBe("ABC-8");
+
+      const d = dialogInput("(no description)");
+      d.value = "focus";
+      d.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+      const row = dlg.querySelector(
+        "ul[role='listbox'] li[role='option'] button",
+      ) as HTMLElement;
+      expect(row.textContent).toContain("focus");
+      row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await flush();
+      fixture.detectChanges();
+      expect(
+        (dlg.querySelector('input[aria-label="Jira key"]') as HTMLInputElement)
+          .value,
+      ).toBe(""); // the keyless pick cleared the key field
+
+      dialogButton("Save").click();
+      await flush();
+      fixture.detectChanges();
+      const rows = await exec.select<{
+        description: string;
+        jira_key: string | null;
+      }>("SELECT description, jira_key FROM time_entries ORDER BY id");
+      expect(rows).toEqual([
+        { description: "focus", jira_key: null }, // saved: key cleared
+        { description: "focus", jira_key: null },
       ]);
     });
   });

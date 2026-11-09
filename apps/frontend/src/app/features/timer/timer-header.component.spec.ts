@@ -1347,5 +1347,80 @@ describe("TimerHeader", () => {
       );
       expect(rows).toEqual([{ jira_key: "ABC-7" }, { jira_key: "ABC-7" }]);
     });
+
+    it("picking a keyless suggestion clears the running entry's key (mode on)", async () => {
+      settings.setJiraMode(true);
+      await exec.execute(
+        "INSERT INTO time_entries (description, started_at, duration) VALUES ('team sync', '2026-10-01T09:00:00+02:00', 60)",
+      );
+      const { fixture, el } = await startRunning();
+      const key = keyInput(el);
+      key.value = "ABC-9";
+      key.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+      expect(key.value).toBe("ABC-9");
+      const desc = el.querySelector(
+        'input[placeholder="no description ..."]',
+      ) as HTMLInputElement;
+      desc.dispatchEvent(new Event("focus"));
+      desc.value = "team";
+      desc.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+
+      const row = el.querySelector(
+        "ul[role='listbox'] li[role='option'] button",
+      ) as HTMLElement;
+      expect(row.textContent).toContain("team sync");
+      row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await flush();
+      fixture.detectChanges();
+      expect(keyInput(el).value).toBe(""); // the keyless pick clears the key
+
+      clickButton(el, "Stop");
+      fixture.detectChanges();
+      await flush();
+      const rows = await exec.select<{ jira_key: string | null }>(
+        "SELECT jira_key FROM time_entries ORDER BY id",
+      );
+      expect(rows).toEqual([{ jira_key: null }, { jira_key: null }]);
+    });
+
+    it("picking a keyless suggestion while idle starts the run without a key (mode on)", async () => {
+      settings.setJiraMode(true);
+      await exec.execute(
+        "INSERT INTO time_entries (description, started_at, duration) VALUES ('team sync', '2026-10-01T09:00:00+02:00', 60)",
+      );
+      const fixture = await createHeader();
+      const el = fixture.nativeElement as HTMLElement;
+      const desc = el.querySelector(
+        'input[placeholder^="What are you working on"]',
+      ) as HTMLInputElement;
+      desc.dispatchEvent(new Event("focus"));
+      desc.value = "team";
+      desc.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+
+      const row = el.querySelector(
+        "ul[role='listbox'] li[role='option'] button",
+      ) as HTMLElement;
+      row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await flush();
+      fixture.detectChanges();
+      expect(keyInput(el).value).toBe("");
+
+      clickButton(el, "Stop");
+      fixture.detectChanges();
+      await flush();
+      const rows = await exec.select<{ jira_key: string | null; description: string }>(
+        "SELECT jira_key, description FROM time_entries ORDER BY id",
+      );
+      expect(rows[rows.length - 1]).toEqual({
+        jira_key: null,
+        description: "team sync",
+      });
+    });
   });
 });

@@ -231,13 +231,14 @@ export class EntryEditDialog {
     if (s) this.pickSuggestion(s);
   }
 
-  /** Apply the picked suggestion; its project and tags ride along — in
-   *  Jira mode the picked key into the key field as well. */
+  /** Apply the picked suggestion; its project and tags ride along — a picked
+   *  suggestion is the full truth: in Jira mode its key (possibly empty)
+   *  replaces the field, so a keyless pick clears the key. */
   pickSuggestion(s: Suggestion): void {
     this.desc.set(s.description);
     this.projectId.set(s.projectId);
     this.tagIds.set(s.tagIds);
-    if (this.jiraMode() && s.jiraKey) this.jiraKey.set(s.jiraKey);
+    if (this.jiraMode()) this.jiraKey.set(s.jiraKey ?? "");
   }
 
   close(): void {

@@ -372,12 +372,13 @@ export class InlineEntryEditor {
     const tagsChanged =
       picked !== undefined &&
       picked.tagIds.join(",") !== this.descOriginalTags().join(",");
-    // Jira mode: a picked suggestion's key is adopted when it differs from
-    // the subject's current key. Mode off: never (hidden keys stay hidden).
+    // Jira mode: a picked suggestion is the full truth — its key (possibly
+    // empty) is adopted when it differs from the subject's key, so a keyless
+    // pick clears the key. Mode off: never (hidden keys stay hidden).
     const adoptJiraKey =
-      picked !== undefined && this.jiraMode() && picked.jiraKey !== null &&
-      picked.jiraKey !== this.keyOriginal()
-        ? picked.jiraKey
+      picked !== undefined && this.jiraMode() &&
+      (picked.jiraKey ?? "") !== this.keyOriginal()
+        ? (picked.jiraKey ?? "")
         : undefined;
     if (!descChanged && !projectChanged && !tagsChanged && adoptJiraKey === undefined)
       return;
