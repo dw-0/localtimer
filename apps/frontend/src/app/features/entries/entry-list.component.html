@@ -323,9 +323,12 @@
                       </button>
                       <app-inline-entry-editor
                         [subject]="g"
-                        [descEditing]="descEditAnchor() === 'g:' + g.key"
-                        (descEditStart)="descEditAnchor.set('g:' + g.key)"
-                        (descEditEnd)="descEditAnchor.set(null)">
+                        [descEditing]="inlineEditAnchor() === 'd:g:' + g.key"
+                        (descEditStart)="inlineEditAnchor.set('d:g:' + g.key)"
+                        (descEditEnd)="inlineEditAnchor.set(null)"
+                        [keyEditing]="inlineEditAnchor() === 'k:g:' + g.key"
+                        (keyEditStart)="inlineEditAnchor.set('k:g:' + g.key)"
+                        (keyEditEnd)="inlineEditAnchor.set(null)">
                         <ng-container
                           *ngTemplateOutlet="
                             chipRow;
@@ -358,9 +361,12 @@
                             (contextmenu)="setContextMenuEntry(e)">
                             <app-inline-entry-editor
                               [subject]="e"
-                              [descEditing]="descEditAnchor() === 'e:' + e.id"
-                              (descEditStart)="descEditAnchor.set('e:' + e.id)"
-                              (descEditEnd)="descEditAnchor.set(null)"
+                              [descEditing]="inlineEditAnchor() === 'd:e:' + e.id"
+                              (descEditStart)="inlineEditAnchor.set('d:e:' + e.id)"
+                              (descEditEnd)="inlineEditAnchor.set(null)"
+                              [keyEditing]="inlineEditAnchor() === 'k:e:' + e.id"
+                              (keyEditStart)="inlineEditAnchor.set('k:e:' + e.id)"
+                              (keyEditEnd)="inlineEditAnchor.set(null)"
                               [timeEditing]="timeEditId() === e.id"
                               (timeEditOpen)="timeEditId.set(e.id)"
                               (timeEditClose)="timeEditId.set(null)">
@@ -398,9 +404,12 @@
                     (contextmenu)="setContextMenuEntry(g.entries[0])">
                     <app-inline-entry-editor
                       [subject]="g.entries[0]"
-                      [descEditing]="descEditAnchor() === 'e:' + g.entries[0].id"
-                      (descEditStart)="descEditAnchor.set('e:' + g.entries[0].id)"
-                      (descEditEnd)="descEditAnchor.set(null)"
+                      [descEditing]="inlineEditAnchor() === 'd:e:' + g.entries[0].id"
+                      (descEditStart)="inlineEditAnchor.set('d:e:' + g.entries[0].id)"
+                      (descEditEnd)="inlineEditAnchor.set(null)"
+                      [keyEditing]="inlineEditAnchor() === 'k:e:' + g.entries[0].id"
+                      (keyEditStart)="inlineEditAnchor.set('k:e:' + g.entries[0].id)"
+                      (keyEditEnd)="inlineEditAnchor.set(null)"
                       [timeEditing]="timeEditId() === g.entries[0].id"
                       (timeEditOpen)="timeEditId.set(g.entries[0].id)"
                       (timeEditClose)="timeEditId.set(null)">

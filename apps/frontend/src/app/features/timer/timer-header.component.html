@@ -92,28 +92,21 @@
 
   <!-- row 2: the timer; the tag picker stays put across start/stop -->
   <div class="flex w-full items-center gap-3">
-    <!-- Jira key (mode on, running): `KEY | description`, no badge/chip -->
-    @if (jiraMode() && running()) {
+    <!-- Jira key (mode on, idle + running): the run's key, or the pending
+         key that start() will promote; no `|` separator in the header -->
+    @if (jiraMode()) {
       <div class="flex shrink-0 items-center gap-1.5">
-        <input
-          hlmInput
-          type="text"
-          autocomplete="off"
-          autocorrect="off"
-          autocapitalize="characters"
-          spellcheck="false"
-          class="h-10 w-32 text-base"
-          aria-label="Jira key"
+        <app-jira-key-suggestion
+          #keySuggestion
+          [text]="jiraKey()"
+          (textChange)="onJiraKeyInput($event)"
+          [history]="history()"
+          [invalid]="jiraKeyInvalid()"
+          [inputClass]="keyInputClass()"
+          ariaLabel="Jira key"
           placeholder="Jira key"
-          [value]="jiraKey()"
-          [attr.data-spartan-invalid]="jiraKeyInvalid() ? 'true' : null"
-          (input)="onJiraKeyInput($any($event.target).value)" />
-        @if (jiraKey()) {
-          <span
-            class="select-none text-sm text-muted-foreground"
-            aria-hidden="true">|
-          </span>
-        }
+          (pick)="onKeyPick($event)"
+          (enter)="onKeyEnter($event)" />
       </div>
     }
     <div class="relative min-w-0 flex-1">

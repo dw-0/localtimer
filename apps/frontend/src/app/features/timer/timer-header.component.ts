@@ -9,6 +9,7 @@ import {
   output,
   signal,
 } from "@angular/core";
+import { twMerge } from "tailwind-merge";
 
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
@@ -47,6 +48,9 @@ import {
   DescriptionSuggestion,
   HLM_INPUT_CLASS,
 } from "../../shared/description-suggestion.component";
+import {
+  JiraKeySuggestion,
+} from "../../shared/jira-key-suggestion.component";
 import { SettingsDialog } from "../settings/settings-dialog.component";
 import { TagPicker } from "../tags/tag-picker.component";
 import { type Suggestion } from "./description-suggestions";
@@ -78,6 +82,7 @@ export type AppView = "ledger" | "overview";
     TagPicker,
     ProjectPicker,
     DescriptionSuggestion,
+    JiraKeySuggestion,
   ],
   templateUrl: "./timer-header.component.html",
 })
@@ -93,6 +98,7 @@ export class TimerHeader {
   /** Start-time editor overlaying the running clock. */
   @ViewChild("startInput") private startInput?: ElementRef<HTMLInputElement>;
   @ViewChild("descSuggestion") private descSuggestion?: DescriptionSuggestion;
+  @ViewChild("keySuggestion") private keySuggestion?: JiraKeySuggestion;
   readonly editingStart = signal(false);
   readonly startInputValue = signal("");
 
@@ -107,14 +113,39 @@ export class TimerHeader {
   /** Jira mode: the optional key field sits before the description.
    *  `KEY | description` — the `|` separator shows only with a non-empty key. */
   readonly jiraMode = this.settings.jiraMode;
-  /** The running entry's key (raw while being typed; the service normalizes on stop). */
-  readonly jiraKey = computed(() => this.timer.running()?.jiraKey ?? "");
+  /** The key field's value: the run's key while running, the idle draft's
+   *  pending key otherwise — the field is shown in both states. */
+  readonly jiraKey = computed(() => this.timer.jiraKey());
   /** Non-empty and invalid: highlight the field; on stop the key is dropped. */
   readonly jiraKeyInvalid = computed(
-    () => this.jiraKey() !== "" && !isValidJiraKey(this.jiraKey()),
+    () => this.jiraKey().trim() !== "" && !isValidJiraKey(this.jiraKey()),
+  );
+  /** hlm base look merged with the header's narrow, tall key field. */
+  readonly keyInputClass = computed(
+    () => twMerge(HLM_INPUT_CLASS, "h-10 w-32 text-base"),
   );
   onJiraKeyInput(v: string): void {
     this.timer.setJiraKey(v);
+  }
+
+  /** Picked key suggestion: applies the UPPERCASE key. Clicking a key row
+   *  does not start the run — the user is choosing a key, not a
+   *  description; Enter does. */
+  onKeyPick(key: string): void {
+    this.timer.setJiraKey(key);
+    this.descSuggestion?.closeList();
+  }
+
+  /** Enter in the key input: the highlighted suggestion rides onto the run
+   *  when the list is open; the header's Enter = go, so a start follows
+   *  when idle. */
+  onKeyEnter(picked: string | null): void {
+    if (picked !== null) this.timer.setJiraKey(picked);
+    this.descSuggestion?.closeList();
+    if (!this.timer.running()) {
+      this.timer.start();
+      this.descSuggestion?.focus();
+    }
   }
   /** elapsed() is ms; the shared formatter takes whole seconds. */
   readonly fmtHms = (ms: number) => durationHms(Math.round(ms / 1000));
@@ -223,8 +254,10 @@ export class TimerHeader {
     this.timer.setDescription(s.description);
     this.timer.setProject(s.projectId); // the row's own project rides along
     this.timer.setTags(s.tagIds); // the row's own tags ride along
-    const pickedKey = this.jiraMode() && s.jiraKey ? s.jiraKey : "";
-    if (pickedKey !== "") this.timer.setJiraKey(pickedKey); // running entry
+    // A suggestion with a key overrides; otherwise the pending key that was
+    // in the field rides along (so a bare description pick never clears it).
+    const pickedKey = s.jiraKey ?? (this.jiraMode() ? this.jiraKey() : "");
+    if (pickedKey !== "") this.timer.setJiraKey(pickedKey);
     this.descSuggestion?.closeList();
     // Direct, with the picked row's values: not this.start(), which would
     // re-read the list (indices shift once the query is the full match) and,

@@ -21,12 +21,17 @@ interface Draft {
   description: string;
   tagIds: number[];
   projectId: number | null;
+  /** The pending Jira key (Jira mode): shown in the idle key field and
+   *  promoted onto the run by start(). Kept after a stop, so the field
+   *  keeps whatever was in it. */
+  jiraKey: string;
 }
 
 const emptyDraft = (): Draft => ({
   description: "",
   tagIds: [],
   projectId: null,
+  jiraKey: "",
 });
 
 /** One run, one token: the entry stop() writes carries it as idempotency key. */
@@ -70,6 +75,12 @@ export class Timer {
     const r = this.running();
     return r ? r.projectId : this.draft().projectId;
   });
+  /** The key field's value: the running entry's key while running, the
+   *  idle draft's pending key when idle. */
+  readonly jiraKey = computed(() => {
+    const r = this.running();
+    return r ? r.jiraKey : this.draft().jiraKey;
+  });
 
   /**
    * Starts a new tracking run; with no args it promotes the draft. While a
@@ -80,18 +91,20 @@ export class Timer {
   /**
    * start with the given values; the optional jira key is a picked
    * suggestion's key riding onto the new run (Jira mode, ticket 05).
+   * With no args the idle draft is promoted — including its pending key.
    */
   start(
     description: string = this.draft().description,
     tagIds: number[] = this.draft().tagIds,
     projectId: number | null = this.draft().projectId,
-    jiraKey: string = "",
+    jiraKey: string = this.draft().jiraKey,
   ): void {
     if (this.running()) {
       // stop() resolves only after the old entry is written and the session
       // row cleared; the new start() must land after that, or its session
-      // upsert would be wiped by the stale clear().
-      void this.stop().then(() => this.start(description, tagIds, projectId));
+      // upsert would be wiped by the stale clear(). The row's details take
+      // over, so the restarted run begins without a key (as before).
+      void this.stop().then(() => this.start(description, tagIds, projectId, ""));
       return;
     }
     const entry: RunningEntry = {
@@ -123,6 +136,9 @@ export class Timer {
     // stored in exact whole seconds
     const duration = Math.max(0, Math.round((this.now() - r.startedAt) / 1000));
     this.stopClock();
+    // The field keeps whatever key was in it: the run's key becomes the
+    // idle draft's pending key (the rest of the draft was emptied on start).
+    this.draft.update((d) => ({ ...d, jiraKey: r.jiraKey ?? "" }));
     this.running.set(null);
     this.elapsed.set(0);
     // The session row stays the source of truth until the entry write has
@@ -222,14 +238,18 @@ export class Timer {
   }
 
   /**
-   * Edits the running entry's Jira key (no-op while idle). The key stays
+   * Edits the running entry's Jira key; while idle it writes the draft's
+   * pending key, which start() promotes onto the new run. The key stays
    * raw here; the entries service normalizes (or discards) it when the stop
    * writes the entry. The session row is re-persisted so a restart restores
    * the typed key.
    */
   setJiraKey(v: string): void {
     const r = this.running();
-    if (!r) return;
+    if (!r) {
+      this.draft.update((d) => ({ ...d, jiraKey: v }));
+      return;
+    }
     const next = { ...r, jiraKey: v };
     this.running.set(next);
     this.persist(next);

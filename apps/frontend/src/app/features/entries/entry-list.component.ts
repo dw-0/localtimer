@@ -151,9 +151,10 @@ export class EntryList {
   /** Inline time editor: the entry whose start/end/duration are being edited
    *  inline right now, if any (at most one at a time). */
   readonly timeEditId = signal<number | null>(null);
-  /** The row whose description is currently being edited inline, if any.
-   * "e:<id>" for a single/child entry, "g:<key>" for a multi-entry group. */
-  readonly descEditAnchor = signal<string | null>(null);
+  /** The row + target currently being edited inline, if any (at most one
+   *  editor at a time). "d:g:<key>" / "d:e:<id>" arm the description-only
+   *  editor, "k:g:<key>" / "k:e:<id>" the key-only editor. */
+  readonly inlineEditAnchor = signal<string | null>(null);
   /** The entry a right-click context menu was opened on, if any
    *  (duplicate/delete act on the whole entry). */
   readonly contextMenuEntry = signal<TimeEntry | null>(null);

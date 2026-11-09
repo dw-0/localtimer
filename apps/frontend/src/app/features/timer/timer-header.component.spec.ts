@@ -1137,12 +1137,13 @@ describe("TimerHeader", () => {
       expect(el.querySelector('input[aria-label="Jira key"]')).toBeNull();
     });
 
-    it("mode on + running: the key field appears before the description; a valid key stops as UPPERCASE with the `KEY |` display", async () => {
+    it("mode on + running: the key field appears before the description; a valid key stops as UPPERCASE; the header has no `|` separator", async () => {
       settings.setJiraMode(true);
       const { fixture, el } = await startRunning();
       const input = keyInput(el);
       expect(input).toBeTruthy();
-      // no `KEY | description` separator while the key is empty
+      // the `|` separator exists only in the history row display, never in
+      // the header
       const sep = () =>
         input.parentElement?.querySelector(
           "span[aria-hidden='true']",
@@ -1152,7 +1153,7 @@ describe("TimerHeader", () => {
       input.dispatchEvent(new Event("input"));
       await flush();
       fixture.detectChanges();
-      expect(sep()).toBe("|"); // the `KEY | description` separator
+      expect(sep()).toBeUndefined(); // no separator with a non-empty key either
       clickButton(el, "Stop");
       fixture.detectChanges();
       await flush();
@@ -1160,6 +1161,39 @@ describe("TimerHeader", () => {
         "SELECT jira_key, description FROM time_entries",
       );
       expect(rows).toEqual([{ jira_key: "ABC-12", description: "" }]);
+    });
+
+    it("mode on + idle: the key field is shown even without a running timer; the pending key flows into Start", async () => {
+      settings.setJiraMode(true);
+      const fixture = await createHeader();
+      const el = fixture.nativeElement as HTMLElement;
+      const input = keyInput(el); // idle: the field is there
+      input.value = "abc-12";
+      input.dispatchEvent(new Event("input"));
+      await flush();
+      clickButton(el, "Start");
+      await flush();
+      fixture.detectChanges();
+      expect(keyInput(el).value).toBe("abc-12"); // the run carries the pending key
+      clickButton(el, "Stop");
+      await flush();
+      const rows = await exec.select<{ jira_key: string | null; description: string }>(
+        "SELECT jira_key, description FROM time_entries",
+      );
+      expect(rows).toEqual([{ jira_key: "ABC-12", description: "" }]);
+    });
+
+    it("mode on: after Stop the key stays in the field instead of being cleared", async () => {
+      settings.setJiraMode(true);
+      const { fixture, el } = await startRunning();
+      const input = keyInput(el);
+      input.value = "ABC-4";
+      input.dispatchEvent(new Event("input"));
+      await flush();
+      clickButton(el, "Stop");
+      await flush();
+      fixture.detectChanges();
+      expect(keyInput(el).value).toBe("ABC-4");
     });
 
     it("an invalid key highlights the field, is discarded on stop, the rest is saved", async () => {
@@ -1205,6 +1239,55 @@ describe("TimerHeader", () => {
         "SELECT jira_key FROM time_entries",
       );
       expect(rows).toEqual([{ jira_key: null }]);
+    });
+
+    it("key input: suggests existing keys, ArrowDown + Enter starts the run with the highlighted key", async () => {
+      settings.setJiraMode(true);
+      await exec.execute(
+        "INSERT INTO time_entries (description, started_at, duration, jira_key) VALUES ('deep work', '2026-10-01T09:00:00+02:00', 60, 'ABC-7')",
+      );
+      await exec.execute(
+        "INSERT INTO time_entries (description, started_at, duration, jira_key) VALUES ('other', '2026-10-01T10:00:00+02:00', 60, 'ABC-8')",
+      );
+      const fixture = await createHeader();
+      const el = fixture.nativeElement as HTMLElement;
+      const input = keyInput(el);
+      input.dispatchEvent(new Event("focus"));
+      input.value = "abc";
+      input.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+
+      const list = el.querySelector("ul[role='listbox']") as HTMLElement;
+      expect(list).toBeTruthy();
+      const options = [...list.querySelectorAll("li[role='option']")];
+      expect(
+        options.map((o) => o.textContent?.trim()),
+      ).toEqual(["ABC-8", "ABC-7"]); // unique, newest first, keys only
+
+      // ArrowDown to the second key, Enter: applies it and starts the run
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(options[1].getAttribute("aria-selected")).toBe("true");
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+      await flush();
+      fixture.detectChanges();
+      expect(keyInput(el).value).toBe("ABC-7");
+
+      clickButton(el, "Stop");
+      await flush();
+      const rows = await exec.select<{ jira_key: string | null }>(
+        "SELECT jira_key FROM time_entries ORDER BY id",
+      );
+      expect(rows).toEqual([
+        { jira_key: "ABC-7" },
+        { jira_key: "ABC-8" },
+        { jira_key: "ABC-7" }, // the new run carries the picked key
+      ]);
     });
 
     it("picking a suggestion adopts its key onto the running entry (mode on)", async () => {

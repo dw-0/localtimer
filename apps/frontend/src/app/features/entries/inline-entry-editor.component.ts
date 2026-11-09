@@ -28,6 +28,7 @@ import {
 } from "../../core/time";
 import { safeRun } from "../../shared/errors";
 import { DescriptionSuggestion } from "../../shared/description-suggestion.component";
+import { JiraKeySuggestion } from "../../shared/jira-key-suggestion.component";
 import { AppSettings } from "../settings/app-settings";
 import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
 import { type Suggestion } from "../timer/description-suggestions";
@@ -48,7 +49,7 @@ import { type Suggestion } from "../timer/description-suggestions";
 @Component({
   selector: "app-inline-entry-editor",
   providers: [provideIcons({ lucideCalendar })],
-  imports: [NgIcon, HlmCalendar, HlmPopoverImports, DescriptionSuggestion],
+  imports: [NgIcon, HlmCalendar, HlmPopoverImports, DescriptionSuggestion, JiraKeySuggestion],
   // The row (group/child/single) is a flex container that right-aligns the
   // duration via its ml-auto and keeps the play button as a row-level flex
   // item. A host box would collapse all roots into one flex item, so flatten
@@ -57,7 +58,7 @@ import { type Suggestion } from "../timer/description-suggestions";
   template: `
     <div
       class="flex min-h-12 min-w-0 flex-col justify-center gap-1.5"
-      [class.flex-1]="descEditing()">
+      [class.flex-1]="descEditing() || keyEditing()">
       @if (descEditing()) {
         <app-desc-suggestion
           #descSuggestion
@@ -72,34 +73,46 @@ import { type Suggestion } from "../timer/description-suggestions";
           (enter)="onDescEnter($event)"
           (escape)="cancelDescEdit()"
           (inputBlur)="commitDescEdit()" />
-        @if (jiraMode()) {
-          <input
-            type="text"
-            class="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
-            [class.border-destructive]="keyInvalid()"
-            aria-label="Jira key"
-            placeholder="Jira key (optional)"
-            [value]="keyText()"
-            (input)="onKeyText($event)"
-            (blur)="commitDescEdit()"
-            (click)="$event.stopPropagation()"
-            (keydown)="onKeyEditKeydown($event)" />
-        }
+      } @else if (keyEditing()) {
+        <!-- key-only editor: one input in the row, so no sibling can blur-commit it -->
+        <app-jira-key-suggestion
+          #keySuggestion
+          [text]="keyText()"
+          (textChange)="onKeyText($event)"
+          [history]="store.suggestionHistory()"
+          [invalid]="keyInvalid()"
+          inputClass="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
+          ariaLabel="Jira key"
+          placeholder="Jira key (optional)"
+          [stopClick]="true"
+          (pick)="pickKeySuggestion($event)"
+          (enter)="onKeyEnter($event)"
+          (escape)="cancelKeyEdit()"
+          (inputBlur)="commitKeyEdit()" />
       } @else {
-        <span
-          class="cursor-pointer truncate text-sm"
-          tabindex="0"
-          [attr.aria-label]="'Edit description'"
-          (click)="startDescEdit(); $event.stopPropagation()"
-          (keydown.enter)="startDescEdit(); $event.stopPropagation()">
+        <span class="flex min-w-0 cursor-pointer items-center gap-1 text-sm">
           @if (jiraMode() && subjectKey()) {
-            <span>{{ subjectKey() }} |</span>
+            <span
+              class="shrink-0 rounded px-0.5 hover:bg-muted-foreground/20 focus-visible:outline-1"
+              tabindex="0"
+              [attr.aria-label]="'Edit Jira key'"
+              (click)="startKeyEdit(); $event.stopPropagation()"
+              (keydown.enter)="startKeyEdit(); $event.stopPropagation()">
+              {{ subjectKey() }} |
+            </span>
           }
-          @if (desc()) {
-            {{ desc() }}
-          } @else {
-            <span class="text-muted-foreground">+ Add details</span>
-          }
+          <span
+            class="min-w-0 truncate rounded px-0.5 hover:bg-muted-foreground/20 focus-visible:outline-1"
+            tabindex="0"
+            [attr.aria-label]="'Edit description'"
+            (click)="startDescEdit(); $event.stopPropagation()"
+            (keydown.enter)="startDescEdit(); $event.stopPropagation()">
+            @if (desc()) {
+              {{ desc() }}
+            } @else {
+              <span class="text-muted-foreground">+ Add details</span>
+            }
+          </span>
         </span>
       }
       <ng-content />
@@ -212,6 +225,10 @@ export class InlineEntryEditor {
   });
   /** The list's "at most one description editor" rule, driven by its anchor. */
   readonly descEditing = input(false);
+  /** The list's "at most one key editor" rule, driven by the same anchor.
+   *  Key editing is its own mode with its own single input, so the
+   *  description input's blur can never commit (or close) a key edit. */
+  readonly keyEditing = input(false);
   /** The list's "at most one time editor" rule, driven by its timeEditId. */
   readonly timeEditing = input(false);
 
@@ -219,6 +236,9 @@ export class InlineEntryEditor {
    *  description-edit anchor (at most one editor at a time). */
   readonly descEditStart = output<void>();
   readonly descEditEnd = output<void>();
+  /** Same for the key span (the list arms its key-edit anchor). */
+  readonly keyEditStart = output<void>();
+  readonly keyEditEnd = output<void>();
   /** Same for the time cell (the list arms its time-edit id). */
   readonly timeEditOpen = output<void>();
   readonly timeEditClose = output<void>();
@@ -233,6 +253,7 @@ export class InlineEntryEditor {
   private readonly descOriginalTags = signal<number[]>([]);
 
   private readonly descSuggestion = viewChild(DescriptionSuggestion);
+  private readonly keySuggestion = viewChild(JiraKeySuggestion);
   private readonly timeStartInput =
     viewChild<ElementRef<HTMLInputElement>>("timeStartInput");
 
@@ -259,18 +280,45 @@ export class InlineEntryEditor {
   readonly keyInvalid = computed(
     () => this.keyText() !== "" && !isValidJiraKey(this.keyText()),
   );
-  onKeyText(e: Event): void {
-    this.keyText.set((e.target as HTMLInputElement).value);
+  onKeyText(v: string): void {
+    this.keyText.set(v);
   }
-  /** Enter commits, Escape cancels; the row's handlers must not see the key. */
-  onKeyEditKeydown(e: KeyboardEvent): void {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      safeRun("Update failed", () => this.commitDescEdit());
-    } else if (e.key === "Escape") {
-      this.cancelDescEdit();
-    }
-    e.stopPropagation();
+
+  /** Key-only edit: the subject's key is the starting value. */
+  startKeyEdit(): void {
+    this.keyText.set(this.subjectKey());
+    this.keyOriginal.set(this.subjectKey());
+    this.keyEditStart.emit();
+    this.focusLatestInput(() => this.keySuggestion());
+  }
+
+  /** Enter: the highlighted suggestion rides along when the list is open;
+   *  otherwise the typed text commits. */
+  onKeyEnter(picked: string | null): void {
+    safeRun("Update failed", () => this.commitKeyEdit(picked ?? undefined));
+  }
+
+  /** Picked suggestion: the (already UPPERCASE) key commits immediately. */
+  pickKeySuggestion(key: string): void {
+    safeRun("Update failed", () => this.commitKeyEdit(key));
+  }
+
+  /** Enter/blur/pick: persist the new key for every entry of the subject
+   *  (a group's whole group). Invalid keys are dropped by the service.
+   *  A no-op when nothing changed. */
+  async commitKeyEdit(picked?: string): Promise<void> {
+    if (!this.keyEditing()) return;
+    this.keyEditEnd.emit();
+    const raw = picked ?? this.keyText();
+    if (raw === this.keyOriginal()) return;
+    await this.entries.updateGroup(this.ids(), { jiraKey: raw });
+    await this.store.refresh();
+    this.changed.emit();
+  }
+
+  cancelKeyEdit(): void {
+    if (!this.keyEditing()) return;
+    this.keyEditEnd.emit();
   }
 
   // --- inline description edit --------------------------------------------
@@ -281,7 +329,8 @@ export class InlineEntryEditor {
     this.descOriginal.set(s.description);
     this.descOriginalProject.set(s.projectId);
     this.descOriginalTags.set(s.tagIds);
-    this.keyText.set(this.subjectKey());
+    // the subject's key: a picked suggestion's key is only adopted when it
+    // actually differs (desc-only mode has no key input of its own)
     this.keyOriginal.set(this.subjectKey());
     this.descEditStart.emit();
     // `autofocus` in a template sets the property after insertion, which
@@ -307,8 +356,8 @@ export class InlineEntryEditor {
   }
 
   /** Enter/blur: persist the new description — with a picked suggestion's
-   *  project + tags riding along. In Jira mode the picked key rides along
-   *  as well. A no-op when nothing changed. */
+   *  project + tags (and key, when it differs) riding along. A no-op when
+   *  nothing changed. Key edits have their own mode (commitKeyEdit). */
   async commitDescEdit(picked?: {
     projectId: number | null;
     tagIds: number[];
@@ -323,7 +372,6 @@ export class InlineEntryEditor {
     const tagsChanged =
       picked !== undefined &&
       picked.tagIds.join(",") !== this.descOriginalTags().join(",");
-    const keyChanged = this.keyText() !== this.keyOriginal();
     // Jira mode: a picked suggestion's key is adopted when it differs from
     // the subject's current key. Mode off: never (hidden keys stay hidden).
     const adoptJiraKey =
@@ -331,13 +379,11 @@ export class InlineEntryEditor {
       picked.jiraKey !== this.keyOriginal()
         ? picked.jiraKey
         : undefined;
-    // invalid key: the service drops it, the rest still saves
-    const jiraKey = keyChanged ? this.keyText() : adoptJiraKey;
-    if (!descChanged && !projectChanged && !tagsChanged && jiraKey === undefined)
+    if (!descChanged && !projectChanged && !tagsChanged && adoptJiraKey === undefined)
       return;
     await this.entries.updateGroup(this.ids(), {
       description: v,
-      ...(jiraKey !== undefined ? { jiraKey } : {}),
+      ...(adoptJiraKey !== undefined ? { jiraKey: adoptJiraKey } : {}),
       ...(picked !== undefined
         ? { projectId: picked.projectId, tagIds: picked.tagIds }
         : {}),
@@ -551,6 +597,7 @@ export class InlineEntryEditor {
       | ElementRef<HTMLInputElement>
       | HTMLElement
       | DescriptionSuggestion
+      | JiraKeySuggestion
       | null
       | undefined,
   ): void {
@@ -558,7 +605,7 @@ export class InlineEntryEditor {
       afterNextRender(() => {
         const ref = getRef();
         if (!ref) return;
-        if (ref instanceof DescriptionSuggestion) {
+        if (ref instanceof DescriptionSuggestion || ref instanceof JiraKeySuggestion) {
           ref.focus();
           return;
         }
