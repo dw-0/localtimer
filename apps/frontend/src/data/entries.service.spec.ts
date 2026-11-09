@@ -685,4 +685,47 @@ describe("EntriesService jira key", () => {
     const all = (await entries.listAll()).filter((e) => ids.includes(e.id));
     expect(all.every((e) => e.jiraKey === "TPROJ-9")).toBe(true);
   });
+
+  it("normalizes a valid key to UPPERCASE on create, update and updateGroup", async () => {
+    const e = await entries.create({
+      description: "x",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+      jiraKey: "  abc-12 ",
+    });
+    expect(e.jiraKey).toBe("ABC-12");
+
+    await entries.update(e.id, { jiraKey: "abc-13" });
+    expect((await entries.listAll()).find((x) => x.id === e.id)?.jiraKey).toBe(
+      "ABC-13",
+    );
+
+    const g = await entries.create({
+      description: "y",
+      startedAt: at("2026-10-02", "10:00"),
+      duration: 60,
+    });
+    await entries.updateGroup([g.id], { jiraKey: "abC-14" });
+    expect((await entries.listAll()).find((x) => x.id === g.id)?.jiraKey).toBe(
+      "ABC-14",
+    );
+  });
+
+  it("drops an invalid key (stores NULL) but saves the rest of the entry", async () => {
+    const e = await entries.create({
+      description: "the rest is saved",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+      projectId: null,
+      tagIds: [],
+      jiraKey: "not a key",
+    });
+    expect(e.jiraKey).toBeNull();
+    expect(e.description).toBe("the rest is saved");
+
+    await entries.update(e.id, { jiraKey: "123-45" });
+    expect((await entries.listAll()).find((x) => x.id === e.id)?.jiraKey).toBe(
+      null,
+    );
+  });
 });

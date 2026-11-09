@@ -5,10 +5,29 @@ import { WINDOW_DAYS } from "../../../data/entries.service";
 import { EXECUTOR } from "../../../data/executor";
 import { TimeStore } from "../../../data/time-store";
 import { toLocalInput, toLocalIso } from "../../core/time";
+import { AppSettings } from "../settings/app-settings";
 import { Timer } from "./timer";
 import { TimerHeader } from "./timer-header.component";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** AppSettings reads the OS dark-mode query; jsdom has no matchMedia. */
+function stubMedia(dark = false): void {
+  const mql = {
+    matches: dark,
+    media: "(prefers-color-scheme: dark)",
+    addEventListener: () => {
+      return;
+    },
+    removeEventListener: () => {
+      return;
+    },
+    dispatchEvent: () => false,
+  } as unknown as MediaQueryList;
+  window.matchMedia = jest
+    .fn()
+    .mockReturnValue(mql) as unknown as typeof window.matchMedia;
+}
 
 let exec: NodeSqliteExecutor;
 let store: TimeStore;
@@ -129,13 +148,17 @@ async function entryRows(): Promise<
 }
 
 describe("TimerHeader", () => {
+  let settings: AppSettings;
+
   beforeEach(async () => {
+    stubMedia();
     exec = new NodeSqliteExecutor();
     await TestBed.configureTestingModule({
       imports: [TimerHeader],
       providers: [{ provide: EXECUTOR, useValue: exec }],
     }).compileComponents();
     store = TestBed.inject(TimeStore);
+    settings = TestBed.inject(AppSettings);
   });
 
   async function openTagManager(
@@ -1090,5 +1113,98 @@ describe("TimerHeader", () => {
     await settled();
 
     expect(startInput().value).toBe("15:30"); // re-seeded to the past day's append point, not today's 10:00
+  });
+
+  // --- Jira key: the optional field before the description (mode-gated) ----
+
+  describe("Jira key", () => {
+    async function startRunning() {
+      const fixture = await createHeader();
+      const el = fixture.nativeElement as HTMLElement;
+      clickButton(el, "Start");
+      fixture.detectChanges();
+      return { fixture, el };
+    }
+
+    function keyInput(el: HTMLElement): HTMLInputElement {
+      const input = el.querySelector('input[aria-label="Jira key"]');
+      if (!input) throw new Error("Jira key input not found");
+      return input as HTMLInputElement;
+    }
+
+    it("mode off: no key field while running", async () => {
+      const { el } = await startRunning();
+      expect(el.querySelector('input[aria-label="Jira key"]')).toBeNull();
+    });
+
+    it("mode on + running: the key field appears before the description; a valid key stops as UPPERCASE with the `KEY |` display", async () => {
+      settings.setJiraMode(true);
+      const { fixture, el } = await startRunning();
+      const input = keyInput(el);
+      expect(input).toBeTruthy();
+      // no `KEY | description` separator while the key is empty
+      const sep = () =>
+        input.parentElement?.querySelector(
+          "span[aria-hidden='true']",
+        )?.textContent?.trim();
+      expect(sep()).toBeUndefined();
+      input.value = "abc-12";
+      input.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+      expect(sep()).toBe("|"); // the `KEY | description` separator
+      clickButton(el, "Stop");
+      fixture.detectChanges();
+      await flush();
+      const rows = await exec.select<{ jira_key: string | null; description: string }>(
+        "SELECT jira_key, description FROM time_entries",
+      );
+      expect(rows).toEqual([{ jira_key: "ABC-12", description: "" }]);
+    });
+
+    it("an invalid key highlights the field, is discarded on stop, the rest is saved", async () => {
+      settings.setJiraMode(true);
+      const { fixture, el } = await startRunning();
+      const input = keyInput(el);
+      input.value = "no key";
+      input.dispatchEvent(new Event("input"));
+      fixture.detectChanges();
+      expect(input.getAttribute("data-spartan-invalid")).toBe("true");
+      // a valid key clears the error highlight
+      input.value = "ABC-1";
+      input.dispatchEvent(new Event("input"));
+      fixture.detectChanges();
+      expect(input.getAttribute("data-spartan-invalid")).toBeNull();
+      input.value = "no key";
+      input.dispatchEvent(new Event("input"));
+      // a description rides along and must be saved
+      const desc = el.querySelector(
+        'input[placeholder="no description ..."]',
+      ) as HTMLInputElement;
+      desc.value = "the rest";
+      desc.dispatchEvent(new Event("input"));
+      await flush();
+      clickButton(el, "Stop");
+      fixture.detectChanges();
+      await flush();
+      const rows = await exec.select<{ jira_key: string | null; description: string }>(
+        "SELECT jira_key, description FROM time_entries",
+      );
+      expect(rows).toEqual([{ jira_key: null, description: "the rest" }]);
+    });
+
+    it("empty key is valid (no error) and stores NULL", async () => {
+      settings.setJiraMode(true);
+      const { fixture, el } = await startRunning();
+      const input = keyInput(el);
+      expect(input.getAttribute("data-spartan-invalid")).toBeNull();
+      clickButton(el, "Stop");
+      fixture.detectChanges();
+      await flush();
+      const rows = await exec.select<{ jira_key: string | null }>(
+        "SELECT jira_key FROM time_entries",
+      );
+      expect(rows).toEqual([{ jira_key: null }]);
+    });
   });
 });

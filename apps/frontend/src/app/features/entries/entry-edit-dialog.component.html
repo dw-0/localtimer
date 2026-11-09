@@ -24,6 +24,27 @@
     <!-- eslint-enable @angular-eslint/template/label-has-associated-control -->
   </div>
 
+  @if (jiraMode()) {
+    <div class="flex min-w-0 flex-col gap-1.5 text-sm">
+      <label class="flex min-w-0 flex-col gap-1.5">
+        <span hlmLabel>Jira key</span>
+        <input
+          hlmInput
+          type="text"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          class="h-9"
+          aria-label="Jira key"
+          placeholder="(optional)"
+          [value]="jiraKey()"
+          [attr.data-spartan-invalid]="jiraKeyInvalid() ? 'true' : null"
+          (input)="onJiraKeyInput($any($event.target).value)" />
+      </label>
+    </div>
+  }
+
   <div class="flex min-w-0 flex-col gap-1.5 text-sm">
     <span hlmLabel>Project</span>
     <app-project-picker

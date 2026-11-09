@@ -10,6 +10,7 @@ import { toLocalIso } from "../../../app/core/time";
 import { EntriesService, WINDOW_DAYS } from "../../../data/entries.service";
 import { EXECUTOR } from "../../../data/executor";
 import { TimeStore } from "../../../data/time-store";
+import { AppSettings } from "../settings/app-settings";
 import { Timer } from "../timer/timer";
 import { endSeconds } from "./entry-edit-dialog.component";
 import { EntryList } from "./entry-list.component";
@@ -19,6 +20,24 @@ jest.mock("@spartan-ng/brain/sonner", () => ({
 }));
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** AppSettings reads the OS dark-mode query; jsdom has no matchMedia. */
+function stubMedia(dark = false): void {
+  const mql = {
+    matches: dark,
+    media: "(prefers-color-scheme: dark)",
+    addEventListener: () => {
+      return;
+    },
+    removeEventListener: () => {
+      return;
+    },
+    dispatchEvent: () => false,
+  } as unknown as MediaQueryList;
+  window.matchMedia = jest
+    .fn()
+    .mockReturnValue(mql) as unknown as typeof window.matchMedia;
+}
 
 /** A context-menu item rendered in the CDK overlay (document.body). */
 function bodyMenuButton(label: string): HTMLButtonElement {
@@ -68,6 +87,7 @@ async function seedEntry(
   startedAt: string,
   duration: number,
   tagLabel?: string,
+  jiraKey?: string | null,
 ): Promise<number> {
   let tagId: number | null = null;
   if (tagLabel) {
@@ -82,8 +102,8 @@ async function seedEntry(
     tagId = t[0].id;
   }
   const r = await exec.select<{ id: number }>(
-    "INSERT INTO time_entries (description, started_at, duration) VALUES (?, ?, ?) RETURNING id",
-    [description, startedAt, duration],
+    "INSERT INTO time_entries (description, started_at, duration, jira_key) VALUES (?, ?, ?, ?) RETURNING id",
+    [description, startedAt, duration, jiraKey ?? null],
   );
   if (tagId !== null) {
     await exec.execute(
@@ -168,7 +188,10 @@ async function seedProjectTagEntry(
 }
 
 describe("EntryList", () => {
+  let settings: AppSettings;
+
   beforeEach(async () => {
+    stubMedia();
     exec = new NodeSqliteExecutor();
     FakeIntersectionObserver.instances = [];
     Object.assign(globalThis, {
@@ -179,6 +202,7 @@ describe("EntryList", () => {
       providers: [{ provide: EXECUTOR, useValue: exec }],
     }).compileComponents();
     store = TestBed.inject(TimeStore);
+    settings = TestBed.inject(AppSettings);
   });
 
   afterEach(() => {
@@ -2402,6 +2426,181 @@ describe("EntryList", () => {
       expect(
         editor.querySelector('button[aria-label="Pick end day"]'),
       ).not.toBeNull();
+    });
+  });
+
+  // --- Jira key: mode-gated display and editing ------------------------------
+
+  describe("Jira key (mode gated)", () => {
+    it("display: mode on shows `KEY | description` on a single row", async () => {
+      settings.setJiraMode(true);
+      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, undefined, "ABC-12");
+
+      const el = (await createList()).nativeElement as HTMLElement;
+      const label = el.querySelector(
+        '[aria-label="Edit description"]',
+      ) as HTMLElement;
+      expect(label.textContent).toContain("ABC-12 | focus");
+    });
+
+    it("display: mode off never shows the key (stored key stays untouched)", async () => {
+      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, undefined, "ABC-12");
+
+      const el = (await createList()).nativeElement as HTMLElement;
+      const label = el.querySelector(
+        '[aria-label="Edit description"]',
+      ) as HTMLElement;
+      expect(label.textContent).not.toContain("ABC-12");
+      expect(label.textContent).toContain("focus");
+    });
+
+    it("display: a group shows the key only when every child shares it", async () => {
+      settings.setJiraMode(true);
+      await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work", "ABC-1");
+      await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work", "ABC-1");
+
+      const fixture = await createList();
+      const el = fixture.nativeElement as HTMLElement;
+      const group = el.querySelector(
+        "[data-group] > div[data-group-row]",
+      ) as HTMLElement;
+      const label = group.querySelector(
+        '[aria-label="Edit description"]',
+      ) as HTMLElement;
+      expect(label.textContent).toContain("ABC-1 | standup");
+
+      // a keyless child: not uniform → the group shows no key
+      const rows = await exec.select<{ id: number }>("SELECT id FROM time_entries");
+      await exec.execute("UPDATE time_entries SET jira_key = NULL WHERE id = ?", [
+        rows[0].id,
+      ]);
+      await store.refresh();
+      fixture.detectChanges();
+      const label2 = fixture.nativeElement
+        .querySelector("[data-group] > div[data-group-row]")!
+        .querySelector('[aria-label="Edit description"]') as HTMLElement;
+      expect(label2.textContent).not.toContain("ABC-1");
+      expect(label2.textContent).toContain("standup");
+    });
+
+    it("inline: a valid key persists UPPERCASE, an invalid one is dropped while the description saves", async () => {
+      settings.setJiraMode(true);
+      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+      const fixture = await createList();
+      const el = fixture.nativeElement as HTMLElement;
+      (el.querySelector('[aria-label="Edit description"]') as HTMLElement).click();
+      await flush();
+      fixture.detectChanges();
+
+      const key = el.querySelector(
+        'input[aria-label="Jira key"]',
+      ) as HTMLInputElement;
+      expect(key).toBeTruthy(); // the key field appears while editing
+      key.value = "abc-12";
+      key.dispatchEvent(new Event("input"));
+      key.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      await flush();
+      fixture.detectChanges();
+      expect(await exec.select("SELECT jira_key FROM time_entries")).toEqual([
+        { jira_key: "ABC-12" },
+      ]);
+
+      // an invalid key: highlighted, discarded; the description still saves
+      (el.querySelector('[aria-label="Edit description"]') as HTMLElement).click();
+      await flush();
+      fixture.detectChanges();
+      const key2 = el.querySelector(
+        'input[aria-label="Jira key"]',
+      ) as HTMLInputElement;
+      key2.value = "no key";
+      key2.dispatchEvent(new Event("input"));
+      fixture.detectChanges();
+      expect(key2.classList.contains("border-destructive")).toBe(true);
+      const desc = el.querySelector(
+        'input[aria-label="Edit description"]',
+      ) as HTMLInputElement;
+      desc.value = "kept";
+      desc.dispatchEvent(new Event("input"));
+      key2.dispatchEvent(new Event("blur")); // blur commits the group edit
+      await flush();
+      fixture.detectChanges();
+      const rows = await exec.select<{ description: string; jira_key: string | null }>(
+        "SELECT description, jira_key FROM time_entries",
+      );
+      expect(rows).toEqual([{ description: "kept", jira_key: null }]);
+    });
+
+    it("dialog: mode on adds the key field; a valid key saves UPPERCASE", async () => {
+      settings.setJiraMode(true);
+      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+      const fixture = await createList();
+      const dlg = await openEditDialog(fixture);
+      fixture.detectChanges();
+
+      const key = dlg.querySelector(
+        'input[aria-label="Jira key"]',
+      ) as HTMLInputElement;
+      expect(key).toBeTruthy();
+      expect(key.value).toBe("");
+      key.value = "abc-12";
+      key.dispatchEvent(new Event("input"));
+      dialogButton("Save").click();
+      await flush();
+      fixture.detectChanges();
+      const rows = await exec.select<{ description: string; jira_key: string | null }>(
+        "SELECT description, jira_key FROM time_entries",
+      );
+      expect(rows).toEqual([{ description: "focus", jira_key: "ABC-12" }]);
+    });
+
+    it("dialog: an invalid key is highlighted and dropped, the rest still saves", async () => {
+      settings.setJiraMode(true);
+      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+      const fixture = await createList();
+      const dlg = await openEditDialog(fixture);
+      fixture.detectChanges();
+
+      const key = dlg.querySelector(
+        'input[aria-label="Jira key"]',
+      ) as HTMLInputElement;
+      key.value = "no key";
+      key.dispatchEvent(new Event("input"));
+      fixture.detectChanges();
+      expect(key.getAttribute("data-spartan-invalid")).toBe("true");
+
+      const d = dialogInput("(no description)");
+      d.value = "kept";
+      d.dispatchEvent(new Event("input"));
+      dialogButton("Save").click();
+      await flush();
+      fixture.detectChanges();
+      const rows = await exec.select<{ description: string; jira_key: string | null }>(
+        "SELECT description, jira_key FROM time_entries",
+      );
+      expect(rows).toEqual([{ description: "kept", jira_key: null }]);
+    });
+
+    it("dialog: mode off has no key field and leaves the stored key untouched", async () => {
+      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, undefined, "ABC-9");
+
+      const fixture = await createList();
+      const dlg = await openEditDialog(fixture);
+      fixture.detectChanges();
+
+      expect(dlg.querySelector('input[aria-label="Jira key"]')).toBeNull();
+      const d = dialogInput("(no description)");
+      d.value = "changed";
+      d.dispatchEvent(new Event("input"));
+      dialogButton("Save").click();
+      await flush();
+      fixture.detectChanges();
+      const rows = await exec.select<{ description: string; jira_key: string | null }>(
+        "SELECT description, jira_key FROM time_entries",
+      );
+      expect(rows).toEqual([{ description: "changed", jira_key: "ABC-9" }]);
     });
   });
 });

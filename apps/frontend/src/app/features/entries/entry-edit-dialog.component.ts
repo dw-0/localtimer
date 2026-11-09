@@ -15,6 +15,7 @@ import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
 import { TimeEntry } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
+import { isValidJiraKey } from "../../../data/jira-key";
 import { TimeStore, lastEntryEndForDay } from "../../../data/time-store";
 import {
   clock,
@@ -26,6 +27,7 @@ import {
 } from "../../core/time";
 import { reportFailure } from "../../shared/errors";
 import { DescriptionSuggestion, HLM_INPUT_CLASS } from "../../shared/description-suggestion.component";
+import { AppSettings } from "../settings/app-settings";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { TagPicker } from "../tags/tag-picker.component";
 import { type Suggestion } from "../timer/description-suggestions";
@@ -65,13 +67,26 @@ export class EntryEditDialog {
   readonly ctx = injectBrnDialogContext<EntryEditContext>();
   private readonly entries = inject(EntriesService);
   readonly store = inject(TimeStore);
+  private readonly settings = inject(AppSettings);
 
   /** `entry` in the context -> edit mode; without -> add mode. */
   readonly isEdit = this.ctx.entry !== undefined;
+
+  /** The entry under edit (add mode: undefined). */
   private readonly entry = this.ctx.entry;
   /** Add mode: the day the new entry appends to (from the opener, default today). */
   private readonly addDay = this.ctx.day ?? dayOf(new Date());
 
+  /** Jira mode: the optional key field (hidden when off; the stored key is untouched). */
+  readonly jiraMode = this.settings.jiraMode;
+  readonly jiraKey = signal(this.entry?.jiraKey ?? "");
+  /** Non-empty and invalid: highlight; on save the key is dropped, the rest saves. */
+  readonly jiraKeyInvalid = computed(
+    () => this.jiraKey() !== "" && !isValidJiraKey(this.jiraKey()),
+  );
+  onJiraKeyInput(v: string): void {
+    this.jiraKey.set(v);
+  }
   readonly desc = signal(this.entry?.description ?? "");
   /** Add mode: seeded with the day's append point so it is visible and editable. */
   readonly start = signal(
@@ -234,6 +249,9 @@ export class EntryEditDialog {
       duration: this.durationSeconds(),
       projectId: this.projectId(),
       tagIds: this.tagIds(),
+      // mode off: no jiraKey patch, the stored key stays untouched.
+      // invalid input: the service drops the key, the rest still saves.
+      ...(this.jiraMode() ? { jiraKey: this.jiraKey() } : {}),
     };
     try {
       if (this.entry !== undefined) {

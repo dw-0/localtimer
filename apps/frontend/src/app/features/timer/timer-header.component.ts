@@ -27,6 +27,7 @@ import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
 import { TimeStore } from "../../../data/time-store";
+import { isValidJiraKey } from "../../../data/jira-key";
 import {
   GOAL_SECONDS,
   dayOf,
@@ -35,6 +36,7 @@ import {
   goalProgress,
   toLocalInput,
 } from "../../core/time";
+import { AppSettings } from "../settings/app-settings";
 import {
   REFERENCE_MANAGER_DESCRIPTION_ID,
   ReferenceManagerDialog,
@@ -86,6 +88,7 @@ export class TimerHeader {
   readonly timer = inject(Timer);
   readonly store = inject(TimeStore);
   private readonly dialog = inject(HlmDialogService);
+  private readonly settings = inject(AppSettings);
 
   /** Start-time editor overlaying the running clock. */
   @ViewChild("startInput") private startInput?: ElementRef<HTMLInputElement>;
@@ -101,6 +104,18 @@ export class TimerHeader {
 
   readonly running = this.timer.running;
   readonly elapsed = this.timer.elapsed;
+  /** Jira mode: the optional key field sits before the description.
+   *  `KEY | description` — the `|` separator shows only with a non-empty key. */
+  readonly jiraMode = this.settings.jiraMode;
+  /** The running entry's key (raw while being typed; the service normalizes on stop). */
+  readonly jiraKey = computed(() => this.timer.running()?.jiraKey ?? "");
+  /** Non-empty and invalid: highlight the field; on stop the key is dropped. */
+  readonly jiraKeyInvalid = computed(
+    () => this.jiraKey() !== "" && !isValidJiraKey(this.jiraKey()),
+  );
+  onJiraKeyInput(v: string): void {
+    this.timer.setJiraKey(v);
+  }
   /** elapsed() is ms; the shared formatter takes whole seconds. */
   readonly fmtHms = (ms: number) => durationHms(Math.round(ms / 1000));
 

@@ -92,6 +92,30 @@
 
   <!-- row 2: the timer; the tag picker stays put across start/stop -->
   <div class="flex w-full items-center gap-3">
+    <!-- Jira key (mode on, running): `KEY | description`, no badge/chip -->
+    @if (jiraMode() && running()) {
+      <div class="flex shrink-0 items-center gap-1.5">
+        <input
+          hlmInput
+          type="text"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          class="h-10 w-32 text-base"
+          aria-label="Jira key"
+          placeholder="Jira key"
+          [value]="jiraKey()"
+          [attr.data-spartan-invalid]="jiraKeyInvalid() ? 'true' : null"
+          (input)="onJiraKeyInput($any($event.target).value)" />
+        @if (jiraKey()) {
+          <span
+            class="select-none text-sm text-muted-foreground"
+            aria-hidden="true">|
+          </span>
+        }
+      </div>
+    }
     <div class="relative min-w-0 flex-1">
       <app-desc-suggestion
         #descSuggestion

@@ -1,6 +1,7 @@
 import { Injectable, inject } from "@angular/core";
 import { dayShift } from "../app/core/time";
 import { TimeEntry } from "./domain";
+import { normalizeJiraKey } from "./jira-key";
 import { EXECUTOR, BatchStatement, SqlParam } from "./executor";
 
 /** Calendar days of the initial load window and of each scroll-loaded page. */
@@ -26,9 +27,13 @@ const rowToEntry = (r: EntryRow): TimeEntry => ({
   jiraKey: r.jira_key,
 });
 
-/** Empty string and null both mean "no key"; the column holds null, never ''. */
-const jiraKeyOrNull = (v: string | null | undefined): string | null =>
-  v ? v : null;
+/**
+ * The save boundary for the key: empty or invalid input is dropped (null),
+ * a valid key is UPPERCASE-normalized. Every save path (timer stop, entry
+ * dialog, inline editor) lands here, so the column always holds a normalized
+ * key or null — never a raw or invalid value.
+ */
+const jiraKeyOrNull = normalizeJiraKey;
 
 @Injectable({ providedIn: "root" })
 export class EntriesService {

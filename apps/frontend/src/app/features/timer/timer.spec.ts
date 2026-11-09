@@ -91,8 +91,46 @@ describe("Timer (the running-entry machine)", () => {
     );
   });
 
-  it("live edits: setDescription/setTags/setProject mutate the running entry", async () => {
-    const { timer } = await setup();
+  it("setJiraKey: edits the running entry's key and persists it; idle it is a no-op", async () => {
+    const { exec, timer } = await setup();
+    timer.setJiraKey("abc-123"); // idle: no draft key, nothing to edit
+    expect(timer.running()).toBeNull();
+
+    timer.start("focus", [], null);
+    timer.setJiraKey("abc-123");
+    expect(timer.running()?.jiraKey).toBe("abc-123");
+
+    await flush(); // the session save is fire-and-forget
+    const rows = await exec.select(
+      "SELECT jira_key FROM running_session WHERE singleton = 1",
+    );
+    expect(rows).toEqual([{ jira_key: "abc-123" }]);
+  });
+
+  it("stop: the running entry's key lands on the entry UPPERCASE-normalized, an invalid key is discarded", async () => {
+    let t = Date.now();
+    const { exec, timer } = await setup(() => t);
+
+    timer.start("focus", [], null);
+    timer.setJiraKey("  abc-123 ");
+    t += 60_000;
+    timer.stop();
+    await flush();
+    let rows = await exec.select("SELECT jira_key FROM time_entries");
+    expect(rows).toEqual([{ jira_key: "ABC-123" }]);
+
+    timer.start("second", [], null);
+    timer.setJiraKey("no key");
+    t += 60_000;
+    timer.stop();
+    await flush();
+    rows = await exec.select(
+      "SELECT jira_key FROM time_entries ORDER BY id",
+    );
+    expect(rows).toEqual([{ jira_key: "ABC-123" }, { jira_key: null }]);
+  });
+
+  it("live edits: setDescription/setTags/setProject mutate the running entry", async () => {    const { timer } = await setup();
     timer.start("old", [1], 2);
 
     timer.setDescription("new");

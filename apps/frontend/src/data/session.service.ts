@@ -69,7 +69,7 @@ export class SessionService {
       projectId: project_id as number | null,
       tagIds,
       token,
-      jiraKey: jira_key as string,
+      jiraKey: jira_key,
     };
   }
 

@@ -17,6 +17,7 @@ import { HlmCalendar } from "@spartan-ng/helm/calendar";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
 import { EntryGroup, TimeEntry } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
+import { isValidJiraKey } from "../../../data/jira-key";
 import { TimeStore } from "../../../data/time-store";
 import {
   clock,
@@ -27,6 +28,7 @@ import {
 } from "../../core/time";
 import { safeRun } from "../../shared/errors";
 import { DescriptionSuggestion } from "../../shared/description-suggestion.component";
+import { AppSettings } from "../settings/app-settings";
 import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
 import { type Suggestion } from "../timer/description-suggestions";
 
@@ -69,6 +71,19 @@ import { type Suggestion } from "../timer/description-suggestions";
           (enter)="onDescEnter($event)"
           (escape)="cancelDescEdit()"
           (inputBlur)="commitDescEdit()" />
+        @if (jiraMode()) {
+          <input
+            type="text"
+            class="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
+            [class.border-destructive]="keyInvalid()"
+            aria-label="Jira key"
+            placeholder="Jira key (optional)"
+            [value]="keyText()"
+            (input)="onKeyText($event)"
+            (blur)="commitDescEdit()"
+            (click)="$event.stopPropagation()"
+            (keydown)="onKeyEditKeydown($event)" />
+        }
       } @else {
         <span
           class="cursor-pointer truncate text-sm"
@@ -76,6 +91,9 @@ import { type Suggestion } from "../timer/description-suggestions";
           [attr.aria-label]="'Edit description'"
           (click)="startDescEdit(); $event.stopPropagation()"
           (keydown.enter)="startDescEdit(); $event.stopPropagation()">
+          @if (jiraMode() && subjectKey()) {
+            <span>{{ subjectKey() }} |</span>
+          }
           @if (desc()) {
             {{ desc() }}
           } @else {
@@ -173,6 +191,10 @@ export class InlineEntryEditor {
   private readonly injector = inject(Injector);
   private readonly entries = inject(EntriesService);
   readonly store = inject(TimeStore);
+  private readonly settings = inject(AppSettings);
+
+  /** Jira mode: key field while editing, `KEY | description` in the display. */
+  readonly jiraMode = this.settings.jiraMode;
 
   /** Multi-entry group (shared description, no time editing) or a single
    *  entry (child row, or a group with exactly one entry). */
@@ -216,6 +238,40 @@ export class InlineEntryEditor {
   /** Both subjects carry the description shown in the row. */
   readonly desc = computed(() => this.subject().description);
 
+  /** The subject's key: an entry's own key; a group's only when every
+   *  child shares the same one (mixed keys show no key — groups hide nothing). */
+  readonly subjectKey = computed(() => {
+    const s = this.subject();
+    if ("entries" in s) {
+      const first = s.entries[0]?.jiraKey;
+      return s.entries.length > 0 &&
+        first !== null &&
+        s.entries.every((e) => e.jiraKey === first)
+        ? first
+        : "";
+    }
+    return s.jiraKey ?? "";
+  });
+
+  readonly keyText = signal("");
+  private readonly keyOriginal = signal("");
+  readonly keyInvalid = computed(
+    () => this.keyText() !== "" && !isValidJiraKey(this.keyText()),
+  );
+  onKeyText(e: Event): void {
+    this.keyText.set((e.target as HTMLInputElement).value);
+  }
+  /** Enter commits, Escape cancels; the row's handlers must not see the key. */
+  onKeyEditKeydown(e: KeyboardEvent): void {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      safeRun("Update failed", () => this.commitDescEdit());
+    } else if (e.key === "Escape") {
+      this.cancelDescEdit();
+    }
+    e.stopPropagation();
+  }
+
   // --- inline description edit --------------------------------------------
 
   startDescEdit(): void {
@@ -224,6 +280,8 @@ export class InlineEntryEditor {
     this.descOriginal.set(s.description);
     this.descOriginalProject.set(s.projectId);
     this.descOriginalTags.set(s.tagIds);
+    this.keyText.set(this.subjectKey());
+    this.keyOriginal.set(this.subjectKey());
     this.descEditStart.emit();
     // `autofocus` in a template sets the property after insertion, which
     // browsers ignore — focus the freshly rendered input explicitly.
@@ -262,9 +320,13 @@ export class InlineEntryEditor {
     const tagsChanged =
       picked !== undefined &&
       picked.tagIds.join(",") !== this.descOriginalTags().join(",");
-    if (!descChanged && !projectChanged && !tagsChanged) return;
+    const keyChanged = this.keyText() !== this.keyOriginal();
+    if (!descChanged && !projectChanged && !tagsChanged && !keyChanged)
+      return;
     await this.entries.updateGroup(this.ids(), {
       description: v,
+      // invalid key: the service drops it, the rest still saves
+      ...(keyChanged ? { jiraKey: this.keyText() } : {}),
       ...(picked !== undefined
         ? { projectId: picked.projectId, tagIds: picked.tagIds }
         : {}),

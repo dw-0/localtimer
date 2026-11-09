@@ -217,6 +217,20 @@ export class Timer {
   }
 
   /**
+   * Edits the running entry's Jira key (no-op while idle). The key stays
+   * raw here; the entries service normalizes (or discards) it when the stop
+   * writes the entry. The session row is re-persisted so a restart restores
+   * the typed key.
+   */
+  setJiraKey(v: string): void {
+    const r = this.running();
+    if (!r) return;
+    const next = { ...r, jiraKey: v };
+    this.running.set(next);
+    this.persist(next);
+  }
+
+  /**
    * Changes the running entry's start time (no-op while idle). Elapsed is
    * timestamp-derived, so wall-clock time spent editing counts into the new
    * elapsed automatically; the session row is re-persisted so a restart
