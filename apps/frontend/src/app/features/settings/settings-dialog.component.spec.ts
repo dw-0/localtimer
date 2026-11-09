@@ -12,6 +12,7 @@ import { parseCsv } from "../../../data/csv";
 import { EXECUTOR } from "../../../data/executor";
 import { TimeStore } from "../../../data/time-store";
 import { TimerHeader } from "../timer/timer-header.component";
+import { Timer } from "../timer/timer";
 import { AppSettings } from "./app-settings";
 
 jest.mock("@tauri-apps/plugin-dialog", () => ({ save: jest.fn() }));
@@ -235,6 +236,79 @@ describe("SettingsDialog (from the header)", () => {
 
     await openPane(dialog, fixture, "Timeline");
     expect(dialog.textContent).toContain("Core working time");
+  });
+
+  describe("jira mode toggle", () => {
+    /** The Brain checkbox renders as a role="checkbox" button, not a native input. */
+    function jiraCheckbox(dialog: HTMLElement): HTMLButtonElement {
+      const c = dialog.querySelector<HTMLButtonElement>(
+        '#jira-mode[role="checkbox"]',
+      );
+      if (!c) throw new Error('"Jira Key" checkbox not found');
+      return c;
+    }
+    const isChecked = (c: HTMLButtonElement) =>
+      c.getAttribute("aria-checked") === "true";
+
+    it("renders in the Timeline pane, defaults off, and persists a toggle", async () => {
+      const { dialog, fixture } = await openSettings();
+      const settings = TestBed.inject(AppSettings);
+      await flush();
+      fixture.detectChanges();
+
+      expect(dialog.textContent).toContain("Jira Key");
+      expect(dialog.textContent).toContain(
+        "Jira-Key neben der Beschreibung erfassen",
+      );
+      const box = jiraCheckbox(dialog);
+      expect(isChecked(box)).toBe(false);
+      expect(box.disabled).toBe(false);
+
+      box.click();
+      await flush();
+      fixture.detectChanges();
+      expect(settings.jiraMode()).toBe(true);
+      expect(isChecked(jiraCheckbox(dialog))).toBe(true);
+      expect(
+        await exec.select("SELECT value FROM settings WHERE key = 'jiraMode'"),
+      ).toEqual([{ value: "1" }]);
+
+      box.click();
+      await flush();
+      fixture.detectChanges();
+      expect(settings.jiraMode()).toBe(false);
+      expect(
+        await exec.select("SELECT value FROM settings WHERE key = 'jiraMode'"),
+      ).toEqual([{ value: "0" }]);
+    });
+
+    it("is disabled while a session runs and snaps back on a click", async () => {
+      const { dialog, fixture } = await openSettings();
+      const settings = TestBed.inject(AppSettings);
+      const timer = TestBed.inject(Timer);
+      await flush();
+      fixture.detectChanges();
+
+      timer.start("running", [], null);
+      await flush();
+      fixture.detectChanges();
+
+      expect(jiraCheckbox(dialog).disabled).toBe(true);
+      jiraCheckbox(dialog).click(); // must be a no-op while running
+      await flush();
+      fixture.detectChanges();
+      expect(settings.jiraMode()).toBe(false);
+      expect(isChecked(jiraCheckbox(dialog))).toBe(false);
+
+      await timer.stop();
+      await flush();
+      fixture.detectChanges();
+      expect(jiraCheckbox(dialog).disabled).toBe(false);
+      jiraCheckbox(dialog).click();
+      await flush();
+      fixture.detectChanges();
+      expect(settings.jiraMode()).toBe(true);
+    });
   });
 
   it("opens with the current settings (system by default)", async () => {

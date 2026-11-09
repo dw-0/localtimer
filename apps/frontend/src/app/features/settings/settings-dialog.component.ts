@@ -35,6 +35,7 @@ import {
 } from "../../../data/csv.service";
 import { TimeStore } from "../../../data/time-store";
 import { dayOf, pad2 } from "../../core/time";
+import { Timer } from "../timer/timer";
 import {
   ACCENT_OPTIONS,
   AppSettings,
@@ -154,6 +155,20 @@ function exportFileName(now = new Date()): string {
                   Show weekends in the week view
                 </label>
               </div>
+              <div class="flex flex-col gap-1">
+                <div class="flex items-center gap-2 text-sm">
+                  <hlm-checkbox
+                    inputId="jira-mode"
+                    aria-label="Jira Key"
+                    [checked]="s.jiraMode()"
+                    [disabled]="jiraLocked()"
+                    (checkedChange)="onJiraMode($event)"></hlm-checkbox>
+                  <label hlmLabel for="jira-mode">Jira Key</label>
+                </div>
+                <p class="-mt-1 text-xs text-muted-foreground">
+                  Jira-Key neben der Beschreibung erfassen
+                </p>
+              </div>
             }
             @case ("appearance") {
               <div class="flex flex-col gap-2">
@@ -253,6 +268,7 @@ export class SettingsDialog {
   private readonly dialog = inject(HlmDialogService);
   private readonly csv = inject(CsvService);
   private readonly store = inject(TimeStore);
+  private readonly timer = inject(Timer);
   private readonly importFile =
     viewChild.required<ElementRef<HTMLInputElement>>("importFile");
   readonly sections = SECTIONS;
@@ -265,6 +281,12 @@ export class SettingsDialog {
   readonly importing = signal(false);
   /** Validation message for the core time inputs; null when consistent. */
   readonly coreError = signal<string | null>(null);
+  /**
+   * The Jira toggle is locked while a session runs: the key of the running
+   * entry stays editable in the timer until it is stopped, and switching
+   * the mode mid-run would hide the field out from under it.
+   */
+  readonly jiraLocked = computed(() => this.timer.running() !== null);
 
   setPane(key: PaneKey): void {
     this.activePane.set(key);
@@ -289,6 +311,11 @@ export class SettingsDialog {
 
   onWeekend(checked: boolean): void {
     this.s.setWeekendVisible(checked);
+  }
+
+  onJiraMode(enabled: boolean): void {
+    if (this.jiraLocked()) return; // the checkbox is disabled anyway; the guard is the snap-back
+    this.s.setJiraMode(enabled);
   }
 
   exportCsv(): void {
