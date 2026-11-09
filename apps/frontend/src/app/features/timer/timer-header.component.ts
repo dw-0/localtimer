@@ -216,18 +216,21 @@ export class TimerHeader {
   /**
    * Clicked row: apply it (project/tags ride along), close the list, start
    * if idle. The component highlights the clicked row first, so a clicked
-   * row and the next Enter's pick agree.
+   * row and the next Enter's pick agree. In Jira mode the picked key rides
+   * along onto the run as well.
    */
   pickSuggestion(s: Suggestion): void {
     this.timer.setDescription(s.description);
     this.timer.setProject(s.projectId); // the row's own project rides along
     this.timer.setTags(s.tagIds); // the row's own tags ride along
+    const pickedKey = this.jiraMode() && s.jiraKey ? s.jiraKey : "";
+    if (pickedKey !== "") this.timer.setJiraKey(pickedKey); // running entry
     this.descSuggestion?.closeList();
     // Direct, with the picked row's values: not this.start(), which would
     // re-read the list (indices shift once the query is the full match) and,
     // while running, never close the list.
     if (!this.timer.running())
-      this.timer.start(s.description, s.tagIds, s.projectId);
+      this.timer.start(s.description, s.tagIds, s.projectId, pickedKey);
   }
 
   stop(): void {

@@ -122,6 +122,7 @@
         [text]="timer.description()"
         (textChange)="timer.setDescription($event)"
         [history]="history()"
+        [showJiraKey]="jiraMode()"
         [placeholder]="
           running() ? 'no description ...' : 'What are you working on?'
         "

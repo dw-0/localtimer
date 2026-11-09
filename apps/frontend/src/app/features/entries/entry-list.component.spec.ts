@@ -2454,7 +2454,7 @@ describe("EntryList", () => {
       expect(label.textContent).toContain("focus");
     });
 
-    it("display: a group shows the key only when every child shares it", async () => {
+    it("display: a group shows the shared key; changing a child's key splits it into its own group (mode on)", async () => {
       settings.setJiraMode(true);
       await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work", "ABC-1");
       await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work", "ABC-1");
@@ -2469,18 +2469,23 @@ describe("EntryList", () => {
       ) as HTMLElement;
       expect(label.textContent).toContain("ABC-1 | standup");
 
-      // a keyless child: not uniform → the group shows no key
+      // The key is part of the mode-on group identity: a changed key does not
+      // produce a mixed-key group but splits off into its own (1-entry) group.
       const rows = await exec.select<{ id: number }>("SELECT id FROM time_entries");
       await exec.execute("UPDATE time_entries SET jira_key = NULL WHERE id = ?", [
         rows[0].id,
       ]);
       await store.refresh();
       fixture.detectChanges();
-      const label2 = fixture.nativeElement
-        .querySelector("[data-group] > div[data-group-row]")!
-        .querySelector('[aria-label="Edit description"]') as HTMLElement;
-      expect(label2.textContent).not.toContain("ABC-1");
-      expect(label2.textContent).toContain("standup");
+      const day = el.querySelector("section") as HTMLElement;
+      expect(day.querySelectorAll("[data-group]")).toHaveLength(0);
+      const singles = [...day.querySelectorAll("[data-entry-row]")];
+      expect(singles).toHaveLength(2);
+      const keyed = singles.find((r) => r.textContent?.includes("ABC-1"));
+      const keyless = singles.find((r) => !r.textContent?.includes("ABC-1"));
+      expect(keyed).toBeTruthy();
+      expect(keyless).toBeTruthy();
+      expect(keyless?.textContent).toContain("standup");
     });
 
     it("inline: a valid key persists UPPERCASE, an invalid one is dropped while the description saves", async () => {
@@ -2601,6 +2606,138 @@ describe("EntryList", () => {
         "SELECT description, jira_key FROM time_entries",
       );
       expect(rows).toEqual([{ description: "changed", jira_key: "ABC-9" }]);
+    });
+
+    it("inline: mode on, the suggestion row shows the key and the picked key is adopted onto the entry", async () => {
+      settings.setJiraMode(true);
+      await seedEntry(exec, "deep work", isoAt(1, "09:00"), 3600, undefined, "ABC-7");
+      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+      const fixture = await createList();
+      const el = fixture.nativeElement as HTMLElement;
+      (
+        el.querySelector('[aria-label="Edit description"]') as HTMLElement
+      ).click();
+      await flush();
+      fixture.detectChanges();
+
+      const input = el.querySelector(
+        'input[aria-label="Edit description"]',
+      ) as HTMLInputElement;
+      input.value = "deep";
+      input.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+
+      const row = el.querySelector(
+        "ul[role='listbox'] li[role='option'] button",
+      ) as HTMLElement;
+      expect(row.textContent).toContain("deep work");
+      expect(row.textContent).toContain("ABC-7"); // key shows next to the chips
+      row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await flush();
+      fixture.detectChanges();
+
+      const rows = await exec.select<{
+        description: string;
+        jira_key: string | null;
+      }>("SELECT description, jira_key FROM time_entries ORDER BY id");
+      expect(rows).toEqual([
+        { description: "deep work", jira_key: "ABC-7" },
+        { description: "deep work", jira_key: "ABC-7" },
+      ]);
+    });
+
+    it("inline: mode off, no key in the suggestion row and none adopted", async () => {
+      await seedEntry(exec, "deep work", isoAt(1, "09:00"), 3600, undefined, "ABC-7");
+      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+      const fixture = await createList();
+      const el = fixture.nativeElement as HTMLElement;
+      (
+        el.querySelector('[aria-label="Edit description"]') as HTMLElement
+      ).click();
+      await flush();
+      fixture.detectChanges();
+
+      const input = el.querySelector(
+        'input[aria-label="Edit description"]',
+      ) as HTMLInputElement;
+      input.value = "deep";
+      input.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+
+      const row = el.querySelector(
+        "ul[role='listbox'] li[role='option'] button",
+      ) as HTMLElement;
+      expect(row.textContent).toContain("deep work");
+      expect(row.textContent).not.toContain("ABC-7");
+      row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await flush();
+      fixture.detectChanges();
+
+      const rows = await exec.select<{
+        description: string;
+        jira_key: string | null;
+      }>("SELECT description, jira_key FROM time_entries ORDER BY id");
+      expect(rows).toEqual([
+        { description: "deep work", jira_key: "ABC-7" },
+        { description: "deep work", jira_key: null }, // stored key untouched, none adopted
+      ]);
+    });
+
+    it("mode on: entries differing only by jira key render as separate groups", async () => {
+      settings.setJiraMode(true);
+      await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work", "ABC-1");
+      await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work", "ABC-2");
+
+      const el = (await createList()).nativeElement as HTMLElement;
+      const day = el.querySelector("section") as HTMLElement;
+      expect(day.querySelectorAll("[data-group]")).toHaveLength(0);
+      const rows = [...day.querySelectorAll("[data-entry-row]")];
+      expect(rows).toHaveLength(2); // two 1-entry groups, split by key
+      expect(rows[0].textContent).toContain("ABC-2"); // newest first
+      expect(rows[1].textContent).toContain("ABC-1");
+    });
+
+    it("dialog: mode on, picking a suggestion adopts its key and saves it", async () => {
+      settings.setJiraMode(true);
+      await seedEntry(exec, "deep work", isoAt(1, "09:00"), 3600, undefined, "ABC-8");
+      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+
+      const fixture = await createList();
+      const dlg = await openEditDialog(fixture);
+      fixture.detectChanges();
+
+      const d = dialogInput("(no description)");
+      d.value = "deep";
+      d.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+      const row = dlg.querySelector(
+        "ul[role='listbox'] li[role='option'] button",
+      ) as HTMLElement;
+      expect(row.textContent).toContain("ABC-8");
+      row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await flush();
+      fixture.detectChanges();
+      expect(
+        (dlg.querySelector('input[aria-label="Jira key"]') as HTMLInputElement)
+          .value,
+      ).toBe("ABC-8"); // the picked key rides into the key field
+
+      dialogButton("Save").click();
+      await flush();
+      fixture.detectChanges();
+      const rows = await exec.select<{
+        description: string;
+        jira_key: string | null;
+      }>("SELECT description, jira_key FROM time_entries ORDER BY id");
+      expect(rows).toEqual([
+        { description: "deep work", jira_key: "ABC-8" },
+        { description: "deep work", jira_key: "ABC-8" },
+      ]);
     });
   });
 });

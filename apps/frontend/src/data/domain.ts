@@ -28,7 +28,7 @@ export interface Project {
 }
 
 export interface EntryGroup {
-  /** Unique across the whole list: day + description + project + tag-id set. */
+  /** Unique across the whole list: day + description + project + tag-id set + jira key (mode on). */
   key: string;
   description: string;
   /** Project shared by every entry in the group; null = none. */
@@ -49,15 +49,18 @@ export interface DayGroup {
 
 /**
  * Group key: exact description + project id + tag ids sorted
- * (order-insensitive tag set). Project ids start at 1, so 0 marks "no
- * project" without colliding with a real id.
+ * (order-insensitive tag set) + jira key (Jira mode, ticket 05). Project
+ * ids start at 1, so 0 marks "no project" without colliding with a real id;
+ * a missing key is the empty string. Ticket 06 makes the key part of the
+ * identity conditional on visibility (mode off ⇒ grouped without key).
  */
 export function entryGroupKey(
   description: string,
   projectId: number | null,
   tagIds: number[],
+  jiraKey: string | null = null,
 ): string {
-  return `${description}\u0000${projectId ?? 0}\u0000${[...tagIds].sort((a, b) => a - b).join(",")}`;
+  return `${description}\u0000${projectId ?? 0}\u0000${[...tagIds].sort((a, b) => a - b).join(",")}\u0000${jiraKey ?? ""}`;
 }
 
 /**
@@ -66,7 +69,16 @@ export function entryGroupKey(
  * activity; entries within a group newest first. One group per day — a
  * description+project+tag set that runs across midnight appears under each day.
  */
-export function groupedByDay(entries: TimeEntry[]): DayGroup[] {
+export function groupedByDay(
+  entries: TimeEntry[],
+  /**
+   * Whether the jira key is part of the group identity. Mode on: true —
+   * different keys ⇒ separate groups, so the split is visible. Ticket 06
+   * passes the visibility (settings.jiraMode) here; mode off groups without
+   * the hidden key.
+   */
+  includeJiraKey = true,
+): DayGroup[] {
   const days = new Map<string, DayGroup>();
   const groupIndex = new Map<string, { group: EntryGroup; day: DayGroup }>();
 
@@ -80,7 +92,14 @@ export function groupedByDay(entries: TimeEntry[]): DayGroup[] {
     d.totalSeconds += e.duration;
 
     const key =
-      day + "\u0000" + entryGroupKey(e.description, e.projectId, e.tagIds);
+      day +
+      "\u0000" +
+      entryGroupKey(
+        e.description,
+        e.projectId,
+        e.tagIds,
+        includeJiraKey ? e.jiraKey : null,
+      );
     let slot = groupIndex.get(key);
     if (!slot) {
       const group: EntryGroup = {

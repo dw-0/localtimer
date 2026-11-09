@@ -62,7 +62,12 @@ export const HLM_INPUT_CLASS =
           class="absolute top-full left-0 z-50 mt-1 max-h-72 w-full overflow-auto rounded-md border bg-popover text-popover-foreground shadow-md">
           @for (
             s of suggestions();
-            track s.description + "\\u0000" + (s.projectId ?? 0);
+            track
+              s.description +
+              "\\u0000" +
+              (s.projectId ?? 0) +
+              "\\u0000" +
+              (s.jiraKey ?? "");
             let i = $index
           ) {
             <li
@@ -76,6 +81,12 @@ export const HLM_INPUT_CLASS =
                 (click)="pickAt(i, s); $event.stopPropagation()">
                 <span class="min-w-0 flex-1 truncate">{{ s.description }}</span>
                 <span class="flex shrink-0 flex-wrap items-center gap-1">
+                  @if (showJiraKey() && s.jiraKey) {
+                    <span
+                      class="rounded bg-muted px-1.5 py-0.5 text-xs font-medium tabular-nums">
+                      {{ s.jiraKey }}
+                    </span>
+                  }
                   @if (s.projectId !== null) {
                     <app-project-badge
                       [project]="store.projectDisplay(s.projectId)" />
@@ -105,6 +116,8 @@ export class DescriptionSuggestion {
   readonly ariaLabel = input("");
   /** Full styling for the plain <input>; no hidden base classes. */
   readonly inputClass = input("");
+  /** Jira mode on: a suggestion's key shows next to the project badge / tag chips. */
+  readonly showJiraKey = input(false);
   /** Inline row editors swallow the click so the row-level handler never fires. */
   readonly stopClick = input(false);
 

@@ -231,11 +231,13 @@ export class EntryEditDialog {
     if (s) this.pickSuggestion(s);
   }
 
-  /** Apply the picked suggestion; its project and tags ride along. */
+  /** Apply the picked suggestion; its project and tags ride along — in
+   *  Jira mode the picked key into the key field as well. */
   pickSuggestion(s: Suggestion): void {
     this.desc.set(s.description);
     this.projectId.set(s.projectId);
     this.tagIds.set(s.tagIds);
+    if (this.jiraMode() && s.jiraKey) this.jiraKey.set(s.jiraKey);
   }
 
   close(): void {

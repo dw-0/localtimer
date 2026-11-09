@@ -67,6 +67,7 @@ import { type Suggestion } from "../timer/description-suggestions";
           ariaLabel="Edit description"
           inputClass="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
           [stopClick]="true"
+          [showJiraKey]="jiraMode()"
           (pick)="pickDescSuggestion($event)"
           (enter)="onDescEnter($event)"
           (escape)="cancelDescEdit()"
@@ -306,10 +307,12 @@ export class InlineEntryEditor {
   }
 
   /** Enter/blur: persist the new description — with a picked suggestion's
-   *  project + tags riding along. A no-op when nothing changed. */
+   *  project + tags riding along. In Jira mode the picked key rides along
+   *  as well. A no-op when nothing changed. */
   async commitDescEdit(picked?: {
     projectId: number | null;
     tagIds: number[];
+    jiraKey: string | null;
   }): Promise<void> {
     if (!this.descEditing()) return;
     this.descEditEnd.emit();
@@ -321,12 +324,20 @@ export class InlineEntryEditor {
       picked !== undefined &&
       picked.tagIds.join(",") !== this.descOriginalTags().join(",");
     const keyChanged = this.keyText() !== this.keyOriginal();
-    if (!descChanged && !projectChanged && !tagsChanged && !keyChanged)
+    // Jira mode: a picked suggestion's key is adopted when it differs from
+    // the subject's current key. Mode off: never (hidden keys stay hidden).
+    const adoptJiraKey =
+      picked !== undefined && this.jiraMode() && picked.jiraKey !== null &&
+      picked.jiraKey !== this.keyOriginal()
+        ? picked.jiraKey
+        : undefined;
+    // invalid key: the service drops it, the rest still saves
+    const jiraKey = keyChanged ? this.keyText() : adoptJiraKey;
+    if (!descChanged && !projectChanged && !tagsChanged && jiraKey === undefined)
       return;
     await this.entries.updateGroup(this.ids(), {
       description: v,
-      // invalid key: the service drops it, the rest still saves
-      ...(keyChanged ? { jiraKey: this.keyText() } : {}),
+      ...(jiraKey !== undefined ? { jiraKey } : {}),
       ...(picked !== undefined
         ? { projectId: picked.projectId, tagIds: picked.tagIds }
         : {}),

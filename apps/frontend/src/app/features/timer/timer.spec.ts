@@ -107,6 +107,14 @@ describe("Timer (the running-entry machine)", () => {
     expect(rows).toEqual([{ jira_key: "abc-123" }]);
   });
 
+  it("start with a jira key: a picked suggestion's key rides onto the new run", async () => {
+    const { timer } = await setup();
+    timer.start("focus", [], null, "ABC-12");
+    expect(timer.running()?.jiraKey).toBe("ABC-12");
+    timer.stop(); // the key lands on the entry, normalized as everywhere else
+    await flush();
+  });
+
   it("stop: the running entry's key lands on the entry UPPERCASE-normalized, an invalid key is discarded", async () => {
     let t = Date.now();
     const { exec, timer } = await setup(() => t);

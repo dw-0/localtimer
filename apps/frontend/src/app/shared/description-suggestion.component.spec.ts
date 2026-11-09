@@ -8,7 +8,11 @@ import {
   DescriptionSuggestion,
 } from "./description-suggestion.component";
 
-function entry(id: number, description: string): TimeEntry {
+function entry(
+  id: number,
+  description: string,
+  jiraKey: string | null = null,
+): TimeEntry {
   return {
     id,
     description,
@@ -16,6 +20,7 @@ function entry(id: number, description: string): TimeEntry {
     duration: 60,
     projectId: null,
     tagIds: [],
+    jiraKey,
   };
 }
 
@@ -27,6 +32,7 @@ function entry(id: number, description: string): TimeEntry {
       [text]="text()"
       (textChange)="text.set($event)"
       [history]="history()"
+      [showJiraKey]="showJiraKey()"
       ariaLabel="Edit description"
       inputClass="w-full"
       [stopClick]="stopClick()"
@@ -42,6 +48,7 @@ class Host {
   readonly text = signal("");
   readonly history = signal<TimeEntry[]>([]);
   readonly stopClick = signal(false);
+  readonly showJiraKey = signal(false);
   picks: unknown[] = [];
   enters: unknown[] = [];
   escapes = 0;
@@ -179,5 +186,53 @@ describe("DescriptionSuggestion", () => {
     expect(document.activeElement).toBe(input);
     expect(input.selectionStart).toBe(0);
     expect(input.selectionEnd).toBe(2);
+  });
+  describe("jira key display (jira mode)", () => {
+    beforeEach(() => {
+      host.history.set([
+        entry(1, "Write report", "ABC-1"),
+        entry(2, "Write notes"),
+      ]);
+    });
+    it("mode on: the key shows next to the project/tags area; keyless rows show none", () => {
+      host.showJiraKey.set(true);
+      fixture.detectChanges();
+      input.dispatchEvent(new Event("focus"));
+      type("rite");
+      const [keyed, keyless] = options();
+      expect(keyed.textContent).toContain("ABC-1");
+      expect(keyed.textContent).toContain("Write report");
+      expect(keyless.textContent).not.toContain("ABC-");
+    });
+    it("mode off: no key is shown, even when the suggestion carries one", () => {
+      host.showJiraKey.set(false);
+      fixture.detectChanges();
+      input.dispatchEvent(new Event("focus"));
+      type("rite");
+      expect(options().map((o) => o.textContent)).not.toContain(
+        expect.stringContaining("ABC-1"),
+      );
+      expect(options()[0].textContent).toContain("Write report");
+    });
+    it("the picked and entered suggestion carries the key for adoption", () => {
+      input.dispatchEvent(new Event("focus"));
+      fixture.detectChanges();
+      type("rite");
+      key("Enter");
+      expect(host.enters[0]).toMatchObject({
+        description: "Write report",
+        jiraKey: "ABC-1",
+      });
+      type("rite");
+      options()[0].querySelector("button")!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true }),
+      );
+      fixture.detectChanges();
+      expect(host.picks[0]).toMatchObject({ jiraKey: "ABC-1" });
+      type("rite");
+      key("ArrowDown");
+      key("Enter");
+      expect(host.enters[1]).toMatchObject({ jiraKey: null });
+    });
   });
 });

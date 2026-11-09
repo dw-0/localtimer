@@ -77,10 +77,15 @@ export class Timer {
    * stops that run first — the old entry is persisted — then begins the new
    * one, so a row's play button restarts the timer with the row's details.
    */
+  /**
+   * start with the given values; the optional jira key is a picked
+   * suggestion's key riding onto the new run (Jira mode, ticket 05).
+   */
   start(
     description: string = this.draft().description,
     tagIds: number[] = this.draft().tagIds,
     projectId: number | null = this.draft().projectId,
+    jiraKey: string = "",
   ): void {
     if (this.running()) {
       // stop() resolves only after the old entry is written and the session
@@ -95,8 +100,8 @@ export class Timer {
       projectId,
       tagIds,
       token: newRunToken(),
-      // the key is editable only once the mode is on; a run starts without one
-      jiraKey: "",
+      // the key is editable only once the mode is on; a plain start begins without one
+      jiraKey,
     };
     this.running.set(entry);
     this.elapsed.set(0);

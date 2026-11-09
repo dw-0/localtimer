@@ -1206,5 +1206,63 @@ describe("TimerHeader", () => {
       );
       expect(rows).toEqual([{ jira_key: null }]);
     });
+
+    it("picking a suggestion adopts its key onto the running entry (mode on)", async () => {
+      settings.setJiraMode(true);
+      await exec.execute(
+        "INSERT INTO time_entries (description, started_at, duration, jira_key) VALUES ('deep work', '2026-10-01T09:00:00+02:00', 60, 'ABC-7')",
+      );
+      const { fixture, el } = await startRunning();
+      const desc = el.querySelector(
+        'input[placeholder="no description ..."]',
+      ) as HTMLInputElement;
+      desc.dispatchEvent(new Event("focus"));
+      desc.value = "deep";
+      desc.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+
+      const row = el.querySelector(
+        "ul[role='listbox'] li[role='option'] button",
+      ) as HTMLElement;
+      expect(row.textContent).toContain("ABC-7"); // key shows next to the chips
+      row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await flush();
+      fixture.detectChanges();
+      expect(keyInput(el).value).toBe("ABC-7"); // adopted onto the running entry
+    });
+
+    it("picking a suggestion while idle starts the run with its key (mode on)", async () => {
+      settings.setJiraMode(true);
+      await exec.execute(
+        "INSERT INTO time_entries (description, started_at, duration, jira_key) VALUES ('deep work', '2026-10-01T09:00:00+02:00', 60, 'ABC-7')",
+      );
+      const fixture = await createHeader();
+      const el = fixture.nativeElement as HTMLElement;
+      const desc = el.querySelector(
+        'input[placeholder^="What are you working on"]',
+      ) as HTMLInputElement;
+      desc.dispatchEvent(new Event("focus"));
+      desc.value = "deep";
+      desc.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+
+      const row = el.querySelector(
+        "ul[role='listbox'] li[role='option'] button",
+      ) as HTMLElement;
+      row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await flush();
+      fixture.detectChanges();
+      expect(keyInput(el).value).toBe("ABC-7"); // the run carries the picked key
+
+      clickButton(el, "Stop");
+      fixture.detectChanges();
+      await flush();
+      const rows = await exec.select<{ jira_key: string | null }>(
+        "SELECT jira_key FROM time_entries ORDER BY id",
+      );
+      expect(rows).toEqual([{ jira_key: "ABC-7" }, { jira_key: "ABC-7" }]);
+    });
   });
 });

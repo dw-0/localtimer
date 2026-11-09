@@ -686,6 +686,34 @@ describe("EntriesService jira key", () => {
     expect(all.every((e) => e.jiraKey === "TPROJ-9")).toBe(true);
   });
 
+  it("a group edit without a jiraKey patch never touches the entries' keys (even mixed ones)", async () => {
+    const a = await entries.create({
+      description: "a",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+      jiraKey: "TPROJ-1",
+    });
+    const b = await entries.create({
+      description: "b",
+      startedAt: at("2026-10-02", "09:10"),
+      duration: 60,
+      jiraKey: "TPROJ-2",
+    });
+
+    await entries.updateGroup([a.id, b.id], { description: "renamed" });
+    let byId = new Map((await entries.listAll()).map((e) => [e.id, e]));
+    expect(byId.get(a.id)?.jiraKey).toBe("TPROJ-1");
+    expect(byId.get(b.id)?.jiraKey).toBe("TPROJ-2");
+
+    const p = await exec.select<{ id: number }>(
+      "INSERT INTO projects (name, color) VALUES ('ACME', '#123456') RETURNING id",
+    );
+    await entries.updateGroup([a.id, b.id], { projectId: p[0].id, tagIds: [] });
+    byId = new Map((await entries.listAll()).map((e) => [e.id, e]));
+    expect(byId.get(a.id)?.jiraKey).toBe("TPROJ-1");
+    expect(byId.get(b.id)?.jiraKey).toBe("TPROJ-2");
+  });
+
   it("normalizes a valid key to UPPERCASE on create, update and updateGroup", async () => {
     const e = await entries.create({
       description: "x",

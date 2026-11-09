@@ -14,6 +14,7 @@ function entry(overrides: Partial<TimeEntry> & { id: number }): TimeEntry {
     duration: 3600,
     projectId: null,
     tagIds: [],
+    jiraKey: null,
     ...overrides,
   };
 }
@@ -40,6 +41,22 @@ describe("entryGroupKey", () => {
     );
     expect(entryGroupKey("standup", null, [1])).not.toBe(
       entryGroupKey("standup", 1, [1]),
+    );
+  });
+  it("differs for different jira keys, even with the same description, project and tags", () => {
+    expect(entryGroupKey("standup", 1, [1], "ABC-1")).not.toBe(
+      entryGroupKey("standup", 1, [1], "ABC-2"),
+    );
+  });
+  it("is equal for the same jira key; a missing key is its own shared identity", () => {
+    expect(entryGroupKey("standup", 1, [1], "ABC-1")).toBe(
+      entryGroupKey("standup", 1, [1], "ABC-1"),
+    );
+    expect(entryGroupKey("standup", 1, [1], null)).toBe(
+      entryGroupKey("standup", 1, [1]),
+    );
+    expect(entryGroupKey("standup", 1, [1], null)).not.toBe(
+      entryGroupKey("standup", 1, [1], "ABC-1"),
     );
   });
 });
@@ -174,6 +191,32 @@ describe("groupedByDay", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
+  it("mode on (default): splits groups when only the jira key differs; identical key + description + project + tags land in one group", () => {
+    const days = groupedByDay([
+      entry({ id: 1, jiraKey: "ABC-1" }),
+      entry({ id: 2, jiraKey: "ABC-1", startedAt: "2026-10-02T10:00:00+02:00" }),
+      entry({ id: 3, jiraKey: "ABC-2" }),
+      entry({ id: 4, jiraKey: null }),
+    ]);
+    expect(days[0].groups).toHaveLength(3);
+    const byKey = new Map(days[0].groups.map((g) => [g.entries[0].jiraKey, g]));
+    expect(byKey.get("ABC-1")?.entries).toHaveLength(2);
+    expect(byKey.get("ABC-1")?.totalSeconds).toBe(7200);
+    expect(byKey.get("ABC-2")?.entries).toHaveLength(1);
+    expect(byKey.get(null)?.entries).toHaveLength(1);
+  });
+  it("mode-off seam (includeJiraKey=false): differing jira keys stay in one group", () => {
+    const days = groupedByDay(
+      [
+        entry({ id: 1, jiraKey: "ABC-1" }),
+        entry({ id: 2, jiraKey: "ABC-2" }),
+      ],
+      false,
+    );
+    expect(days[0].groups).toHaveLength(1);
+    expect(days[0].groups[0].entries.map((e) => e.id)).toEqual([2, 1]);
+    expect(days[0].groups[0].totalSeconds).toBe(7200);
+  });
   it("returns an empty list for no entries", () => {
     expect(groupedByDay([])).toEqual([]);
   });
