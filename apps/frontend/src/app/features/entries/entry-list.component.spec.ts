@@ -2972,5 +2972,43 @@ describe("EntryList", () => {
         { description: "focus", jira_key: null },
       ]);
     });
+
+    it("dialog: the key field suggests matching keys; pick and Enter apply them", async () => {
+      settings.setJiraMode(true);
+      await seedEntry(exec, "deep work", isoAt(1, "09:00"), 3600, undefined, "abc-8");
+      await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, undefined, "abc-1");
+
+      const fixture = await createList();
+      const dlg = await openEditDialog(fixture);
+      fixture.detectChanges();
+      const k = dlg.querySelector('input[aria-label="Jira key"]') as HTMLInputElement;
+
+      k.value = "ab";
+      k.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+      const options = () =>
+        Array.from(
+          dlg.querySelectorAll("ul[role='listbox'] li[role='option'] button"),
+        ) as HTMLElement[];
+      expect(options().map((b) => b.textContent?.trim())).toEqual([
+        "abc-1",
+        "abc-8",
+      ]); // substring match, most recent first
+
+      options()[1].dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await flush();
+      fixture.detectChanges();
+      expect(k.value).toBe("ABC-8"); // the pick applies the normalized key
+
+      k.value = "ab";
+      k.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+      k.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      await flush();
+      fixture.detectChanges();
+      expect(k.value).toBe("ABC-1"); // Enter applies the highlighted key
+    });
   });
 });

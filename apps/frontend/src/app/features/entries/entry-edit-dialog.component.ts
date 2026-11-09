@@ -26,7 +26,13 @@ import {
   toLocalIso,
 } from "../../core/time";
 import { reportFailure } from "../../shared/errors";
-import { DescriptionSuggestion, HLM_INPUT_CLASS } from "../../shared/description-suggestion.component";
+import {
+  DescriptionSuggestion,
+  HLM_INPUT_CLASS,
+} from "../../shared/description-suggestion.component";
+import {
+  JiraKeySuggestion,
+} from "../../shared/jira-key-suggestion.component";
 import { AppSettings } from "../settings/app-settings";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { TagPicker } from "../tags/tag-picker.component";
@@ -57,6 +63,7 @@ export interface EntryEditContext {
     HlmPopoverImports,
     NgIcon,
     DescriptionSuggestion,
+    JiraKeySuggestion,
     TagPicker,
     ProjectPicker,
   ],
@@ -80,12 +87,14 @@ export class EntryEditDialog {
   /** Jira mode: the optional key field (hidden when off; the stored key is untouched). */
   readonly jiraMode = this.settings.jiraMode;
   readonly jiraKey = signal(this.entry?.jiraKey ?? "");
+  readonly keyInputClass = HLM_INPUT_CLASS + " h-9";
   /** Non-empty and invalid: highlight; on save the key is dropped, the rest saves. */
   readonly jiraKeyInvalid = computed(
     () => this.jiraKey() !== "" && !isValidJiraKey(this.jiraKey()),
   );
-  onJiraKeyInput(v: string): void {
-    this.jiraKey.set(v);
+  /** Enter with the list open applies the highlighted key. */
+  onJiraKeyEnter(key: string | null): void {
+    if (key !== null) this.jiraKey.set(key);
   }
   readonly desc = signal(this.entry?.description ?? "");
   /** Add mode: seeded with the day's append point so it is visible and editable. */
