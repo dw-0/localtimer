@@ -205,6 +205,17 @@ describe("groupedByDay", () => {
     expect(byKey.get("ABC-2")?.entries).toHaveLength(1);
     expect(byKey.get(null)?.entries).toHaveLength(1);
   });
+  it("mode on: a group never contains entries with two different jira keys", () => {
+    const days = groupedByDay([
+      entry({ id: 1, jiraKey: "ABC-1" }),
+      entry({ id: 2, jiraKey: "ABC-2", startedAt: "2026-10-02T09:30:00+02:00" }),
+      entry({ id: 3, jiraKey: "ABC-1", startedAt: "2026-10-02T10:00:00+02:00" }),
+      entry({ id: 4 }),
+    ]);
+    for (const g of days[0].groups) {
+      expect(new Set(g.entries.map((e) => e.jiraKey)).size).toBe(1);
+    }
+  });
   it("mode-off seam (includeJiraKey=false): differing jira keys stay in one group", () => {
     const days = groupedByDay(
       [
@@ -216,6 +227,18 @@ describe("groupedByDay", () => {
     expect(days[0].groups).toHaveLength(1);
     expect(days[0].groups[0].entries.map((e) => e.id)).toEqual([2, 1]);
     expect(days[0].groups[0].totalSeconds).toBe(7200);
+  });
+  it("mode off (includeJiraKey=false): identical description + project + tags group together regardless of key", () => {
+    const days = groupedByDay(
+      [
+        entry({ id: 1, jiraKey: "ABC-1" }),
+        entry({ id: 2, jiraKey: "ABC-2", startedAt: "2026-10-02T09:30:00+02:00" }),
+        entry({ id: 3, jiraKey: null, startedAt: "2026-10-02T10:00:00+02:00" }),
+      ],
+      false,
+    );
+    expect(days[0].groups).toHaveLength(1);
+    expect(days[0].groups[0].entries.map((e) => e.id)).toEqual([3, 2, 1]);
   });
   it("returns an empty list for no entries", () => {
     expect(groupedByDay([])).toEqual([]);

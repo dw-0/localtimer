@@ -47,6 +47,7 @@ import { dayLabel, durationHms } from "../../core/time";
 import { reportFailure, safeRun } from "../../shared/errors";
 import { ReferenceCreateDialog } from "../../shared/reference-create-dialog.component";
 import { ProjectBadge } from "../projects/project-badge.component";
+import { AppSettings } from "../settings/app-settings";
 import { TagChip } from "../tags/tag-chip.component";
 import { Timer } from "../timer/timer";
 import { EntryEditDialog } from "./entry-edit-dialog.component";
@@ -142,6 +143,7 @@ export interface RefTarget {
 })
 export class EntryList {
   readonly store = inject(TimeStore);
+  private readonly settings = inject(AppSettings);
   private readonly entries = inject(EntriesService);
   private readonly dialog = inject(HlmDialogService);
   private readonly timer = inject(Timer);
@@ -387,7 +389,11 @@ export class EntryList {
     await this.store.refresh();
   }
 
-  readonly days = computed(() => groupedByDay(this.store.entries()));
+  readonly days = computed(() =>
+    // Grouping follows visibility: the jira key is part of the group identity
+    // only while the mode (and thus the key) is visible.
+    groupedByDay(this.store.entries(), this.settings.jiraMode()),
+  );
   readonly dayLabel = dayLabel;
 
   /** Per-day summary, same 00:00:00 format. */

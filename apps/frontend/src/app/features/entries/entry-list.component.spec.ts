@@ -2701,6 +2701,44 @@ describe("EntryList", () => {
       expect(rows[1].textContent).toContain("ABC-1");
     });
 
+    it("mode off: entries differing only by jira key merge into one group", async () => {
+      await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work", "ABC-1");
+      await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work", "ABC-2");
+
+      const el = (await createList()).nativeElement as HTMLElement;
+      const day = el.querySelector("section") as HTMLElement;
+      const groups = day.querySelectorAll("[data-group]");
+      expect(groups).toHaveLength(1); // pre-feature identity: desc + project + tags
+      expect(
+        groups[0].querySelector('button[aria-label^="Show or hide"]')
+          ?.textContent?.trim(),
+      ).toBe("2"); // merged children
+      expect(groups[0].textContent).toContain("01:00:00"); // summed 1800 + 1800
+    });
+
+    it("flipping jiraMode re-groups the open list live (split, then merge, then split)", async () => {
+      await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work", "ABC-1");
+      await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work", "ABC-2");
+
+      const fixture = await createList(); // mode off: one merged group
+      const el = fixture.nativeElement as HTMLElement;
+      let day = el.querySelector("section") as HTMLElement;
+      expect(day.querySelectorAll("[data-group]")).toHaveLength(1);
+      expect(day.querySelectorAll("[data-entry-row]")).toHaveLength(0);
+
+      settings.setJiraMode(true);
+      fixture.detectChanges(); // re-split: the hidden key re-enters the identity
+      day = el.querySelector("section") as HTMLElement;
+      expect(day.querySelectorAll("[data-group]")).toHaveLength(0);
+      expect(day.querySelectorAll("[data-entry-row]")).toHaveLength(2);
+
+      settings.setJiraMode(false);
+      fixture.detectChanges(); // merge again
+      day = el.querySelector("section") as HTMLElement;
+      expect(day.querySelectorAll("[data-group]")).toHaveLength(1);
+      expect(day.querySelectorAll("[data-entry-row]")).toHaveLength(0);
+    });
+
     it("dialog: mode on, picking a suggestion adopts its key and saves it", async () => {
       settings.setJiraMode(true);
       await seedEntry(exec, "deep work", isoAt(1, "09:00"), 3600, undefined, "ABC-8");
