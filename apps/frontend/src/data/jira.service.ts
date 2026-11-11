@@ -1,0 +1,146 @@
+import { Injectable } from "@angular/core";
+import { invoke } from "@tauri-apps/api/core";
+
+/**
+ * Jira REST connection (Phase 1). All HTTP runs in the Rust backend — the
+ * PAT never touches the frontend, SQLite, logs, or crash reports. The
+ * frontend only ever sees the user summary and structured errors.
+ *
+ * The instance serves API v2 only (`/rest/api/3` is empty there); the base
+ * URL is the Jira root (e.g. https://jira.example.com) and the
+ * backend appends /rest/api/2/...
+ */
+
+/** User summary from GET /rest/api/2/myself. */
+export interface JiraUser {
+  name: string | null;
+  displayName: string | null;
+  email: string | null;
+  timeZone: string | null;
+  /**
+   * avatarUrls["48x48"]; best-effort — the instance SSO may 401 the image
+   * in the webview, where the UI falls back to an initial-letter circle.
+   */
+  avatarUrl: string | null;
+}
+
+/** Issue summary from GET /rest/api/2/issue/{key} (for the sync dialog). */
+export interface IssueSummary {
+  key: string;
+  summary: string | null;
+  issueType: string | null;
+  status: string | null;
+}
+
+/** What `jira_pat_status` may reveal: state and at most the last four chars. */
+export interface PatStatus {
+  connected: boolean;
+  last4: string | null;
+}
+
+/**
+ * Machine-readable failure kinds, mapped in Rust (design §4.4):
+ * 401 → invalidPat, 403 → forbidden, 404/issue → issueNotFound,
+ * connect/TLS → network, plus the local checks (badBase, noPat, keychain)
+ * and everything else (server).
+ */
+export type JiraErrorKind =
+  | "badBase"
+  | "noPat"
+  | "keychain"
+  | "invalidPat"
+  | "forbidden"
+  | "issueNotFound"
+  | "network"
+  | "server";
+
+/** Rejection payload of the Jira commands: static message, no token data. */
+export interface JiraError {
+  kind: JiraErrorKind;
+  message: string;
+}
+
+const JIRA_ERROR_KINDS: readonly JiraErrorKind[] = [
+  "badBase",
+  "noPat",
+  "keychain",
+  "invalidPat",
+  "forbidden",
+  "issueNotFound",
+  "network",
+  "server",
+];
+
+/** True when an invoke rejection carries the structured Jira error shape. */
+export function isJiraError(err: unknown): err is JiraError {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    JIRA_ERROR_KINDS.includes((err as JiraError).kind)
+  );
+}
+
+@Injectable({ providedIn: "root" })
+export class JiraService {
+  /** Connection state of the keychain PAT; never the token itself. */
+  patStatus(): Promise<PatStatus> {
+    return invoke<PatStatus>("jira_pat_status");
+  }
+
+  savePat(pat: string): Promise<void> {
+    return invoke("jira_save_pat", { pat });
+  }
+
+  deletePat(): Promise<void> {
+    return invoke("jira_delete_pat");
+  }
+
+  /**
+   * GET /myself against the given base. The PAT is read from the Keychain
+   * in Rust — a stored PAT is a precondition (see connect()).
+   */
+  testConnection(base: string): Promise<JiraUser> {
+    return invoke<JiraUser>("jira_test_connection", { base });
+  }
+
+  /**
+   * GET /issue/{key} — 200 = accessible (sub-tasks included). Used by the
+   * sync dialog to show the resolved summary/status before sending.
+   */
+  validateIssue(base: string, key: string): Promise<IssueSummary> {
+    return invoke<IssueSummary>("jira_validate_issue", { base, key });
+  }
+
+  /**
+   * The connected user's avatar as a data URL. The bytes are fetched in
+   * Rust with the Bearer PAT — a webview <img> cannot carry the header, so
+   * the instance answers its session-less request with a placeholder image
+   * (HTTP 200). `null` = no avatar on the profile → initial-letter circle.
+   */
+  getAvatar(base: string): Promise<string | null> {
+    return invoke<string | null>("jira_get_avatar", { base });
+  }
+
+  /**
+   * Test the connection with the given PAT and persist it only if it works:
+   * the PAT is stored first (the test command reads it from the Keychain in
+   * Rust), and removed again immediately when the test fails — a wrong
+   * token never sticks. Resolves with the /myself user summary.
+   */
+  async connect(base: string, pat: string): Promise<JiraUser> {
+    await this.savePat(pat);
+    try {
+      return await this.testConnection(base);
+    } catch (err) {
+      // Best effort: the wrong token must not stick; a failed cleanup is
+      // surfaced by the rethrown test error, not by a keychain message.
+      this.deletePat().catch(() => undefined);
+      throw err;
+    }
+  }
+
+  /** Remove the PAT from the Keychain (revocation itself happens in Jira). */
+  disconnect(): Promise<void> {
+    return this.deletePat();
+  }
+}

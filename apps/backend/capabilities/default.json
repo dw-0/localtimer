@@ -9,6 +9,7 @@
     "sql:allow-execute",
     "db-name",
     "db-transaction",
+    "jira",
     "dialog:allow-save",
     {
       "identifier": "fs:allow-write-text-file",

@@ -62,6 +62,62 @@ async fn db_transaction(
         .map_err(|e| tauri::Error::Io(std::io::Error::other(e)))
 }
 
+// Jira PAT storage — the token stays in the OS secret store (macOS
+// Keychain). The keychain service is the app bundle id, read from
+// tauri.conf.json at runtime so config and storage can never drift.
+// Errors are generic (see localtimer::jira) — nothing in an error path
+// may carry token material.
+#[tauri::command]
+fn jira_save_pat(app: AppHandle, pat: String) -> Result<(), String> {
+    let service = app.config().identifier.clone();
+    localtimer::jira::save_pat(&service, &pat)
+}
+
+#[tauri::command]
+fn jira_pat_status(app: AppHandle) -> Result<localtimer::jira::PatStatus, String> {
+    let service = app.config().identifier.clone();
+    localtimer::jira::pat_status(&service)
+}
+
+#[tauri::command]
+fn jira_delete_pat(app: AppHandle) -> Result<(), String> {
+    let service = app.config().identifier.clone();
+    localtimer::jira::delete_pat(&service)
+}
+
+// GET /rest/api/2/myself; the PAT is read from the keychain in Rust and
+// never crosses the command boundary. Errors are structured (JiraError)
+// so the settings pane can map 401/403/network per the design.
+#[tauri::command]
+async fn jira_test_connection(
+    app: AppHandle,
+    base: String,
+) -> Result<localtimer::jira::JiraUser, localtimer::jira::JiraError> {
+    localtimer::jira::test_connection(&app.config().identifier, &base).await
+}
+
+// GET /rest/api/2/issue/{key} for the sync dialog (key, summary, type, status).
+#[tauri::command]
+async fn jira_validate_issue(
+    app: AppHandle,
+    base: String,
+    key: String,
+) -> Result<localtimer::jira::IssueSummary, localtimer::jira::JiraError> {
+    localtimer::jira::validate_issue(&app.config().identifier, &base, &key).await
+}
+
+// The connected user's avatar as a data URL. Fetched in Rust with the Bearer
+// PAT because a webview <img> cannot carry the header (the instance would
+// answer its session-less request with a placeholder image, HTTP 200).
+// None = no avatar on the profile (UI falls back to initials).
+#[tauri::command]
+async fn jira_get_avatar(
+    app: AppHandle,
+    base: String,
+) -> Result<Option<String>, localtimer::jira::JiraError> {
+    localtimer::jira::get_avatar(&app.config().identifier, &base).await
+}
+
 // One window creation path: called from setup(), the tray "open" item,
 // and RunEvent::Reopen (macOS dock click). The label must stay "main" —
 // capabilities/default.json is scoped to it.
@@ -214,7 +270,10 @@ fn main() {
                 )
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![db_name, db_transaction])
+        .invoke_handler(tauri::generate_handler![
+            db_name, db_transaction, jira_save_pat, jira_pat_status, jira_delete_pat,
+            jira_test_connection, jira_validate_issue, jira_get_avatar
+        ])
         .setup(|app| {
             create_main_window(app.handle())?;
             setup_tray(app.handle())?;

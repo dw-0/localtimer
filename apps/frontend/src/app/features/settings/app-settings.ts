@@ -50,6 +50,12 @@ export class AppSettings {
   readonly weekendVisible = signal(true);
   /** Jira mode: an optional ticket key shown before the description. */
   readonly jiraMode = signal(false);
+  /** Jira instance root (https://...); the backend appends /rest/api/2.
+   *  Deliberately empty by default: the input is not prefilled with a company
+   *  instance, it shows a generic placeholder until the user types their own. */
+  readonly jiraBase = signal<string>("");
+  /** True once the first settings read has finished (or failed). */
+  readonly loaded = signal(false);
   /** Core working time in day-local seconds. */
   readonly coreWindow = computed<TimeWindow>(() => ({
     startSec: timeToSec(this.coreStart()),
@@ -61,7 +67,10 @@ export class AppSettings {
     // First paint follows the OS theme immediately; the stored value corrects
     // it once the async load resolves, so a saved `dark` user never flashes light.
     this.applyTheme();
-    safeRun("Failed to load settings", () => this.load());
+    safeRun("Failed to load settings", async () => {
+      await this.load();
+      this.loaded.set(true);
+    });
   }
 
   setTheme(theme: Theme): void {
@@ -111,6 +120,14 @@ export class AppSettings {
     );
   }
 
+  /** Persists the trimmed base URL; empty input is ignored (the default stays). */
+  setJiraBase(base: string): void {
+    const v = base.trim();
+    if (v === "") return;
+    this.jiraBase.set(v);
+    safeRun("Failed to save settings", () => this.settings.set("jiraBase", v));
+  }
+
   private async load(): Promise<void> {
     const [
       theme,
@@ -120,16 +137,17 @@ export class AppSettings {
       coreEnd,
       weekendVisible,
       jiraMode,
-    ] =
-      await Promise.all([
-        this.settings.get("theme"),
-        this.settings.get("accent"),
-        this.settings.get("timelineVariant"),
-        this.settings.get("coreStart"),
-        this.settings.get("coreEnd"),
-        this.settings.get("weekendVisible"),
-        this.settings.get("jiraMode"),
-      ]);
+      jiraBase,
+    ] = await Promise.all([
+      this.settings.get("theme"),
+      this.settings.get("accent"),
+      this.settings.get("timelineVariant"),
+      this.settings.get("coreStart"),
+      this.settings.get("coreEnd"),
+      this.settings.get("weekendVisible"),
+      this.settings.get("jiraMode"),
+      this.settings.get("jiraBase"),
+    ]);
     if (isTheme(theme)) this.theme.set(theme);
     if (accent !== null && ACCENT_OPTIONS.some((a) => a.value === accent)) {
       this.accent.set(accent as Accent);
@@ -147,6 +165,9 @@ export class AppSettings {
     }
     if (weekendVisible === "0") this.weekendVisible.set(false);
     if (jiraMode === "1") this.jiraMode.set(true);
+    if (typeof jiraBase === "string" && jiraBase.trim() !== "") {
+      this.jiraBase.set(jiraBase);
+    }
     this.applyTheme();
     this.applyAccent();
   }

@@ -61,3 +61,746 @@ pub mod tray {
         }
     }
 }
+
+/// Jira Personal Access Token storage. The PAT lives only in the OS secret
+/// store (macOS Keychain via the `keyring` crate; DPAPI / Secret Service on
+/// other platforms) and never touches the frontend, SQLite, or logs.
+///
+/// Keychain entry: service = the app bundle id (read from tauri.conf.json at
+/// runtime by the commands in main.rs), user = `PAT_USER`.
+pub mod jira {
+    use serde::{Deserialize, Serialize};
+    use std::sync::OnceLock;
+    use std::time::Duration;
+
+    pub const PAT_USER: &str = "jira.pat";
+
+    /// The instance does not serve API v3 (`/rest/api/3` is empty/404 there);
+    /// v2 is the live, verified endpoint for `/myself` and issue resources.
+    pub const API_VERSION: &str = "2";
+
+    /// What `jira_pat_status` may reveal: connection state and at most the
+    /// last four characters of the token. Never the token itself.
+    #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+    pub struct PatStatus {
+        pub connected: bool,
+        pub last4: Option<String>,
+    }
+
+    /// Overwrite-safe save of the PAT into the keychain entry.
+    pub fn save_pat(service: &str, pat: &str) -> Result<(), String> {
+        let pat = pat.trim();
+        if pat.is_empty() {
+            return Err("PAT must not be empty".to_string());
+        }
+        let entry = keyring::Entry::new(service, PAT_USER).map_err(|_| keychain_error("save"))?;
+        entry.set_password(pat).map_err(|_| keychain_error("save"))
+    }
+
+    /// Connection state plus last four characters of the stored PAT, if any.
+    pub fn pat_status(service: &str) -> Result<PatStatus, String> {
+        let entry = keyring::Entry::new(service, PAT_USER).map_err(|_| keychain_error("status"))?;
+        match entry.get_password() {
+            Ok(pat) => {
+                let last4: String = pat.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+                Ok(PatStatus {
+                    connected: true,
+                    last4: Some(last4),
+                })
+            }
+            Err(e) if is_missing(&e) => Ok(PatStatus {
+                connected: false,
+                last4: None,
+            }),
+            Err(_) => Err(keychain_error("status")),
+        }
+    }
+
+    /// Removes the keychain entry; a missing entry is not an error.
+    pub fn delete_pat(service: &str) -> Result<(), String> {
+        let entry = keyring::Entry::new(service, PAT_USER).map_err(|_| keychain_error("delete"))?;
+        match entry.delete_credential() {
+            Ok(()) => Ok(()),
+            Err(e) if is_missing(&e) => Ok(()),
+            Err(_) => Err(keychain_error("delete")),
+        }
+    }
+
+    fn is_missing(e: &keyring::Error) -> bool {
+        matches!(e, keyring::Error::NoEntry)
+    }
+
+    // Generic messages on purpose: raw keychain errors are never surfaced
+    // (or logged) — nothing in an error path may carry token material.
+    fn keychain_error(op: &str) -> String {
+        format!("keychain {op} failed")
+    }
+
+    // ------------------------------------------------------------------
+    // Connection: all Jira HTTP runs here, in Rust, so the PAT never
+    // reaches the frontend, SQLite, logs, or crash reports.
+    // ------------------------------------------------------------------
+
+    /// Machine-readable failure kind the UI can act on; the message is a
+    /// static, already-mapped string — no server payload, no token material.
+    #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+    #[serde(rename_all = "camelCase")]
+    pub enum JiraErrorKind {
+        /// Base URL does not start with `https://` (rejected pre-network).
+        BadBase,
+        /// No PAT stored in the keychain.
+        NoPat,
+        /// Keychain access itself failed.
+        Keychain,
+        /// HTTP 401 — invalid or expired PAT.
+        InvalidPat,
+        /// HTTP 403 — token lacks permission (browse / log work).
+        Forbidden,
+        /// HTTP 404 on `/issue/{key}` — not found or no access.
+        IssueNotFound,
+        /// Network / TLS failure (or timeout) — no connection.
+        Network,
+        /// Anything else (other status, unparseable response, 5xx).
+        Server,
+    }
+
+    /// Structured error for the Jira commands. Messages are static per kind
+    /// (design §4.4 mapping); the UI may display `message` directly and/or
+    /// branch on `kind`.
+    #[derive(Clone, Serialize, PartialEq, Eq)]
+    pub struct JiraError {
+        pub kind: JiraErrorKind,
+        pub message: String,
+    }
+
+    impl JiraError {
+        fn new(kind: JiraErrorKind) -> Self {
+            let message = match kind {
+                JiraErrorKind::BadBase => "Base URL must start with https://",
+                JiraErrorKind::NoPat => "No token stored — enter a Personal Access Token",
+                JiraErrorKind::Keychain => "Keychain access failed",
+                JiraErrorKind::InvalidPat => "Invalid or expired PAT",
+                JiraErrorKind::Forbidden => "Token lacks permission (needs *browse projects* + *log work*)",
+                JiraErrorKind::IssueNotFound => "Issue not found or no access",
+                JiraErrorKind::Network => "No connection",
+                JiraErrorKind::Server => "Unexpected response from Jira",
+            };
+            Self {
+                kind,
+                message: message.to_string(),
+            }
+        }
+
+        fn from_status(status: u16, is_issue: bool) -> Self {
+            let kind = match status {
+                401 => JiraErrorKind::InvalidPat,
+                403 => JiraErrorKind::Forbidden,
+                // A 404 on /myself is a misconfigured base, not "no issue".
+                404 if is_issue => JiraErrorKind::IssueNotFound,
+                _ => JiraErrorKind::Server,
+            };
+            Self::new(kind)
+        }
+    }
+
+    impl std::fmt::Display for JiraErrorKind {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "{:?}", self)
+        }
+    }
+
+    impl std::fmt::Display for JiraError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            // Never include the base URL or any server data in logs.
+            write!(f, "jira {}: {}", self.kind, self.message)
+        }
+    }
+
+    impl std::fmt::Debug for JiraError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "JiraError({:?})", self.kind)
+        }
+    }
+
+    /// User summary returned by `jira_test_connection` (GET `/myself`).
+    /// `avatarUrl` is `avatarUrls["48x48"]`; best-effort — the instance SSO
+    /// may 401 it in the webview, where the UI falls back to initials.
+    #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+    #[serde(rename_all = "camelCase")]
+    pub struct JiraUser {
+        pub name: Option<String>,
+        pub display_name: Option<String>,
+        pub email: Option<String>,
+        pub time_zone: Option<String>,
+        pub avatar_url: Option<String>,
+    }
+
+    /// Issue summary returned by `jira_validate_issue` (GET `/issue/{key}`)
+    /// for the sync dialog (design §4.4).
+    #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+    #[serde(rename_all = "camelCase")]
+    pub struct IssueSummary {
+        pub key: String,
+        pub summary: Option<String>,
+        pub issue_type: Option<String>,
+        pub status: Option<String>,
+    }
+
+    /// Sanity check + normalization: the base must start with `https://`
+    /// — rejected before any network call so the PAT can never be proxied
+    /// to an arbitrary host over plain HTTP. Trailing slashes are stripped
+    /// so `/rest/api/2` joins cleanly.
+    pub fn normalize_base(base: &str) -> Result<String, JiraError> {
+        let base = base.trim();
+        if !base.starts_with("https://") {
+            return Err(JiraError::new(JiraErrorKind::BadBase));
+        }
+        Ok(base.trim_end_matches('/').to_string())
+    }
+
+    /// The stored PAT, or a structured error distinguishing "none stored"
+    /// from a keychain failure. The token itself never leaves this module
+    /// except as an `Authorization: Bearer` header.
+    fn read_pat(service: &str) -> Result<String, JiraError> {
+        let entry =
+            keyring::Entry::new(service, PAT_USER).map_err(|_| JiraError::new(JiraErrorKind::Keychain))?;
+        match entry.get_password() {
+            Ok(pat) => Ok(pat),
+            Err(e) if is_missing(&e) => Err(JiraError::new(JiraErrorKind::NoPat)),
+            Err(_) => Err(JiraError::new(JiraErrorKind::Keychain)),
+        }
+    }
+
+    /// One shared client (connection pooling); bounded so a dead network
+    /// cannot hang the UI indefinitely.
+    fn client() -> &'static reqwest::Client {
+        static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+        CLIENT.get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(15))
+                .build()
+                .expect("reqwest client build")
+        })
+    }
+
+    /// GET with Bearer PAT; `Ok(value)` on 2xx, `Err(JiraError)` mapped from
+    /// the status code otherwise. Never inspects or reports the body of a
+    /// failed response.
+    async fn get_json(client: &reqwest::Client, url: &str, pat: &str, is_issue: bool) -> Result<serde_json::Value, JiraError> {
+        let res = client
+            .get(url)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {pat}"))
+            .send()
+            .await
+            .map_err(|_| JiraError::new(JiraErrorKind::Network))?;
+        let status = res.status().as_u16();
+        if !res.status().is_success() {
+            return Err(JiraError::from_status(status, is_issue));
+        }
+        res.json::<serde_json::Value>()
+            .await
+            .map_err(|_| JiraError::new(JiraErrorKind::Server))
+    }
+
+    /// Parse the `/myself` response (pure — testable without network).
+    pub fn parse_myself(value: &serde_json::Value) -> Result<JiraUser, JiraError> {
+        #[derive(Deserialize)]
+        struct Myself {
+            name: Option<String>,
+            #[serde(rename = "displayName")]
+            display_name: Option<String>,
+            #[serde(rename = "emailAddress")]
+            email: Option<String>,
+            #[serde(rename = "timeZone")]
+            time_zone: Option<String>,
+            #[serde(rename = "avatarUrls")]
+            avatar_urls: Option<std::collections::BTreeMap<String, String>>,
+        }
+        let m: Myself =
+            serde_json::from_value(value.clone()).map_err(|_| JiraError::new(JiraErrorKind::Server))?;
+        let avatar_url = m
+            .avatar_urls
+            .as_ref()
+            .and_then(|a| a.get("48x48"))
+            .cloned();
+        Ok(JiraUser {
+            name: m.name,
+            display_name: m.display_name,
+            email: m.email,
+            time_zone: m.time_zone,
+            avatar_url,
+        })
+    }
+
+    /// Parse the `/issue/{key}` response into its UI summary (pure).
+    pub fn parse_issue(value: &serde_json::Value) -> Result<IssueSummary, JiraError> {
+        #[derive(Deserialize)]
+        struct Issue {
+            key: String,
+            summary: Option<String>,
+            fields: Option<Fields>,
+        }
+        #[derive(Deserialize)]
+        struct Fields {
+            issuetype: Option<Named>,
+            status: Option<Named>,
+        }
+        #[derive(Deserialize)]
+        struct Named {
+            name: Option<String>,
+        }
+        let i: Issue =
+            serde_json::from_value(value.clone()).map_err(|_| JiraError::new(JiraErrorKind::Server))?;
+        let fields = i.fields.unwrap_or(Fields {
+            issuetype: None,
+            status: None,
+        });
+        Ok(IssueSummary {
+            key: i.key,
+            summary: i.summary,
+            issue_type: fields.issuetype.and_then(|n| n.name),
+            status: fields.status.and_then(|n| n.name),
+        })
+    }
+
+    /// `jira_test_connection`: GET `/myself` against the given base; the PAT
+    /// is read from the keychain here, in Rust. `Ok` = valid connection, and
+    /// the caller's stored PAT is the one that worked.
+    pub async fn test_connection(service: &str, base: &str) -> Result<JiraUser, JiraError> {
+        let base = normalize_base(base)?;
+        let pat = read_pat(service)?;
+        let url = format!("{base}/rest/api/{API_VERSION}/myself");
+        let value = get_json(client(), &url, &pat, false).await?;
+        parse_myself(&value)
+    }
+
+    /// `jira_validate_issue`: GET `/issue/{key}`; 200 = accessible (sub-tasks
+    /// included), 404 → IssueNotFound. PAT read from the keychain in Rust.
+    pub async fn validate_issue(service: &str, base: &str, key: &str) -> Result<IssueSummary, JiraError> {
+        let base = normalize_base(base)?;
+        let pat = read_pat(service)?;
+        let url = format!("{base}/rest/api/{API_VERSION}/issue/{key}");
+        let value = get_json(client(), &url, &pat, true).await?;
+        parse_issue(&value)
+    }
+
+    // -- Avatar ------------------------------------------------------------
+    // A webview <img> cannot carry the Authorization header, so the instance
+    // answers its session-less avatar request with a generic placeholder
+    // image and HTTP 200. The bytes are therefore fetched here, with the
+    // Bearer PAT, and handed over as a data URL (image bytes are not the
+    // token, so the PAT constraint holds).
+
+    /// The avatar id out of a `secure/useravatar` URL — both query shapes
+    /// occur: `?ownerId=…&avatarId=42` (Cloud) and `?size=x48&id=12345`
+    /// (some DC builds). Pure.
+    pub fn avatar_id(url: &str) -> Option<String> {
+        let query = url.split_once('?').map(|(_, q)| q)?;
+        let mut plain_id = None;
+        for pair in query.split('&') {
+            let (k, v) = pair.split_once('=')?;
+            if k == "avatarId" {
+                return Some(v.to_string());
+            }
+            if k == "id" {
+                plain_id = Some(v.to_string());
+            }
+        }
+        plain_id
+    }
+
+    /// True for `image/*` MIME types (the leading token of a Content-Type).
+    pub fn is_image_mime(mime: &str) -> bool {
+        mime.starts_with("image/")
+    }
+
+    /// Data URL for the webview `<img>` (CSP `img-src` already allows `data:`).
+    pub fn image_data_url(mime: &str, bytes: &[u8]) -> String {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        format!("data:{mime};base64,{}", STANDARD.encode(bytes))
+    }
+
+    /// Join an avatar link to the base when it is relative (the `/avatar`
+    /// list returns paths like `/avatars/thumbnails/42/48`); absolute URLs
+    /// pass through. Pure.
+    pub fn resolve_avatar_url(base: &str, url: &str) -> String {
+        if url.starts_with("http://") || url.starts_with("https://") {
+            return url.to_string();
+        }
+        if let Some(rest) = url.strip_prefix('/') {
+            format!("{base}/{rest}")
+        } else {
+            format!("{base}/{url}")
+        }
+    }
+
+    /// Image URL of one `/rest/api/2/avatar` list entry: the 48px thumbnail
+    /// link first, then the base avatar link. Pure.
+    pub fn avatar_entry_url(entry: &serde_json::Value) -> Option<String> {
+        let links = entry.get("links")?;
+        links
+            .get("thumbnails")
+            .and_then(|t| t.get("48"))
+            .or_else(|| links.get("avatar"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    }
+
+    /// Candidate image URLs in fetch order (pure): the `/myself` avatarUrl,
+    /// then the thumbnail link of the matching `/rest/api/2/avatar` entry.
+    pub fn avatar_candidates(
+        myself: &serde_json::Value,
+        avatar_list: Option<&serde_json::Value>,
+    ) -> Vec<String> {
+        let mut out = Vec::new();
+        let Some(avatar_url) = myself
+            .get("avatarUrls")
+            .and_then(|a| a.get("48x48"))
+            .and_then(|v| v.as_str())
+        else {
+            return out; // no avatar on the profile
+        };
+        out.push(avatar_url.to_string());
+        if let Some(id) = avatar_id(avatar_url) {
+            for entry in avatar_list.and_then(|l| l.as_array()).into_iter().flatten() {
+                let entry_id = entry.get("id").and_then(|v| v.as_i64()).map(|n| n.to_string());
+                if entry_id.as_deref() == Some(id.as_str()) {
+                    if let Some(url) = avatar_entry_url(entry) {
+                        out.push(url);
+                    }
+                    break;
+                }
+            }
+        }
+        out
+    }
+
+    /// GET image bytes with the Bearer PAT. A non-image success (login HTML,
+    /// error pages) is a Server error — it must not be rendered.
+    async fn get_image(client: &reqwest::Client, url: &str, pat: &str) -> Result<String, JiraError> {
+        let res = client
+            .get(url)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {pat}"))
+            .send()
+            .await
+            .map_err(|_| JiraError::new(JiraErrorKind::Network))?;
+        let status = res.status().as_u16();
+        if !res.status().is_success() {
+            return Err(JiraError::from_status(status, false));
+        }
+        let mime = res
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(|ct| ct.split(';').next().unwrap_or("").trim().to_string())
+            .unwrap_or_default();
+        if !is_image_mime(&mime) {
+            return Err(JiraError::new(JiraErrorKind::Server));
+        }
+        let bytes = res
+            .bytes()
+            .await
+            .map_err(|_| JiraError::new(JiraErrorKind::Network))?;
+        Ok(image_data_url(&mime, &bytes))
+    }
+
+    /// `jira_get_avatar`: the avatar of the connected user as a data URL.
+    /// `Ok(None)` = no avatar on the profile (UI shows the initial-letter
+    /// circle); a failed `/avatar` listing is not fatal — the direct URL may
+    /// still work. PAT read from the keychain in Rust.
+    pub async fn get_avatar(service: &str, base: &str) -> Result<Option<String>, JiraError> {
+        let base = normalize_base(base)?;
+        let pat = read_pat(service)?;
+
+        let myself = get_json(
+            client(),
+            &format!("{base}/rest/api/{API_VERSION}/myself"),
+            &pat,
+            false,
+        )
+        .await?;
+        let avatar_list = get_json(
+            client(),
+            &format!("{base}/rest/api/{API_VERSION}/avatar"),
+            &pat,
+            false,
+        )
+        .await
+        .ok();
+        let candidates = avatar_candidates(&myself, avatar_list.as_ref());
+        if candidates.is_empty() {
+            return Ok(None);
+        }
+
+        let mut last_err = None;
+        for candidate in candidates {
+            let url = resolve_avatar_url(&base, &candidate);
+            match get_image(client(), &url, &pat).await {
+                Ok(url) => return Ok(Some(url)),
+                Err(err) => last_err = Some(err),
+            }
+        }
+        Err(last_err.unwrap_or_else(|| JiraError::new(JiraErrorKind::Server)))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn save_rejects_empty_pat() {
+            assert!(save_pat("localtimer.jira.test", "   ").is_err());
+        }
+
+        /// Real keychain round-trip. Ignored by default: it touches the
+        /// user's Keychain and triggers an OS consent dialog on first read.
+        /// Run manually: `cargo test -- --ignored --nocapture`
+        #[test]
+        #[ignore = "touches the real keychain (OS consent dialog)"]
+        fn keychain_round_trip() {
+            let service = "localtimer.jira.test";
+            let pat = "abcdEF1234567890";
+            delete_pat(service).unwrap();
+            let st = pat_status(service).unwrap();
+            assert!(!st.connected);
+            assert_eq!(st.last4, None);
+
+            save_pat(service, pat).unwrap();
+            // overwrite-safe: saving twice must not error
+            save_pat(service, "xyzwAB1234567890").unwrap();
+            let st = pat_status(service).unwrap();
+            assert!(st.connected);
+            assert_eq!(st.last4.as_deref(), Some("7890"));
+            assert_ne!(st.last4.as_deref(), Some(pat));
+
+            delete_pat(service).unwrap();
+            delete_pat(service).unwrap(); // idempotent
+            let st = pat_status(service).unwrap();
+            assert!(!st.connected);
+            assert_eq!(st.last4, None);
+        }
+
+        #[test]
+        fn client_builds_with_a_timeout() {
+            // Exercises the OnceLock initialization (rustls provider wiring)
+            // without touching the network — a missing crypto provider
+            // would panic here rather than at first request.
+            let _ = client();
+        }
+
+        #[test]
+        fn normalize_base_requires_https_and_strips_trailing_slashes() {
+            assert_eq!(
+                normalize_base("https://jira.example.com").as_deref(),
+                Ok("https://jira.example.com")
+            );
+            assert_eq!(
+                normalize_base("https://jira.example.com/").as_deref(),
+                Ok("https://jira.example.com")
+            );
+            assert_eq!(
+                normalize_base("  https://x.atlassian.net  ").as_deref(),
+                Ok("https://x.atlassian.net")
+            );
+            // Plain HTTP and non-URLs are rejected before any network call.
+            for bad in ["http://jira.example.com", "jira.example.com", "", "   ", "https:", "ftp://x"] {
+                let err = normalize_base(bad).unwrap_err();
+                assert_eq!(err.kind, JiraErrorKind::BadBase, "bad base: {bad:?}");
+            }
+        }
+
+        #[test]
+        fn status_mapping_follows_the_design_error_table() {
+            assert_eq!(JiraError::from_status(401, false).kind, JiraErrorKind::InvalidPat);
+            assert_eq!(JiraError::from_status(401, true).kind, JiraErrorKind::InvalidPat);
+            assert_eq!(JiraError::from_status(403, false).kind, JiraErrorKind::Forbidden);
+            assert_eq!(JiraError::from_status(403, true).kind, JiraErrorKind::Forbidden);
+            // 404 means "issue not found or no access" only on the issue endpoint.
+            assert_eq!(JiraError::from_status(404, true).kind, JiraErrorKind::IssueNotFound);
+            assert_eq!(JiraError::from_status(404, false).kind, JiraErrorKind::Server);
+            assert_eq!(JiraError::from_status(500, true).kind, JiraErrorKind::Server);
+            assert_eq!(JiraError::from_status(503, false).kind, JiraErrorKind::Server);
+        }
+
+        #[test]
+        fn error_messages_are_static_per_kind() {
+            let e = JiraError::new(JiraErrorKind::InvalidPat);
+            assert_eq!(e.message, "Invalid or expired PAT");
+            let e = JiraError::new(JiraErrorKind::Network);
+            assert_eq!(e.message, "No connection");
+            let e = JiraError::new(JiraErrorKind::IssueNotFound);
+            assert_eq!(e.message, "Issue not found or no access");
+            // Display must never carry token material — kind + static message only.
+            let e = JiraError::new(JiraErrorKind::InvalidPat);
+            let shown = format!("{e}");
+            assert!(!shown.contains("Bearer"));
+            assert!(shown.contains("InvalidPat"));
+        }
+
+        #[test]
+        fn parses_myself_from_the_live_instance_shape() {
+            let value: serde_json::Value = serde_json::from_str(
+                r#"{
+                    "self": "https://jira.example.com/rest/api/2/myself",
+                    "name": "jdoe",
+                    "displayName": "Doe, Jane",
+                    "emailAddress": "jane.doe@example.com",
+                    "active": true,
+                    "timeZone": "Europe/Berlin",
+                    "avatarUrls": {
+                        "16x16": "https://jira.example.com/secure/useravatar?size=x16&id=1",
+                        "48x48": "https://jira.example.com/secure/useravatar?size=x48&id=1"
+                    }
+                }"#,
+            )
+            .unwrap();
+            let user = parse_myself(&value).unwrap();
+            assert_eq!(user.name.as_deref(), Some("jdoe"));
+            assert_eq!(user.display_name.as_deref(), Some("Doe, Jane"));
+            assert_eq!(user.email.as_deref(), Some("jane.doe@example.com"));
+            assert_eq!(user.time_zone.as_deref(), Some("Europe/Berlin"));
+            assert_eq!(
+                user.avatar_url.as_deref(),
+                Some("https://jira.example.com/secure/useravatar?size=x48&id=1")
+            );
+        }
+
+        #[test]
+        fn parses_myself_without_avatars() {
+            let value: serde_json::Value =
+                serde_json::from_str(r#"{"name": "U", "displayName": "U"}"#).unwrap();
+            let user = parse_myself(&value).unwrap();
+            assert_eq!(user.avatar_url, None);
+            assert_eq!(user.email, None);
+        }
+
+        #[test]
+        fn parses_issue_summary_from_the_live_instance_shape() {
+            let value: serde_json::Value = serde_json::from_str(
+                r#"{
+                    "id": "20004",
+                    "key": "TPROJ-6023",
+                    "summary": "Scan migration rollout",
+                    "fields": {
+                        "issuetype": {"id": "10002", "name": "Task", "subtask": false},
+                        "status": {"id": "1", "name": "To Do"}
+                    }
+                }"#,
+            )
+            .unwrap();
+            let issue = parse_issue(&value).unwrap();
+            assert_eq!(issue.key, "TPROJ-6023");
+            assert_eq!(issue.summary.as_deref(), Some("Scan migration rollout"));
+            assert_eq!(issue.issue_type.as_deref(), Some("Task"));
+            assert_eq!(issue.status.as_deref(), Some("To Do"));
+        }
+
+        #[test]
+        fn resolve_avatar_url_joins_relative_paths_only() {
+            let base = "https://jira.example.com";
+            assert_eq!(
+                resolve_avatar_url(base, "/avatars/thumbnails/42/48"),
+                "https://jira.example.com/avatars/thumbnails/42/48"
+            );
+            // relative without a leading slash still joins cleanly
+            assert_eq!(
+                resolve_avatar_url(base, "avatars/images/42"),
+                "https://jira.example.com/avatars/images/42"
+            );
+            assert_eq!(
+                resolve_avatar_url(base, "https://other.example/img.png"),
+                "https://other.example/img.png"
+            );
+        }
+
+        #[test]
+        fn unparseable_responses_map_to_server_errors() {
+            let v: serde_json::Value = serde_json::json!({"noKeyHere": true});
+            assert_eq!(parse_issue(&v).unwrap_err().kind, JiraErrorKind::Server);
+            let v: serde_json::Value = serde_json::json!("just a string");
+            assert_eq!(parse_myself(&v).unwrap_err().kind, JiraErrorKind::Server);
+        }
+
+        #[test]
+        fn avatar_id_parses_both_query_shapes() {
+            // Cloud shape
+            assert_eq!(
+                avatar_id("https://jira.example.com/secure/useravatar?ownerId=JIRAUSER12345&avatarId=42"),
+                Some("42".to_string())
+            );
+            // DC shape (plain id=)
+            assert_eq!(
+                avatar_id("https://jira.example.com/secure/useravatar?size=x48&id=1"),
+                Some("1".to_string())
+            );
+            // avatarId wins when both are present
+            assert_eq!(
+                avatar_id("https://x/secure/useravatar?size=x48&id=7&avatarId=42"),
+                Some("42".to_string())
+            );
+            assert_eq!(avatar_id("https://x/secure/useravatar?size=x48"), None);
+            assert_eq!(avatar_id("https://x/secure/useravatar"), None);
+        }
+
+        #[test]
+        fn image_mime_check_and_data_url() {
+            assert!(is_image_mime("image/png"));
+            assert!(is_image_mime("image/jpeg"));
+            assert!(is_image_mime("image/svg+xml"));
+            assert!(!is_image_mime("text/html"));
+            assert!(!is_image_mime(""));
+            // PNG header bytes → the well-known base64 prefix
+            let png_header: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+            assert_eq!(image_data_url("image/png", &png_header), "data:image/png;base64,iVBORw0KGgo=");
+        }
+
+        #[test]
+        fn avatar_entry_url_prefers_the_48_thumbnail() {
+            let entry: serde_json::Value = serde_json::json!({
+                "id": 12345,
+                "links": {
+                    "avatar": "/avatars/images/12345",
+                    "thumbnails": { "16": "/avatars/thumbnails/12345/16", "48": "/avatars/thumbnails/12345/48" }
+                }
+            });
+            assert_eq!(avatar_entry_url(&entry).as_deref(), Some("/avatars/thumbnails/12345/48"));
+            let entry: serde_json::Value = serde_json::json!({
+                "id": 12345,
+                "links": { "avatar": "/avatars/images/12345" }
+            });
+            assert_eq!(avatar_entry_url(&entry).as_deref(), Some("/avatars/images/12345"));
+            let entry: serde_json::Value = serde_json::json!({ "id": 12345 });
+            assert_eq!(avatar_entry_url(&entry), None);
+        }
+
+        #[test]
+        fn avatar_candidates_order_and_matching() {
+            let myself: serde_json::Value = serde_json::json!({
+                "avatarUrls": { "48x48": "https://j/secure/useravatar?ownerId=J1&avatarId=42" }
+            });
+            let list: serde_json::Value = serde_json::json!([
+                { "id": 7, "links": { "avatar": "/avatars/images/7" } },
+                { "id": 42, "links": { "avatar": "/avatars/images/42", "thumbnails": { "48": "/avatars/thumbnails/42/48" } } },
+                { "id": 43, "links": { "avatar": "/avatars/images/43" } }
+            ]);
+            assert_eq!(
+                avatar_candidates(&myself, Some(&list)),
+                vec![
+                    "https://j/secure/useravatar?ownerId=J1&avatarId=42",
+                    "/avatars/thumbnails/42/48"
+                ]
+            );
+            // No matching entry (or no list) → only the direct URL.
+            assert_eq!(
+                avatar_candidates(&myself, Some(&serde_json::json!([{ "id": 1 }]))),
+                vec!["https://j/secure/useravatar?ownerId=J1&avatarId=42"]
+            );
+            assert_eq!(
+                avatar_candidates(&myself, None),
+                vec!["https://j/secure/useravatar?ownerId=J1&avatarId=42"]
+            );
+            // No avatar on the profile → no candidates at all.
+            assert_eq!(avatar_candidates(&serde_json::json!({"name": "U"}), Some(&list)), Vec::<String>::new());
+        }
+    }
+}

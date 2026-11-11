@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "permission": [
+    {
+      "identifier": "jira",
+      "description": "Jira connection: PAT management (Keychain-backed, the token is never returned to the frontend) and REST v2 API calls.",
+      "commands": {
+        "allow": [
+          "jira_save_pat",
+          "jira_pat_status",
+          "jira_delete_pat",
+          "jira_test_connection",
+          "jira_validate_issue",
+          "jira_get_avatar"
+        ]
+      }
+    }
+  ]
+}

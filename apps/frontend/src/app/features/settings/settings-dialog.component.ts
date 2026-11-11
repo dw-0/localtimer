@@ -6,6 +6,7 @@ import {
   signal,
   viewChild,
 } from "@angular/core";
+import { toObservable } from "@angular/core/rxjs-interop";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideCalendar,
@@ -14,6 +15,9 @@ import {
   lucideFileDown,
   lucideFileUp,
   lucidePalette,
+  lucidePlugZap,
+  lucideTicket,
+  lucideUnplug,
 } from "@ng-icons/lucide";
 import { BrnDialogRef } from "@spartan-ng/brain/dialog";
 import { toast } from "@spartan-ng/brain/sonner";
@@ -28,13 +32,20 @@ import {
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmSeparator } from "@spartan-ng/helm/separator";
 import { firstValueFrom } from "rxjs";
+import { filter } from "rxjs/operators";
 import {
   CsvService,
   ImportIssue,
   ImportResolution,
 } from "../../../data/csv.service";
+import {
+  JiraService,
+  isJiraError,
+  type JiraUser,
+} from "../../../data/jira.service";
 import { TimeStore } from "../../../data/time-store";
 import { dayOf, pad2 } from "../../core/time";
+import { safeRun } from "../../shared/errors";
 import { Timer } from "../timer/timer";
 import {
   ACCENT_OPTIONS,
@@ -50,12 +61,13 @@ export const THEME_OPTIONS: { value: Theme; label: string }[] = [
   { value: "dark", label: "Dark" },
 ];
 
-type PaneKey = "timeline" | "appearance" | "data";
+type PaneKey = "timeline" | "appearance" | "data" | "jira";
 
 const SECTIONS: { key: PaneKey; label: string; icon: string }[] = [
   { key: "timeline", label: "Timeline", icon: "lucideCalendar" },
   { key: "appearance", label: "Appearance", icon: "lucidePalette" },
   { key: "data", label: "Data", icon: "lucideDatabase" },
+  { key: "jira", label: "Jira", icon: "lucideTicket" },
 ];
 
 /** Directory picked in the last save dialog, offered as the next default. */
@@ -78,6 +90,9 @@ function exportFileName(now = new Date()): string {
       lucideFileDown,
       lucideFileUp,
       lucidePalette,
+      lucidePlugZap,
+      lucideTicket,
+      lucideUnplug,
     }),
   ],
   imports: [
@@ -117,7 +132,7 @@ function exportFileName(now = new Date()): string {
         </nav>
         <hlm-separator orientation="vertical"></hlm-separator>
 
-        <div class="flex min-h-[13rem] flex-col gap-5">
+        <div class="flex min-h-[13rem] flex-col gap-4">
           @switch (activePane()) {
             @case ("timeline") {
               <div class="flex flex-col gap-2">
@@ -154,20 +169,6 @@ function exportFileName(now = new Date()): string {
                 <label hlmLabel for="weekend-visible">
                   Show weekends in the week view
                 </label>
-              </div>
-              <div class="flex flex-col gap-1">
-                <div class="flex items-center gap-2 text-sm">
-                  <hlm-checkbox
-                    inputId="jira-mode"
-                    aria-label="Jira Key"
-                    [checked]="s.jiraMode()"
-                    [disabled]="jiraLocked()"
-                    (checkedChange)="onJiraMode($event)"></hlm-checkbox>
-                  <label hlmLabel for="jira-mode">Jira Key</label>
-                </div>
-                <p class="-mt-1 text-xs text-muted-foreground">
-                  Jira-Key neben der Beschreibung erfassen
-                </p>
               </div>
             }
             @case ("appearance") {
@@ -244,6 +245,119 @@ function exportFileName(now = new Date()): string {
                 </button>
               </div>
             }
+            @case ("jira") {
+              <div class="flex flex-col gap-1">
+                <div class="flex items-center gap-2 text-sm">
+                  <hlm-checkbox
+                    inputId="jira-mode"
+                    aria-label="Jira Mode"
+                    [checked]="s.jiraMode()"
+                    [disabled]="jiraLocked()"
+                    (checkedChange)="onJiraMode($event)"></hlm-checkbox>
+                  <label hlmLabel for="jira-mode">Jira Mode</label>
+                </div>
+                <p class="-mt-1 text-xs text-muted-foreground">
+                  Jira verbinden und Worklogs synchronisieren – für jeden
+                  Eintrag einen Ticket-Key erfassen.
+                </p>
+              </div>
+
+              @if (s.jiraMode()) {
+                <div class="flex flex-col gap-3">
+                  <div class="flex flex-col gap-2">
+                    <span hlmLabel>Base URL</span>
+                    <input
+                      type="text"
+                      class="h-8 rounded-md border bg-background px-2 text-sm"
+                      aria-label="Jira Base URL"
+                      autocomplete="off"
+                      autocorrect="off"
+                      spellcheck="false"
+                      [value]="s.jiraBase()"
+                      placeholder="https://<your-jira-url>"
+                      (change)="onJiraBase($event)" />
+                  </div>
+
+                  @if (jiraConnected()) {
+                    <div class="flex items-center gap-3">
+                      @if (jiraAvatar(); as url) {
+                        <img
+                          [src]="url"
+                          width="40"
+                          height="40"
+                          class="size-10 shrink-0 rounded-full object-cover"
+                          alt="Jira avatar" />
+                      } @else if (avatarOk() && jiraUser()?.avatarUrl; as url) {
+                        <img
+                          [src]="url"
+                          width="40"
+                          height="40"
+                          class="size-10 shrink-0 rounded-full object-cover"
+                          alt="Jira avatar"
+                          (error)="onAvatarError()" />
+                      } @else {
+                        <span
+                          class="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-base font-medium text-primary-foreground"
+                          aria-hidden="true">
+                          {{ jiraInitial() }}
+                        </span>
+                      }
+                      <div class="flex min-w-0 flex-col gap-0.5">
+                        <span class="min-w-0 truncate text-sm font-medium">
+                          {{ jiraUser()?.displayName ?? "Jira user" }}
+                        </span>
+                        @if (jiraUser()?.email; as email) {
+                          <span
+                            class="min-w-0 truncate text-xs text-muted-foreground"
+                            >{{ email }}</span
+                          >
+                        }
+                      </div>
+                      <span
+                        class="ml-auto shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
+                        >Connected</span
+                      >
+                    </div>
+                    <button
+                      hlmBtn
+                      variant="outline"
+                      size="sm"
+                      class="w-full"
+                      (click)="onDisconnect()">
+                      <ng-icon name="lucideUnplug" /> Disconnect
+                    </button>
+                  } @else {
+                    <div class="flex flex-col gap-2">
+                      <span hlmLabel>Personal Access Token</span>
+                      <div class="flex gap-2">
+                        <input
+                          type="password"
+                          class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
+                          aria-label="Jira Personal Access Token"
+                          autocomplete="off"
+                          autocorrect="off"
+                          spellcheck="false"
+                          [value]="jiraPat()"
+                          (input)="onJiraPatInput($event)" />
+                        <button
+                          hlmBtn
+                          variant="secondary"
+                          size="sm"
+                          class="shrink-0"
+                          [disabled]="jiraBusy() || jiraPat().trim() === ''"
+                          (click)="onTestConnection()">
+                          <ng-icon name="lucidePlugZap" />
+                          {{ jiraBusy() ? "Testing…" : "Test connection" }}
+                        </button>
+                      </div>
+                      @if (jiraError(); as err) {
+                        <p class="-mt-1 text-xs text-destructive">{{ err }}</p>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+            }
           }
         </div>
       </div>
@@ -269,6 +383,7 @@ export class SettingsDialog {
   private readonly csv = inject(CsvService);
   private readonly store = inject(TimeStore);
   private readonly timer = inject(Timer);
+  private readonly jira = inject(JiraService);
   private readonly importFile =
     viewChild.required<ElementRef<HTMLInputElement>>("importFile");
   readonly sections = SECTIONS;
@@ -287,6 +402,116 @@ export class SettingsDialog {
    * the mode mid-run would hide the field out from under it.
    */
   readonly jiraLocked = computed(() => this.timer.running() !== null);
+
+  // Jira pane — connection state. The PAT input value is held in a signal
+  // for the two-way-ish binding only; it is cleared after every test and
+  // the dialog is destroyed on close, so the token is never echoed back.
+  readonly jiraUser = signal<JiraUser | null>(null);
+  readonly jiraConnected = signal(false);
+  readonly jiraPat = signal("");
+  readonly jiraError = signal<string | null>(null);
+  readonly jiraBusy = signal(false);
+  /**
+   * Avatar data URL fetched in Rust with the Bearer PAT (the webview <img>
+   * cannot carry the header; the instance would answer with a placeholder).
+   * null = no avatar or fetch failed → the direct avatarUrl / initials
+   * fallbacks carry it.
+   */
+  readonly jiraAvatar = signal<string | null>(null);
+  /** Avatar <img> load state — false after an onerror (SSO-gated image). */
+  readonly avatarOk = signal(true);
+
+  /** Initial-letter fallback when the avatar image fails to load. */
+  readonly jiraInitial = computed(
+    () =>
+      (this.jiraUser()?.displayName ?? "").trim().charAt(0).toUpperCase() ||
+      "J",
+  );
+
+  constructor() {
+    // The dialog is created fresh on every open, so restoring the
+    // connection state here (not in the constructor of the app) is cheap
+    // and always current.
+    this.checkJiraConnection();
+  }
+
+  /**
+   * The keychain entry is the source of truth for "connected"; the /myself
+   * fetch is best-effort — a dead network at dialog-open is not an error
+   * the user triggered, so the initial-letter fallback carries it.
+   */
+  private checkJiraConnection(): void {
+    safeRun("Failed to check Jira connection", async () => {
+      // The saved base URL arrives asynchronously (AppSettings reads the
+      // settings DB in its constructor); wait for it so a connected user is
+      // restored against the right instance, not an empty base.
+      await firstValueFrom(
+        toObservable(this.s.loaded).pipe(filter((loaded) => loaded)),
+      );
+      const status = await this.jira.patStatus();
+      if (!status.connected) return;
+      this.jiraConnected.set(true);
+      const base = this.s.jiraBase();
+      const user = await this.jira.testConnection(base).catch(() => null);
+      this.jiraUser.set(user);
+      // Best-effort like the user fetch: a dead network just keeps the
+      // fallback avatar, it is not an error the user triggered.
+      this.jiraAvatar.set(
+        user ? await this.jira.getAvatar(base).catch(() => null) : null,
+      );
+    });
+  }
+
+  onJiraBase(e: Event): void {
+    this.s.setJiraBase((e.target as HTMLInputElement).value);
+  }
+
+  onJiraPatInput(e: Event): void {
+    this.jiraPat.set((e.target as HTMLInputElement).value);
+  }
+
+  /**
+   * Test the connection with the entered PAT. The PAT is persisted to the
+   * Keychain only if the test succeeds (the service orchestrates
+   * save → test → delete-on-failure), so a wrong token never sticks.
+   */
+  async onTestConnection(): Promise<void> {
+    const pat = this.jiraPat().trim();
+    if (pat === "" || this.jiraBusy()) return;
+    this.jiraBusy.set(true);
+    this.jiraError.set(null);
+    try {
+      const base = this.s.jiraBase();
+      const user = await this.jira.connect(base, pat);
+      const avatar = await this.jira.getAvatar(base).catch(() => null);
+      this.avatarOk.set(true);
+      this.jiraUser.set(user);
+      this.jiraAvatar.set(avatar);
+      this.jiraConnected.set(true);
+      this.jiraPat.set(""); // never keep the token in the UI
+    } catch (err) {
+      this.jiraError.set(isJiraError(err) ? err.message : "Connection failed");
+    } finally {
+      this.jiraBusy.set(false);
+    }
+  }
+
+  /** Removes the PAT from the Keychain. Server-side the token stays valid
+   *  until deleted in the Jira UI (a PAT cannot revoke itself via REST). */
+  onDisconnect(): void {
+    safeRun("Failed to disconnect Jira", async () => {
+      await this.jira.disconnect();
+      this.jiraConnected.set(false);
+      this.jiraUser.set(null);
+      this.jiraAvatar.set(null);
+    });
+  }
+
+  onAvatarError(): void {
+    // The instance SSO may 401 the avatar outside its session — the
+    // initial-letter circle is the specced fallback.
+    this.avatarOk.set(false);
+  }
 
   setPane(key: PaneKey): void {
     this.activePane.set(key);

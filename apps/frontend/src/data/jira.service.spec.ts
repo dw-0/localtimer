@@ -1,0 +1,180 @@
+import { invoke } from "@tauri-apps/api/core";
+import {
+  JiraError,
+  JiraErrorKind,
+  JiraService,
+  JiraUser,
+  isJiraError,
+} from "./jira.service";
+
+jest.mock("@tauri-apps/api/core", () => ({
+  invoke: jest.fn(),
+}));
+
+const mockInvoke = invoke as jest.Mock;
+
+const USER: JiraUser = {
+  name: "jdoe",
+  displayName: "Doe, Jane",
+  email: "jane.doe@example.com",
+  timeZone: "Europe/Berlin",
+  avatarUrl:
+    "https://jira.example.com/secure/useravatar?size=x48&id=1",
+};
+
+function jiraError(kind: JiraErrorKind): JiraError {
+  return { kind, message: `${kind} message` };
+}
+
+describe("JiraService (command mapping)", () => {
+  let service: JiraService;
+
+  beforeEach(() => {
+    mockInvoke.mockReset();
+    service = new JiraService();
+  });
+
+  it("patStatus wraps jira_pat_status", async () => {
+    mockInvoke.mockResolvedValue({ connected: true, last4: "7890" });
+    await expect(service.patStatus()).resolves.toEqual({
+      connected: true,
+      last4: "7890",
+    });
+    expect(mockInvoke).toHaveBeenCalledWith("jira_pat_status");
+  });
+
+  it("testConnection wraps jira_test_connection with the base", async () => {
+    mockInvoke.mockResolvedValue(USER);
+    const base = "https://jira.example.com";
+    await expect(service.testConnection(base)).resolves.toEqual(USER);
+    expect(mockInvoke).toHaveBeenCalledWith("jira_test_connection", { base });
+  });
+
+  it("validateIssue wraps jira_validate_issue with base and key", async () => {
+    mockInvoke.mockResolvedValue({
+      key: "TPROJ-6023",
+      summary: "Rollout",
+      issueType: "Task",
+      status: "To Do",
+    });
+    await expect(
+      service.validateIssue("https://x/jira", "TPROJ-6023"),
+    ).resolves.toEqual({
+      key: "TPROJ-6023",
+      summary: "Rollout",
+      issueType: "Task",
+      status: "To Do",
+    });
+    expect(mockInvoke).toHaveBeenCalledWith("jira_validate_issue", {
+      base: "https://x/jira",
+      key: "TPROJ-6023",
+    });
+  });
+
+  it("getAvatar wraps jira_get_avatar and passes through the data URL", async () => {
+    const dataUrl = "data:image/png;base64,iVBORw0KGgo=";
+    mockInvoke.mockResolvedValue(dataUrl);
+    const base = "https://jira.example.com";
+    await expect(service.getAvatar(base)).resolves.toBe(dataUrl);
+    expect(mockInvoke).toHaveBeenCalledWith("jira_get_avatar", { base });
+  });
+
+  it("getAvatar passes through null (no avatar on the profile)", async () => {
+    mockInvoke.mockResolvedValue(null);
+    await expect(service.getAvatar("https://x/jira")).resolves.toBeNull();
+  });
+
+  it("getAvatar rethrows the structured Jira error", async () => {
+    const err: JiraError = {
+      kind: "invalidPat",
+      message: "Invalid or expired PAT",
+    };
+    mockInvoke.mockRejectedValue(err);
+    await expect(service.getAvatar("https://x/jira")).rejects.toEqual(err);
+  });
+
+  it("disconnect removes the keychain PAT", async () => {
+    mockInvoke.mockResolvedValue(undefined);
+    await service.disconnect();
+    expect(mockInvoke).toHaveBeenCalledWith("jira_delete_pat");
+  });
+});
+
+describe("JiraService (connect orchestration)", () => {
+  let service: JiraService;
+
+  beforeEach(() => {
+    mockInvoke.mockReset();
+    service = new JiraService();
+  });
+
+  it("stores the PAT, tests it, and keeps it on success", async () => {
+    mockInvoke
+      .mockResolvedValueOnce(undefined) // jira_save_pat
+      .mockResolvedValueOnce(USER); // jira_test_connection
+    await expect(
+      service.connect("https://x/jira", "pat-1234"),
+    ).resolves.toEqual(USER);
+    expect(mockInvoke).toHaveBeenNthCalledWith(1, "jira_save_pat", {
+      pat: "pat-1234",
+    });
+    expect(mockInvoke).toHaveBeenNthCalledWith(2, "jira_test_connection", {
+      base: "https://x/jira",
+    });
+    expect(mockInvoke).toHaveBeenCalledTimes(2); // no delete on success
+  });
+
+  it("removes the PAT again when the test fails, and rethrows the error", async () => {
+    const err = jiraError("invalidPat");
+    mockInvoke
+      .mockResolvedValueOnce(undefined) // jira_save_pat
+      .mockRejectedValueOnce(err) // jira_test_connection
+      .mockResolvedValueOnce(undefined); // jira_delete_pat (cleanup)
+    await expect(service.connect("https://x/jira", "wrong")).rejects.toEqual(
+      err,
+    );
+    expect(mockInvoke).toHaveBeenNthCalledWith(3, "jira_delete_pat");
+    expect(mockInvoke).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not test when storing the PAT fails", async () => {
+    const err = new Error("keychain save failed");
+    mockInvoke.mockRejectedValueOnce(err); // jira_save_pat
+    await expect(service.connect("https://x/jira", "pat")).rejects.toEqual(err);
+    expect(mockInvoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("rethrows the test error even if the cleanup delete fails", async () => {
+    const testErr = jiraError("forbidden");
+    mockInvoke
+      .mockResolvedValueOnce(undefined) // jira_save_pat
+      .mockRejectedValueOnce(testErr) // jira_test_connection
+      .mockRejectedValueOnce(new Error("keychain delete failed")); // cleanup
+    await expect(service.connect("https://x/jira", "pat")).rejects.toEqual(
+      testErr,
+    );
+  });
+});
+
+describe("isJiraError", () => {
+  it.each<JiraErrorKind>([
+    "badBase",
+    "noPat",
+    "keychain",
+    "invalidPat",
+    "forbidden",
+    "issueNotFound",
+    "network",
+    "server",
+  ])("accepts the %s kind", (kind) => {
+    expect(isJiraError(jiraError(kind))).toBe(true);
+  });
+
+  it("rejects strings, null, and unknown shapes", () => {
+    expect(isJiraError("No connection")).toBe(false);
+    expect(isJiraError(null)).toBe(false);
+    expect(isJiraError(undefined)).toBe(false);
+    expect(isJiraError({ kind: "bogus", message: "x" })).toBe(false);
+    expect(isJiraError(new Error("keychain save failed"))).toBe(false);
+  });
+});

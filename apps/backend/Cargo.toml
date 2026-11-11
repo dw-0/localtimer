@@ -18,3 +18,8 @@ tauri-plugin-sql = { version = "2", features = ["sqlite"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.31", features = ["bundled"] }
+keyring = { version = "4", features = ["v1"] }
+# All Jira HTTP lives in Rust (the PAT never reaches the frontend). rustls
+# keeps TLS dependency-free; the instance serves API v2 only (no /rest/api/3).
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+base64 = "0.22"
