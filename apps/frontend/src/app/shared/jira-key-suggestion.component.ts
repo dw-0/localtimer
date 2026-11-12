@@ -1,7 +1,6 @@
 import {
   Component,
   computed,
-  inject,
   input,
   model,
   output,

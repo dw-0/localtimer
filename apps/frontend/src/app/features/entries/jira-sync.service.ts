@@ -2,7 +2,7 @@ import { Injectable, inject } from "@angular/core";
 import { toast } from "@spartan-ng/brain/sonner";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { firstValueFrom } from "rxjs";
-import { TimeEntry, jiraSynced } from "../../../data/domain";
+import { TimeEntry, jiraSyncRecord, jiraSynced } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { normalizeJiraKey } from "../../../data/jira-key";
 import { JiraService, isJiraError } from "../../../data/jira.service";
@@ -131,8 +131,10 @@ export class JiraSyncService {
    * markSynced) with the snapshot issue key.
    */
   private async performRelog(entry: TimeEntry, action: JiraRelogAction): Promise<void> {
-    const issueKey = entry.jiraIssueKey as string;
-    const worklogId = entry.jiraWorklogId as string;
+    const sync = jiraSyncRecord(entry);
+    if (sync === null) throw new Error("Entry has no complete Jira sync record");
+    const issueKey = sync.issueKey;
+    const worklogId = sync.worklogId;
     const base = this.settings.jiraBase();
     const body = {
       started: toJiraStarted(new Date(entry.startedAt)),
@@ -145,7 +147,7 @@ export class JiraSyncService {
         await this.entries.markSynced(entry.id, {
           issueKey,
           worklogId,
-          issueId: entry.jiraIssueId as string,
+          issueId: sync.issueId,
           syncedAt: toLocalIso(new Date()),
         });
         break;

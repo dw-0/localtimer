@@ -44,17 +44,30 @@ export interface JiraSync {
   syncedAt: string;
 }
 /**
- * True only when the entry carries a *complete* sync record — all four columns
- * set. This is the all-columns invariant: a partial record (any one column
+ * The entry's sync record as a unit, or null when the record is incomplete.
+ * This is the all-columns invariant: a partial record (any one column
  * null) is treated as never synced, so the UI never shows a half-synced badge.
+ * Narrowing through {@link JiraSync} keeps the non-null guarantees in one place.
  */
-export function jiraSynced(e: TimeEntry): boolean {
-  return (
+export function jiraSyncRecord(e: TimeEntry): JiraSync | null {
+  if (
     e.jiraIssueKey !== null &&
     e.jiraWorklogId !== null &&
     e.jiraIssueId !== null &&
     e.jiraSyncedAt !== null
-  );
+  ) {
+    return {
+      issueKey: e.jiraIssueKey,
+      worklogId: e.jiraWorklogId,
+      issueId: e.jiraIssueId,
+      syncedAt: e.jiraSyncedAt,
+    };
+  }
+  return null;
+}
+/** True only when the entry carries a *complete* sync record — all four columns set. */
+export function jiraSynced(e: TimeEntry): boolean {
+  return jiraSyncRecord(e) !== null;
 }
 /** Unsynced -> synced: sets all four columns together (the only "synced" transition). */
 export function withJiraSync(e: TimeEntry, sync: JiraSync): TimeEntry {
