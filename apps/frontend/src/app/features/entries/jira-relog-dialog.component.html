@@ -37,14 +37,19 @@
         Close
       </button>
       <div class="flex-1"></div>
-      <button
-        hlmBtn
-        variant="outline"
-        size="sm"
-        (click)="onAction('clear-local')">Clear local sync state</button>
-      <button hlmBtn size="sm" (click)="onAction('recreate')">
-        Re-create as new worklog
-      </button>
+      <!-- Stacked column: the two action labels are long and the footer is a
+           single flex row inside a max-w-sm dialog — side by side they
+           overflow the right edge. -->
+      <div class="flex flex-col gap-2">
+        <button hlmBtn size="sm" (click)="onAction('recreate')">
+          Re-create as new worklog
+        </button>
+        <button
+          hlmBtn
+          variant="outline"
+          size="sm"
+          (click)="onAction('clear-local')">Clear local sync state</button>
+      </div>
     </hlm-dialog-footer>
   } @else {
     <hlm-dialog-footer>
