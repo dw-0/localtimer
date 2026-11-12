@@ -162,19 +162,22 @@
   --sidebar-ring: oklch(0.7 0 0);
 }
 
-@layer base {
-  /* Browsers default <button> to cursor: default; the app uses buttons for
-     every interactive element, so make them all show a pointer. */
-  button,
-  [role="button"] {
-    cursor: pointer;
-  }
-  button:disabled,
-  [data-disabled],
-  [aria-disabled="true"] {
-    cursor: default;
-  }
+/* Cursor policy: every element you can activate by clicking shows a pointer;
+   disabled ones don't. spartan list items (dropdown / select / combobox) force a
+   `cursor-default` utility — a single-class selector (specificity 0-1-0) — so the
+   bare `button` rule (0-0-1) loses to it. `button:not(:disabled)` bumps to 0-1-1
+   and wins, while the separate disabled rule keeps disabled controls at default. */
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+button:disabled,
+[data-disabled],
+[aria-disabled="true"] {
+  cursor: default;
+}
 
+@layer base {
   /* Fluid UI scale: 18px at the default 1200px window, clamped for min/max sizes. */
   html {
     font-size: clamp(13px, 10.8px + 0.6vw, 22px);
