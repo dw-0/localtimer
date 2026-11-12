@@ -1,5 +1,5 @@
 import { Injectable, inject } from "@angular/core";
-import { dayShift } from "../app/core/time";
+import { dayShift, toLocalIso } from "../app/core/time";
 import { TimeEntry } from "./domain";
 import { BatchStatement, EXECUTOR, SqlParam } from "./executor";
 import { normalizeJiraKey } from "./jira-key";
@@ -19,6 +19,7 @@ interface EntryRow {
   jira_worklog_id: string | null;
   jira_issue_id: string | null;
   jira_synced_at: string | null;
+  updated_at: string | null;
 }
 
 const rowToEntry = (r: EntryRow): TimeEntry => ({
@@ -36,6 +37,7 @@ const rowToEntry = (r: EntryRow): TimeEntry => ({
   jiraWorklogId: r.jira_worklog_id ?? null,
   jiraIssueId: r.jira_issue_id ?? null,
   jiraSyncedAt: r.jira_synced_at ?? null,
+  updatedAt: r.updated_at ?? null,
 });
 
 /**
@@ -75,7 +77,7 @@ export class EntriesService {
     return this.exec
       .select<EntryRow>(
         `SELECT e.id, e.description, e.started_at, e.duration, e.project_id, e.jira_key,
-                e.jira_issue_key, e.jira_worklog_id, e.jira_issue_id, e.jira_synced_at,
+                e.jira_issue_key, e.jira_worklog_id, e.jira_issue_id, e.jira_synced_at, e.updated_at,
                 COALESCE((SELECT group_concat(t.tag_id) FROM entry_tags t WHERE t.entry_id = e.id), '') AS tag_ids
          FROM time_entries e
          ${where}
@@ -129,7 +131,7 @@ export class EntriesService {
   }): Promise<TimeEntry> {
     const jiraKey = jiraKeyOrNull(input.jiraKey);
     const rows = await this.exec.select<Omit<EntryRow, "tag_ids">>(
-      "INSERT INTO time_entries (description, started_at, duration, project_id, jira_key, idempotency_key) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, description, started_at, duration, project_id, jira_key",
+      "INSERT INTO time_entries (description, started_at, duration, project_id, jira_key, idempotency_key, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, description, started_at, duration, project_id, jira_key, updated_at",
       [
         input.description,
         input.startedAt,
@@ -137,6 +139,7 @@ export class EntriesService {
         input.projectId ?? null,
         jiraKey,
         input.idempotencyKey ?? null,
+        toLocalIso(new Date()),
       ],
     );
     const row = rows[0];
@@ -156,6 +159,7 @@ export class EntriesService {
       jiraWorklogId: null,
       jiraIssueId: null,
       jiraSyncedAt: null,
+      updatedAt: row.updated_at,
     };
   }
 
@@ -173,6 +177,9 @@ export class EntriesService {
     const statements: BatchStatement[] = [];
     const sets: string[] = [];
     const params: SqlParam[] = [];
+    // A committed edit always stamps updated_at (drives the jira
+    // "out of date" badge, ticket 04); Jira sync writes do not come through here.
+    const now = toLocalIso(new Date());
     if (patch.description !== undefined) {
       sets.push("description = ?");
       params.push(patch.description);
@@ -194,6 +201,8 @@ export class EntriesService {
       params.push(jiraKeyOrNull(patch.jiraKey));
     }
     if (sets.length > 0) {
+      sets.push("updated_at = ?");
+      params.push(now);
       statements.push({
         sql: `UPDATE time_entries SET ${sets.join(", ")} WHERE id = ?`,
         params: [...params, id],
@@ -201,6 +210,13 @@ export class EntriesService {
     }
     if (patch.tagIds !== undefined) {
       statements.push(...this.tagStatements(id, patch.tagIds));
+      if (sets.length === 0) {
+        // A tags-only edit still counts as an edit.
+        statements.push({
+          sql: "UPDATE time_entries SET updated_at = ? WHERE id = ?",
+          params: [now, id],
+        });
+      }
     }
     if (statements.length > 0) await this.exec.transaction(statements);
   }
@@ -222,6 +238,7 @@ export class EntriesService {
     },
   ): Promise<void> {
     const statements: BatchStatement[] = [];
+    const now = toLocalIso(new Date());
     for (const id of entryIds) {
       const sets: string[] = [];
       const params: SqlParam[] = [];
@@ -238,6 +255,9 @@ export class EntriesService {
         params.push(jiraKeyOrNull(patch.jiraKey));
       }
       if (sets.length > 0) {
+        // Group edits are edits too (ticket 04 out-of-date badge).
+        sets.push("updated_at = ?");
+        params.push(now);
         statements.push({
           sql: `UPDATE time_entries SET ${sets.join(", ")} WHERE id = ?`,
           params: [...params, id],
@@ -245,6 +265,12 @@ export class EntriesService {
       }
       if (patch.tagIds !== undefined) {
         statements.push(...this.tagStatements(id, patch.tagIds));
+        if (sets.length === 0) {
+          statements.push({
+            sql: "UPDATE time_entries SET updated_at = ? WHERE id = ?",
+            params: [now, id],
+          });
+        }
       }
     }
     if (statements.length > 0) await this.exec.transaction(statements);

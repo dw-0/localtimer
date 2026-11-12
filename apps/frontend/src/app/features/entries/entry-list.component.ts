@@ -39,6 +39,7 @@ import {
   DayGroup,
   EntryGroup,
   groupedByDay,
+  jiraSynced,
   projectTotalsForDay,
   TimeEntry,
 } from "../../../data/domain";
@@ -352,13 +353,17 @@ export class EntryList {
     await this.store.refresh();
   }
 
-  /** "Log to Jira" (ticket 03): guarded by JiraSyncService — opens the sync
-   *  dialog when Jira mode is on and a PAT is connected, else deep-links to the
-   *  Jira settings pane. Logs a worklog for the right-clicked entry. */
+  /** "Log to Jira" (ticket 03) / "Re-log to Jira" (ticket 04): guarded by
+   *  JiraSyncService — the label depends on whether the right-clicked entry is
+   *  already synced. */
+  readonly logToJiraLabel = computed(() => {
+    const e = this.contextMenuEntry();
+    return e !== null && jiraSynced(e) ? "Re-log to Jira" : "Log to Jira";
+  });
   logToJira(): void {
     const e = this.contextMenuEntry();
     if (!e) return;
-    void this.jiraSync.openSync(e);
+    void this.jiraSync.openJiraSync(e);
   }
   private readonly deleteInFlight = signal(false);
 

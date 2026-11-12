@@ -2,6 +2,7 @@ import {
   JiraSync,
   TimeEntry,
   clearJiraSync,
+  jiraOutOfDate,
   jiraSynced,
   withJiraSync,
 } from "./domain";
@@ -18,6 +19,7 @@ function entry(overrides: Partial<TimeEntry> & { id: number }): TimeEntry {
     jiraWorklogId: null,
     jiraIssueId: null,
     jiraSyncedAt: null,
+    updatedAt: null,
     ...overrides,
   };
 }
@@ -96,5 +98,58 @@ describe("clearJiraSync (synced -> unsynced)", () => {
     expect(cleared.description).toBe("Docs");
     expect(cleared.duration).toBe(300);
     expect(cleared.jiraKey).toBe(base.jiraKey);
+  });
+});
+
+describe("jiraOutOfDate (synced but edited after the last sync)", () => {
+  // SYNC.syncedAt is 2026-11-12T09:30:00+01:00
+  const BEFORE = "2026-11-12T09:00:00+01:00"; // created before the sync
+  const SAME = "2026-11-12T09:30:00+01:00"; // exactly at the sync
+  const AFTER = "2026-11-12T10:00:00+01:00"; // edited after the sync
+
+  it("is false for a never-synced entry, regardless of updatedAt", () => {
+    expect(jiraOutOfDate(entry({ id: 1, updatedAt: AFTER }))).toBe(false);
+  });
+
+  it("is false when updatedAt is null (rows predating migration 0007)", () => {
+    const e = withJiraSync(entry({ id: 1, updatedAt: null }), SYNC);
+    expect(jiraSynced(e)).toBe(true);
+    expect(jiraOutOfDate(e)).toBe(false);
+  });
+
+  it("is false when the entry was not edited after the sync (updatedAt <= syncedAt)", () => {
+    expect(jiraOutOfDate(withJiraSync(entry({ id: 1, updatedAt: BEFORE }), SYNC))).toBe(false);
+    expect(jiraOutOfDate(withJiraSync(entry({ id: 1, updatedAt: SAME }), SYNC))).toBe(false);
+  });
+
+  it("is true when the entry was edited after the last sync", () => {
+    const e = withJiraSync(entry({ id: 1, updatedAt: AFTER }), SYNC);
+    expect(jiraOutOfDate(e)).toBe(true);
+  });
+
+  it("clearing the sync resolves out-of-date (the unsynced transition)", () => {
+    const edited = withJiraSync(entry({ id: 1, updatedAt: AFTER }), SYNC);
+    expect(jiraOutOfDate(edited)).toBe(true);
+    expect(jiraOutOfDate(clearJiraSync(edited))).toBe(false);
+  });
+
+  it("re-syncing (a fresh syncedAt >= updatedAt) resolves out-of-date", () => {
+    const edited = withJiraSync(entry({ id: 1, updatedAt: AFTER }), SYNC);
+    // The re-sync stamps syncedAt at the new (later) time — the entry no
+    // longer postdates its sync record.
+    const resynced = withJiraSync(edited, { ...SYNC, syncedAt: AFTER });
+    expect(jiraSynced(resynced)).toBe(true);
+    expect(jiraOutOfDate(resynced)).toBe(false);
+  });
+
+  it("compares instants across timezone offsets, not string order", () => {
+    // 09:30+01:00 == 08:30Z. An updatedAt of 09:45Z (08:45 local) is after the
+    // sync even though "2026-11-12T09:45:00Z" sorts before "+01:00" 10:00;
+    // 09:15Z (08:15 local) is before it even though the "09:15Z" wall time
+    // sorts before "09:30+01"-as-instant... we assert the instants:
+    const beforeInstant = withJiraSync(entry({ id: 1, updatedAt: "2026-11-12T08:15:00Z" }), SYNC);
+    const afterInstant = withJiraSync(entry({ id: 1, updatedAt: "2026-11-12T08:45:00Z" }), SYNC);
+    expect(jiraOutOfDate(beforeInstant)).toBe(false);
+    expect(jiraOutOfDate(afterInstant)).toBe(true);
   });
 });

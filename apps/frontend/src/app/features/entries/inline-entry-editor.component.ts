@@ -15,7 +15,7 @@ import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideCalendar } from "@ng-icons/lucide";
 import { HlmCalendar } from "@spartan-ng/helm/calendar";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
-import { EntryGroup, TimeEntry, jiraSynced } from "../../../data/domain";
+import { EntryGroup, TimeEntry, jiraOutOfDate, jiraSynced } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { isValidJiraKey } from "../../../data/jira-key";
 import { TimeStore } from "../../../data/time-store";
@@ -288,15 +288,17 @@ export class InlineEntryEditor {
   });
 
   /**
-   * The synced badge (ticket 03): "→ {KEY} · synced". Only for a single entry
-   * (a group has no sync state) and only in Jira mode — consistent with the
-   * Jira key span. `jiraSynced` enforces the all-columns invariant, so a
-   * partial record never renders a badge.
+   * The synced badge (ticket 03): "→ {KEY} · synced" — or "out of date" when
+   *  the entry was edited after the last sync (ticket 04). Only for a single
+   *  entry (a group has no sync state) and only in Jira mode — consistent with
+   *  the Jira key span. `jiraSynced` enforces the all-columns invariant, so a
+   *  partial record never renders a badge.
    */
   readonly syncBadge = computed(() => {
     const e = this.entry();
     if (!e || !this.jiraMode() || !jiraSynced(e)) return null;
-    return `→ ${e.jiraIssueKey} · synced`;
+    const suffix = jiraOutOfDate(e) ? "out of date" : "synced";
+    return `→ ${e.jiraIssueKey} · ${suffix}`;
   });
 
   readonly keyText = signal("");

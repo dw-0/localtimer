@@ -22,6 +22,14 @@ export interface TimeEntry {
   jiraWorklogId: string | null;
   jiraIssueId: string | null;
   jiraSyncedAt: string | null;
+  /**
+   * Local ISO timestamp of the entry's last edit (set on create and on every
+   * committed edit — duration, description, start, key, project, tags). Sync
+   * writes (markSynced / clearSync) do NOT touch it. NULL for rows created
+   * before migration 0007 — read as "not out of date".
+   * Drives the "out of date" badge (ticket 04, see {@link jiraOutOfDate}).
+   */
+  updatedAt: string | null;
 }
 
 /** The four sync columns as a unit (set together or all null). */
@@ -67,6 +75,21 @@ export function clearJiraSync(e: TimeEntry): TimeEntry {
     jiraIssueId: null,
     jiraSyncedAt: null,
   };
+}
+
+/**
+ * Synced but edited after the last sync (ticket 04). The simple rule from
+ * the design: any committed edit after `jiraSyncedAt` flips the badge from
+ * "synced" to "out of date". Re-syncing (a fresh `jiraSyncedAt` >=
+ * `updatedAt`) or removing the sync (all four columns null) resolves it.
+ * Unsynced entries are never out of date; a NULL `updatedAt` (rows predating
+ * migration 0007) is read as "not out of date".
+ */
+export function jiraOutOfDate(e: TimeEntry): boolean {
+  if (!jiraSynced(e) || e.updatedAt === null || e.jiraSyncedAt === null) {
+    return false;
+  }
+  return new Date(e.updatedAt).getTime() > new Date(e.jiraSyncedAt).getTime();
 }
 
 export interface Tag {

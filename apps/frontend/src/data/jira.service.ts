@@ -55,8 +55,8 @@ export interface PatStatus {
 /**
  * Machine-readable failure kinds, mapped in Rust (design §4.4):
  * 401 → invalidPat, 403 → forbidden, 404/issue → issueNotFound,
- * connect/TLS → network, plus the local checks (badBase, noPat, keychain)
- * and everything else (server).
+ * 404/worklog → worklogNotFound (ticket 04), connect/TLS → network, plus
+ * the local checks (badBase, noPat, keychain) and everything else (server).
  */
 export type JiraErrorKind =
   | "badBase"
@@ -65,6 +65,7 @@ export type JiraErrorKind =
   | "invalidPat"
   | "forbidden"
   | "issueNotFound"
+  | "worklogNotFound"
   | "network"
   | "server";
 
@@ -81,6 +82,7 @@ const JIRA_ERROR_KINDS: readonly JiraErrorKind[] = [
   "invalidPat",
   "forbidden",
   "issueNotFound",
+  "worklogNotFound",
   "network",
   "server",
 ];
@@ -140,6 +142,35 @@ export class JiraService {
       timeSpentSeconds: worklog.timeSpentSeconds,
       comment: worklog.comment,
     });
+  }
+
+  /**
+   * PUT /issue/{key}/worklog/{id} — the re-sync after an entry edit
+   * (ticket 04). Resolves on success; a 404 (worklog deleted out-of-band)
+   * rejects with the structured worklogNotFound error.
+   */
+  updateWorklog(
+    base: string,
+    key: string,
+    worklogId: string,
+    worklog: WorklogInput,
+  ): Promise<void> {
+    return invoke("jira_update_worklog", {
+      base,
+      key,
+      worklogId,
+      started: worklog.started,
+      timeSpentSeconds: worklog.timeSpentSeconds,
+      comment: worklog.comment,
+    });
+  }
+
+  /**
+   * DELETE /issue/{key}/worklog/{id} — the un-sync (ticket 04). Success is
+   * a 204 without body; the caller clears the entry's sync state.
+   */
+  deleteWorklog(base: string, key: string, worklogId: string): Promise<void> {
+    return invoke("jira_delete_worklog", { base, key, worklogId });
   }
 
   /**

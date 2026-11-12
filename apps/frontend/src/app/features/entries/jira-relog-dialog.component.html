@@ -1,0 +1,61 @@
+<div class="flex min-w-0 flex-col gap-4">
+  @if (recovery) {
+    <hlm-dialog-header>
+      <div hlmDialogTitle>Remote worklog no longer exists</div>
+      <p class="text-sm text-muted-foreground">
+        The worklog on <span class="font-medium text-foreground">{{ issueKey }}</span> was
+        probably deleted in Jira. You can forget the sync locally, or log the
+        entry again as a new worklog.
+      </p>
+    </hlm-dialog-header>
+  } @else {
+    <hlm-dialog-header>
+      <div hlmDialogTitle>Re-log to Jira</div>
+      <p class="text-sm text-muted-foreground">
+        This entry has a worklog on <span class="font-medium text-foreground">{{ issueKey }}</span>.
+        @if (outOfDate) {
+          It was edited after the last sync — Update pushes the current values.
+        }
+      </p>
+    </hlm-dialog-header>
+  }
+
+  <div class="grid grid-cols-2 gap-x-4 gap-y-3">
+    <label class="flex min-w-0 flex-col gap-1.5 text-sm">
+      <span hlmLabel>Duration</span>
+      <input hlmInput class="h-8 min-w-0" [value]="durationLabel" disabled />
+    </label>
+    <label class="flex min-w-0 flex-col gap-1.5 text-sm">
+      <span hlmLabel>Synced (local time)</span>
+      <input hlmInput class="h-8 min-w-0" [value]="syncedAtLabel" disabled />
+    </label>
+  </div>
+
+  @if (recovery) {
+    <hlm-dialog-footer>
+      <button hlmBtn variant="ghost" size="sm" (click)="onClose()">
+        Close
+      </button>
+      <div class="flex-1"></div>
+      <button
+        hlmBtn
+        variant="outline"
+        size="sm"
+        (click)="onAction('clear-local')">Clear local sync state</button>
+      <button hlmBtn size="sm" (click)="onAction('recreate')">
+        Re-create as new worklog
+      </button>
+    </hlm-dialog-footer>
+  } @else {
+    <hlm-dialog-footer>
+      <button hlmBtn variant="ghost" size="sm" class="text-destructive" (click)="onAction('remove')">
+        Remove from Jira
+      </button>
+      <div class="flex-1"></div>
+      <button hlmBtn variant="ghost" size="sm" (click)="onClose()">
+        Cancel
+      </button>
+      <button hlmBtn size="sm" (click)="onAction('update')">Update</button>
+    </hlm-dialog-footer>
+  }
+</div>

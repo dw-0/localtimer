@@ -100,6 +100,53 @@ describe("JiraService (command mapping)", () => {
     ).rejects.toEqual(err);
   });
 
+  it("deleteWorklog wraps jira_delete_worklog with base, key, and worklog id", async () => {
+    mockInvoke.mockResolvedValue(undefined);
+    await service.deleteWorklog("https://x/jira", "TPROJ-6023", "wl-987");
+    expect(mockInvoke).toHaveBeenCalledWith("jira_delete_worklog", {
+      base: "https://x/jira",
+      key: "TPROJ-6023",
+      worklogId: "wl-987",
+    });
+  });
+
+  it("updateWorklog wraps jira_update_worklog with base, key, worklog id, and the worklog fields", async () => {
+    mockInvoke.mockResolvedValue(undefined);
+    await service.updateWorklog("https://x/jira", "TPROJ-6023", "wl-987", {
+      started: "2026-11-12T09:30:00.000+0100",
+      timeSpentSeconds: 7200,
+      comment: "Updated duration",
+    });
+    expect(mockInvoke).toHaveBeenCalledWith("jira_update_worklog", {
+      base: "https://x/jira",
+      key: "TPROJ-6023",
+      worklogId: "wl-987",
+      started: "2026-11-12T09:30:00.000+0100",
+      timeSpentSeconds: 7200,
+      comment: "Updated duration",
+    });
+  });
+
+  it("updateWorklog rethrows the structured Jira error (e.g. worklog 404)", async () => {
+    const err = jiraError("worklogNotFound");
+    mockInvoke.mockRejectedValue(err);
+    await expect(
+      service.updateWorklog("https://x/jira", "TPROJ-6023", "wl-gone", {
+        started: "2026-11-12T09:30:00.000+0100",
+        timeSpentSeconds: 60,
+        comment: "",
+      }),
+    ).rejects.toEqual(err);
+  });
+
+  it("deleteWorklog rethrows the structured Jira error (e.g. worklog 404)", async () => {
+    const err = jiraError("worklogNotFound");
+    mockInvoke.mockRejectedValue(err);
+    await expect(
+      service.deleteWorklog("https://x/jira", "TPROJ-6023", "wl-gone"),
+    ).rejects.toEqual(err);
+  });
+
   it("getAvatar wraps jira_get_avatar and passes through the data URL", async () => {
     const dataUrl = "data:image/png;base64,iVBORw0KGgo=";
     mockInvoke.mockResolvedValue(dataUrl);
@@ -193,6 +240,7 @@ describe("isJiraError", () => {
     "invalidPat",
     "forbidden",
     "issueNotFound",
+    "worklogNotFound",
     "network",
     "server",
   ])("accepts the %s kind", (kind) => {

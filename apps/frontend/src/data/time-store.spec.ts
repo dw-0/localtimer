@@ -155,6 +155,7 @@ describe("lastEntryEndForDay", () => {
     jiraWorklogId: null,
     jiraIssueId: null,
     jiraSyncedAt: null,
+    updatedAt: null,
   });
 
   it("returns the max of startedAt + duration over the day's entries only", () => {

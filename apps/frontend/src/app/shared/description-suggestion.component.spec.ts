@@ -23,6 +23,7 @@ function entry(
     jiraWorklogId: null,
     jiraIssueId: null,
     jiraSyncedAt: null,
+    updatedAt: null,
   };
 }
 

@@ -19,6 +19,7 @@ function entry(overrides: Partial<TimeEntry> & { id: number }): TimeEntry {
     jiraWorklogId: null,
     jiraIssueId: null,
     jiraSyncedAt: null,
+    updatedAt: null,
     ...overrides,
   };
 }

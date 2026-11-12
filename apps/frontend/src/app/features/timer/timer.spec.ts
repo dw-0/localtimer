@@ -496,6 +496,7 @@ describe("Timer (the running-entry machine)", () => {
       jiraWorklogId: null,
       jiraIssueId: null,
       jiraSyncedAt: null,
+      updatedAt: null,
     });
     const entries = [
       e("test A", 1), // newest

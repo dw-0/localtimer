@@ -93,7 +93,9 @@ describe("EntriesService", () => {
     await entries.update(e.id, { tagIds: [a.id, b.id] });
     expect(txSpy).toHaveBeenCalledTimes(1);
     const [stmts] = txSpy.mock.calls[0];
-    expect(stmts.length).toBe(3); // 1 DELETE + 2 INSERTs
+    // 1 DELETE + 2 INSERTs + 1 UPDATE stamping updated_at (a tags-only edit
+    // is still an edit — ticket 04 out-of-date badge).
+    expect(stmts.length).toBe(4);
     txSpy.mockRestore();
     expect((await entries.listAll())[0].tagIds).toEqual([a.id, b.id]);
   });
@@ -755,5 +757,112 @@ describe("EntriesService jira key", () => {
     expect((await entries.listAll()).find((x) => x.id === e.id)?.jiraKey).toBe(
       null,
     );
+  });
+});
+
+describe("EntriesService updated_at stamping (ticket 04)", () => {
+  let exec: NodeSqliteExecutor;
+  let entries: EntriesService;
+  let tags: TagsService;
+
+  const at = (day: string, hm: string) => `${day}T${hm}:00+02:00`;
+
+  const rawUpdatedAt = async (id: number): Promise<string | null> => {
+    const rows = await exec.select<{ updated_at: string | null }>(
+      "SELECT updated_at FROM time_entries WHERE id = ?",
+      [id],
+    );
+    return rows[0]?.updated_at ?? null;
+  };
+
+  beforeEach(async () => {
+    exec = new NodeSqliteExecutor();
+    await TestBed.configureTestingModule({
+      providers: [{ provide: EXECUTOR, useValue: exec }],
+    }).compileComponents();
+    entries = TestBed.inject(EntriesService);
+    tags = TestBed.inject(TagsService);
+  });
+
+  it("create stamps updated_at (the entry's birth edit)", async () => {
+    const e = await entries.create({
+      description: "t",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+    });
+    expect(e.updatedAt).not.toBeNull();
+    expect(await rawUpdatedAt(e.id)).not.toBeNull();
+  });
+
+  it("update with row fields stamps updated_at", async () => {
+    const e = await entries.create({
+      description: "t",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+    });
+    const before = await rawUpdatedAt(e.id);
+    await entries.update(e.id, { duration: 120 });
+    const after = await rawUpdatedAt(e.id);
+    expect(after).not.toBeNull();
+    // The stamp is set from the wall clock; at minimum it changed or stayed
+    // within the same instant — assert it is a valid ISO local timestamp.
+    expect(new Date(after as string).toString()).not.toBe("Invalid Date");
+    expect(before).not.toBeNull();
+  });
+
+  it("update with only tags still stamps updated_at (a tags-only edit is an edit)", async () => {
+    const t = await tags.create("T");
+    const e = await entries.create({
+      description: "t",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+    });
+    await entries.update(e.id, { tagIds: [t.id] });
+    expect(await rawUpdatedAt(e.id)).not.toBeNull();
+  });
+
+  it("update with an empty patch does nothing (no spurious stamp)", async () => {
+    const e = await entries.create({
+      description: "t",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+    });
+    const before = await rawUpdatedAt(e.id);
+    await entries.update(e.id, {});
+    expect(await rawUpdatedAt(e.id)).toBe(before);
+  });
+
+  it("updateGroup stamps every entry of the group", async () => {
+    const ids = await Promise.all(
+      ["a", "b"].map((d) =>
+        entries.create({
+          description: d,
+          startedAt: at("2026-10-02", "09:00"),
+          duration: 60,
+        }),
+      ),
+    ).then((es) => es.map((x) => x.id));
+    await entries.updateGroup(ids, { description: "renamed" });
+    for (const id of ids) {
+      expect(await rawUpdatedAt(id)).not.toBeNull();
+    }
+  });
+
+  it("markSynced and clearSync never touch updated_at (sync is not an edit)", async () => {
+    const e = await entries.create({
+      description: "t",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+    });
+    const created = await rawUpdatedAt(e.id);
+    await entries.markSynced(e.id, {
+      issueKey: "TPROJ-6023",
+      worklogId: "wl-987",
+      issueId: "10450",
+      syncedAt: at("2026-10-02", "10:00"),
+    });
+    expect(await rawUpdatedAt(e.id)).toBe(created);
+    await entries.clearSync(e.id);
+    expect(await rawUpdatedAt(e.id)).toBe(created);
   });
 });

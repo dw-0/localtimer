@@ -13,7 +13,7 @@ import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmInputGroupImports } from "@spartan-ng/helm/input-group";
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
-import { TimeEntry, jiraSynced } from "../../../data/domain";
+import { TimeEntry, jiraOutOfDate, jiraSynced } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { isValidJiraKey } from "../../../data/jira-key";
 import { TimeStore, lastEntryEndForDay } from "../../../data/time-store";
@@ -87,17 +87,25 @@ export class EntryEditDialog {
   /** Jira mode: the optional key field (hidden when off; the stored key is untouched). */
   readonly jiraMode = this.settings.jiraMode;
   /** Synced badge (ticket 03): the entry's logged worklog, if any — shown in
-   *  Jira mode, next to the key field. `jiraSynced` enforces the invariant. */
+   *  Jira mode, next to the key field. `jiraSynced` enforces the invariant;
+   *  an edit after the last sync (ticket 04) switches the suffix to
+   *  "out of date". */
   readonly syncBadge = computed(() => {
     if (this.entry === undefined) return null;
     if (!this.jiraMode() || !jiraSynced(this.entry)) return null;
-    return `→ ${this.entry.jiraIssueKey} · synced`;
+    const suffix = jiraOutOfDate(this.entry) ? "out of date" : "synced";
+    return `→ ${this.entry.jiraIssueKey} · ${suffix}`;
   });
-  /** "Log to Jira": guarded by JiraSyncService (mode on + PAT connected, else a
+  /** "Log to Jira" for an unsynced entry, "Re-log to Jira" for a synced one
+   *  (ticket 04). Guarded by JiraSyncService (mode on + PAT connected, else a
    *  deep-link snackbar into the Jira settings pane). */
+  readonly logToJiraLabel = computed(() => {
+    if (this.entry === undefined) return "Log to Jira";
+    return jiraSynced(this.entry) ? "Re-log to Jira" : "Log to Jira";
+  });
   logToJira(): void {
     if (this.entry === undefined) return;
-    void this.jiraSync.openSync(this.entry);
+    void this.jiraSync.openJiraSync(this.entry);
   }
   readonly jiraKey = signal(this.entry?.jiraKey ?? "");
   readonly keyInputClass = HLM_INPUT_CLASS + " h-9";

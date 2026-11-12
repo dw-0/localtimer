@@ -19,6 +19,7 @@ function entry(description: string, jiraKey: string | null): TimeEntry {
     jiraWorklogId: null,
     jiraIssueId: null,
     jiraSyncedAt: null,
+    updatedAt: null,
   };
 }
 

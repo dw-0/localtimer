@@ -158,6 +158,9 @@ pub mod jira {
         Forbidden,
         /// HTTP 404 on `/issue/{key}` — not found or no access.
         IssueNotFound,
+        /// HTTP 404 on PUT/DELETE `/issue/{key}/worklog/{id}` — the stored
+        /// worklog was deleted in Jira out-of-band (recovery offer, ticket 04).
+        WorklogNotFound,
         /// Network / TLS failure (or timeout) — no connection.
         Network,
         /// Anything else (other status, unparseable response, 5xx).
@@ -182,6 +185,7 @@ pub mod jira {
                 JiraErrorKind::InvalidPat => "Invalid or expired PAT",
                 JiraErrorKind::Forbidden => "Token lacks permission (needs *browse projects* + *log work*)",
                 JiraErrorKind::IssueNotFound => "Issue not found or no access",
+                JiraErrorKind::WorklogNotFound => "Remote worklog no longer exists",
                 JiraErrorKind::Network => "No connection",
                 JiraErrorKind::Server => "Unexpected response from Jira",
             };
@@ -191,12 +195,19 @@ pub mod jira {
             }
         }
 
-        fn from_status(status: u16, is_issue: bool) -> Self {
+        /// Map a non-2xx status to a structured error (design §4.4): the
+        /// endpoint decides what a 404 means — an issue 404 is "not found or
+        /// no access", a stored-worklog 404 means the remote worklog is gone,
+        /// a 404 on /myself or the avatar is an unexpected response.
+        fn from_status(status: u16, endpoint: Endpoint) -> Self {
             let kind = match status {
                 401 => JiraErrorKind::InvalidPat,
                 403 => JiraErrorKind::Forbidden,
-                // A 404 on /myself is a misconfigured base, not "no issue".
-                404 if is_issue => JiraErrorKind::IssueNotFound,
+                404 => match endpoint {
+                    Endpoint::Issue => JiraErrorKind::IssueNotFound,
+                    Endpoint::Worklog => JiraErrorKind::WorklogNotFound,
+                    Endpoint::Connection => JiraErrorKind::Server,
+                },
                 _ => JiraErrorKind::Server,
             };
             Self::new(kind)
@@ -292,10 +303,33 @@ pub mod jira {
         })
     }
 
+    /// Which endpoint a request hit — decides the 404 mapping (see
+    /// `JiraError::from_status`).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Endpoint {
+        /// `/myself`, avatar — a 404 has no special meaning.
+        Connection,
+        /// `/issue/{key}` — 404 = not found or no access.
+        Issue,
+        /// `/issue/{key}/worklog/{id}` (PUT/DELETE) — 404 = remote worklog
+        /// deleted out-of-band (ticket 04 recovery offer).
+        Worklog,
+    }
+
+    /// POST/PUT target of an issue's worklog (create / re-create, ticket 03/04).
+    fn worklog_url(base: &str, key: &str) -> String {
+        format!("{base}/rest/api/{API_VERSION}/issue/{key}/worklog")
+    }
+
+    /// PUT/DELETE target of one stored worklog (re-log / remove, ticket 04).
+    fn worklog_id_url(base: &str, key: &str, worklog_id: &str) -> String {
+        format!("{base}/rest/api/{API_VERSION}/issue/{key}/worklog/{worklog_id}")
+    }
+
     /// GET with Bearer PAT; `Ok(value)` on 2xx, `Err(JiraError)` mapped from
     /// the status code otherwise. Never inspects or reports the body of a
     /// failed response.
-    async fn get_json(client: &reqwest::Client, url: &str, pat: &str, is_issue: bool) -> Result<serde_json::Value, JiraError> {
+    async fn get_json(client: &reqwest::Client, url: &str, pat: &str, endpoint: Endpoint) -> Result<serde_json::Value, JiraError> {
         let res = client
             .get(url)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {pat}"))
@@ -304,7 +338,7 @@ pub mod jira {
             .map_err(|_| JiraError::new(JiraErrorKind::Network))?;
         let status = res.status().as_u16();
         if !res.status().is_success() {
-            return Err(JiraError::from_status(status, is_issue));
+            return Err(JiraError::from_status(status, endpoint));
         }
         res.json::<serde_json::Value>()
             .await
@@ -379,7 +413,7 @@ pub mod jira {
         let base = normalize_base(base)?;
         let pat = read_pat(service)?;
         let url = format!("{base}/rest/api/{API_VERSION}/myself");
-        let value = get_json(client(), &url, &pat, false).await?;
+        let value = get_json(client(), &url, &pat, Endpoint::Connection).await?;
         parse_myself(&value)
     }
 
@@ -389,7 +423,7 @@ pub mod jira {
         let base = normalize_base(base)?;
         let pat = read_pat(service)?;
         let url = format!("{base}/rest/api/{API_VERSION}/issue/{key}");
-        let value = get_json(client(), &url, &pat, true).await?;
+        let value = get_json(client(), &url, &pat, Endpoint::Issue).await?;
         parse_issue(&value)
     }
     /// POST with Bearer PAT; `Ok(value)` on 2xx, `Err(JiraError)` mapped from
@@ -405,13 +439,48 @@ pub mod jira {
             .map_err(|_| JiraError::new(JiraErrorKind::Network))?;
         let status = res.status().as_u16();
         if !res.status().is_success() {
-            // A worklog 404 is the "issue gone / no access" case; the POST has
-            // no issue-get context, so map it like a GET issue 404 (is_issue=true).
-            return Err(JiraError::from_status(status, true));
+            // A 404 here is the "issue gone / no access" case.
+            return Err(JiraError::from_status(status, Endpoint::Issue));
         }
         res.json::<serde_json::Value>()
             .await
             .map_err(|_| JiraError::new(JiraErrorKind::Server))
+    }
+
+    /// PUT with Bearer PAT; `Ok(value)` on 2xx, mapped `Err` otherwise
+    /// (worklog update — a 404 means the remote worklog is gone).
+    async fn put_json(client: &reqwest::Client, url: &str, pat: &str, body: &serde_json::Value) -> Result<serde_json::Value, JiraError> {
+        let res = client
+            .put(url)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {pat}"))
+            .json(body)
+            .send()
+            .await
+            .map_err(|_| JiraError::new(JiraErrorKind::Network))?;
+        let status = res.status().as_u16();
+        if !res.status().is_success() {
+            return Err(JiraError::from_status(status, Endpoint::Worklog));
+        }
+        res.json::<serde_json::Value>()
+            .await
+            .map_err(|_| JiraError::new(JiraErrorKind::Server))
+    }
+
+    /// DELETE with Bearer PAT; success is a 204 without body, so there is
+    /// nothing to parse (worklog remove — a 404 means the remote worklog is
+    /// gone).
+    async fn delete_request(client: &reqwest::Client, url: &str, pat: &str) -> Result<(), JiraError> {
+        let res = client
+            .delete(url)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {pat}"))
+            .send()
+            .await
+            .map_err(|_| JiraError::new(JiraErrorKind::Network))?;
+        let status = res.status().as_u16();
+        if !res.status().is_success() {
+            return Err(JiraError::from_status(status, Endpoint::Worklog));
+        }
+        Ok(())
     }
     /// Parse the created-worklog response into its stored ids (pure — testable
     /// without network). The POST body shape is verified against the live
@@ -451,7 +520,7 @@ pub mod jira {
     ) -> Result<WorklogResult, JiraError> {
         let base = normalize_base(base)?;
         let pat = read_pat(service)?;
-        let url = format!("{base}/rest/api/{API_VERSION}/issue/{key}/worklog");
+        let url = worklog_url(&base, key);
         let body = serde_json::json!({
             "started": started,
             "timeSpentSeconds": time_spent_seconds,
@@ -459,6 +528,47 @@ pub mod jira {
         });
         let value = post_json(client(), &url, &pat, &body).await?;
         parse_worklog(&value)
+    }
+
+    /// `jira_update_worklog`: PUT `/issue/{key}/worklog/{id}` with the
+    /// entry's current values — the re-sync after an edit (ticket 04). Jira
+    /// returns the updated worklog; the app only needs the 2xx (the entry
+    /// already holds the worklog id). A 404 means the worklog was deleted
+    /// out-of-band (`WorklogNotFound` — the UI offers the recovery).
+    pub async fn update_worklog(
+        service: &str,
+        base: &str,
+        key: &str,
+        worklog_id: &str,
+        started: &str,
+        time_spent_seconds: u64,
+        comment: &str,
+    ) -> Result<(), JiraError> {
+        let base = normalize_base(base)?;
+        let pat = read_pat(service)?;
+        let url = worklog_id_url(&base, key, worklog_id);
+        let body = serde_json::json!({
+            "started": started,
+            "timeSpentSeconds": time_spent_seconds,
+            "comment": comment,
+        });
+        let _ = put_json(client(), &url, &pat, &body).await?;
+        Ok(())
+    }
+
+    /// `jira_delete_worklog`: DELETE `/issue/{key}/worklog/{id}` — the
+    /// un-sync (ticket 04). Success is a 204 without body; a 404 maps to
+    /// `WorklogNotFound`.
+    pub async fn delete_worklog(
+        service: &str,
+        base: &str,
+        key: &str,
+        worklog_id: &str,
+    ) -> Result<(), JiraError> {
+        let base = normalize_base(base)?;
+        let pat = read_pat(service)?;
+        let url = worklog_id_url(&base, key, worklog_id);
+        delete_request(client(), &url, &pat).await
     }
 
     // -- Avatar ------------------------------------------------------------
@@ -563,7 +673,7 @@ pub mod jira {
             .map_err(|_| JiraError::new(JiraErrorKind::Network))?;
         let status = res.status().as_u16();
         if !res.status().is_success() {
-            return Err(JiraError::from_status(status, false));
+            return Err(JiraError::from_status(status, Endpoint::Connection));
         }
         let mime = res
             .headers()
@@ -593,14 +703,14 @@ pub mod jira {
             client(),
             &format!("{base}/rest/api/{API_VERSION}/myself"),
             &pat,
-            false,
+            Endpoint::Connection,
         )
         .await?;
         let avatar_list = get_json(
             client(),
             &format!("{base}/rest/api/{API_VERSION}/avatar"),
             &pat,
-            false,
+            Endpoint::Connection,
         )
         .await
         .ok();
@@ -688,15 +798,31 @@ pub mod jira {
 
         #[test]
         fn status_mapping_follows_the_design_error_table() {
-            assert_eq!(JiraError::from_status(401, false).kind, JiraErrorKind::InvalidPat);
-            assert_eq!(JiraError::from_status(401, true).kind, JiraErrorKind::InvalidPat);
-            assert_eq!(JiraError::from_status(403, false).kind, JiraErrorKind::Forbidden);
-            assert_eq!(JiraError::from_status(403, true).kind, JiraErrorKind::Forbidden);
+            assert_eq!(JiraError::from_status(401, Endpoint::Issue).kind, JiraErrorKind::InvalidPat);
+            assert_eq!(JiraError::from_status(401, Endpoint::Connection).kind, JiraErrorKind::InvalidPat);
+            assert_eq!(JiraError::from_status(403, Endpoint::Issue).kind, JiraErrorKind::Forbidden);
+            assert_eq!(JiraError::from_status(403, Endpoint::Connection).kind, JiraErrorKind::Forbidden);
             // 404 means "issue not found or no access" only on the issue endpoint.
-            assert_eq!(JiraError::from_status(404, true).kind, JiraErrorKind::IssueNotFound);
-            assert_eq!(JiraError::from_status(404, false).kind, JiraErrorKind::Server);
-            assert_eq!(JiraError::from_status(500, true).kind, JiraErrorKind::Server);
-            assert_eq!(JiraError::from_status(503, false).kind, JiraErrorKind::Server);
+            assert_eq!(JiraError::from_status(404, Endpoint::Issue).kind, JiraErrorKind::IssueNotFound);
+            // A 404 on a stored worklog is a different error (ticket 04).
+            assert_eq!(JiraError::from_status(404, Endpoint::Worklog).kind, JiraErrorKind::WorklogNotFound);
+            // 404s on the connection endpoints are just unexpected responses.
+            assert_eq!(JiraError::from_status(404, Endpoint::Connection).kind, JiraErrorKind::Server);
+            assert_eq!(JiraError::from_status(500, Endpoint::Issue).kind, JiraErrorKind::Server);
+            assert_eq!(JiraError::from_status(503, Endpoint::Connection).kind, JiraErrorKind::Server);
+        }
+
+        #[test]
+        fn worklog_urls_join_issue_and_worklog_id() {
+            let base = "https://jira.example.com";
+            assert_eq!(
+                worklog_url(base, "TPROJ-6023"),
+                "https://jira.example.com/rest/api/2/issue/TPROJ-6023/worklog"
+            );
+            assert_eq!(
+                worklog_id_url(base, "TPROJ-6023", "377259"),
+                "https://jira.example.com/rest/api/2/issue/TPROJ-6023/worklog/377259"
+            );
         }
 
         #[test]
@@ -707,6 +833,8 @@ pub mod jira {
             assert_eq!(e.message, "No connection");
             let e = JiraError::new(JiraErrorKind::IssueNotFound);
             assert_eq!(e.message, "Issue not found or no access");
+            let e = JiraError::new(JiraErrorKind::WorklogNotFound);
+            assert_eq!(e.message, "Remote worklog no longer exists");
             // Display must never carry token material — kind + static message only.
             let e = JiraError::new(JiraErrorKind::InvalidPat);
             let shown = format!("{e}");
