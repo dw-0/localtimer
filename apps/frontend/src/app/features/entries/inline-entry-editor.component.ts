@@ -12,7 +12,7 @@ import {
   type ElementRef,
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideCalendar } from "@ng-icons/lucide";
+import { lucideCalendar, lucideExternalLink } from "@ng-icons/lucide";
 import { HlmCalendar } from "@spartan-ng/helm/calendar";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
 import {
@@ -54,7 +54,7 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
  */
 @Component({
   selector: "app-inline-entry-editor",
-  providers: [provideIcons({ lucideCalendar })],
+  providers: [provideIcons({ lucideCalendar, lucideExternalLink })],
   imports: [
     NgIcon,
     HlmCalendar,
@@ -103,6 +103,15 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
           (inputBlur)="commitKeyEdit()" />
       } @else {
         <span class="flex min-w-0 cursor-pointer items-center gap-1 text-sm">
+          @if (showOpenJira()) {
+            <button
+              type="button"
+              class="inline-flex shrink-0 items-center self-center rounded text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-1"
+              [attr.aria-label]="'Open Jira ticket: ' + subjectKey()"
+              (click)="openJiraTicket(); $event.stopPropagation()">
+              <ng-icon name="lucideExternalLink" class="size-3.5" />
+            </button>
+          }
           @if (jiraMode() && subjectKey()) {
             <span
               class="shrink-0 rounded px-0.5 hover:bg-muted-foreground/20 focus-visible:outline-1"
@@ -299,6 +308,15 @@ export class InlineEntryEditor {
     return s.jiraKey ?? "";
   });
 
+  /** Whether the "open in browser" button shows: Jira mode, a resolved key,
+   *  and a configured base URL (so the button can never open an empty URL). */
+  readonly showOpenJira = computed(
+    () =>
+      this.jiraMode() &&
+      !!this.subjectKey() &&
+      this.settings.jiraBase().trim() !== "",
+  );
+
   /**
    * The synced badge (ticket 03): "→ {KEY} · synced" — or "out of date" when
    *  the entry was edited after the last sync (ticket 04). Works for both
@@ -327,6 +345,19 @@ export class InlineEntryEditor {
   );
   onKeyText(v: string): void {
     this.keyText.set(v);
+  }
+
+  /** Opens the subject's Jira ticket in the system's default browser
+   *  (<base>/browse/<key>). No-op when Jira mode is off, the subject has no
+   *  key, or no base URL is configured. */
+  openJiraTicket(): void {
+    const key = this.subjectKey();
+    const base = this.settings.jiraBase().trim().replace(/\/+$/, "");
+    if (!key || !base) return;
+    safeRun("Could not open the Jira ticket", async () => {
+      const { open } = await import("@tauri-apps/plugin-shell");
+      await open(`${base}/browse/${key}`);
+    });
   }
 
   /** Key-only edit: the subject's key is the starting value. */
