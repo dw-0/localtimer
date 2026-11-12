@@ -493,7 +493,7 @@ describe("EntryList", () => {
   });
 
   it("Duplicate from the entry context menu adds an identical copy", async () => {
-    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, "work");
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, "work", "ABC-1");
     const fixture = await createList();
     const el = fixture.nativeElement as HTMLElement;
     const original = store.entries()[0];
@@ -519,6 +519,11 @@ describe("EntryList", () => {
           e.projectId === original.projectId,
       );
     expect(copies.length).toBe(2);
+    // the Jira key is carried over, but the synced state never is
+    const copy = copies.find((e) => e.id !== original.id);
+    expect(copy?.jiraKey).toBe("ABC-1");
+    expect(copy?.jiraIssueKey).toBeNull();
+    expect(copy?.jiraSyncedAt).toBeNull();
   });
 
   it("Edit from the entry context menu opens the edit dialog with the entry's values", async () => {

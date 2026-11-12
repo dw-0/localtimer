@@ -369,6 +369,7 @@ export class EntryList {
       duration: e.duration,
       projectId: e.projectId,
       tagIds: e.tagIds,
+      jiraKey: e.jiraKey,
     });
     await this.store.refresh();
   }
