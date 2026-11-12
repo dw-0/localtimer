@@ -220,9 +220,30 @@ export function groupedByDay(
 }
 
 /**
- * One project's share of a day, derived from the day's groups.
- * `projectId` null = "No project". Sorted by most time first.
+ * A synthetic entry representing a multi-entry group for Jira sync purposes.
+ * Duration is the group total; startedAt is the earliest entry; description
+ * is the group description; updatedAt is the latest entry's edit timestamp
+ * (drives the "out of date" badge). Other fields come from the earliest entry.
  */
+export function groupRepresentative(group: EntryGroup): TimeEntry {
+  const earliest = group.entries.reduce((a, b) =>
+    a.startedAt <= b.startedAt ? a : b,
+  );
+  const latestUpdate = group.entries.reduce((a, b) => {
+    const au = a.updatedAt ?? "";
+    const bu = b.updatedAt ?? "";
+    return bu > au ? b : a;
+  });
+  return {
+    ...earliest,
+    duration: group.totalSeconds,
+    description: group.description,
+    updatedAt: latestUpdate.updatedAt,
+  };
+}
+
+/**
+ * Per-project totals of a day, most time first. null = "No project". */
 export interface ProjectTotal {
   projectId: number | null;
   totalSeconds: number;

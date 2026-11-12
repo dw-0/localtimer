@@ -2,7 +2,13 @@ import { Injectable, inject } from "@angular/core";
 import { toast } from "@spartan-ng/brain/sonner";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { firstValueFrom } from "rxjs";
-import { TimeEntry, jiraSyncRecord, jiraSynced } from "../../../data/domain";
+import {
+  EntryGroup,
+  TimeEntry,
+  groupRepresentative,
+  jiraSyncRecord,
+  jiraSynced,
+} from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { normalizeJiraKey } from "../../../data/jira-key";
 import { JiraService, isJiraError } from "../../../data/jira.service";
@@ -61,6 +67,144 @@ export class JiraSyncService {
       await this.openRelog(entry);
     } else {
       await this.openSync(entry);
+    }
+  }
+
+  /**
+   * Entry point for a multi-entry group (ticket 03/04 group): "Log to Jira"
+   * or "Re-log to Jira" for the whole group as a single worklog.
+   * The group's entries are represented by a synthetic entry (total duration,
+   * earliest start). Sync state is written to ALL entries of the group.
+   */
+  async openJiraSyncGroup(group: EntryGroup): Promise<void> {
+    const rep = groupRepresentative(group);
+    const ids = group.entries.map((e) => e.id);
+    if (jiraSynced(rep)) {
+      await this.openRelogGroup(group, rep, ids);
+    } else {
+      await this.openSyncGroup(group, rep, ids);
+    }
+  }
+
+  private async openSyncGroup(
+    group: EntryGroup,
+    rep: TimeEntry,
+    ids: number[],
+  ): Promise<void> {
+    if (!(await this.canSync())) {
+      this.guardToast();
+      return;
+    }
+    const ref = this.dialog.open(JiraSyncDialog, {
+      context: { entry: rep },
+    });
+    const result = (await firstValueFrom(ref.closed$)) as
+      JiraSyncResult | undefined;
+    if (!result) return;
+    try {
+      await this.sendGroup(group, rep, ids, result);
+    } catch (err) {
+      this.mapFailure(err);
+    }
+  }
+
+  private async openRelogGroup(
+    group: EntryGroup,
+    rep: TimeEntry,
+    ids: number[],
+  ): Promise<void> {
+    if (!(await this.canSync())) {
+      this.guardToast();
+      return;
+    }
+    let recovery = false;
+    for (;;) {
+      const ref = this.dialog.open(JiraRelogDialog, {
+        context: { entry: rep, recovery },
+      });
+      const result = (await firstValueFrom(ref.closed$)) as
+        JiraRelogResult | undefined;
+      if (!result) return;
+      try {
+        await this.performRelogGroup(group, rep, ids, result.action);
+        await this.store.refresh();
+        this.relogToast(rep, result.action);
+        return;
+      } catch (err) {
+        if (isJiraError(err) && err.kind === "worklogNotFound") {
+          recovery = true;
+          continue;
+        }
+        this.mapFailure(err);
+        return;
+      }
+    }
+  }
+
+  private async sendGroup(
+    group: EntryGroup,
+    rep: TimeEntry,
+    ids: number[],
+    opts: { issueKey: string; comment: string },
+  ): Promise<void> {
+    const key = normalizeJiraKey(opts.issueKey);
+    if (!key) throw new Error("A valid Jira issue key is required");
+    const base = this.settings.jiraBase();
+    const result = await this.jira.addWorklog(base, key, {
+      started: toJiraStarted(new Date(rep.startedAt)),
+      timeSpentSeconds: group.totalSeconds,
+      comment: opts.comment,
+    });
+    await this.entries.markGroupSynced(ids, {
+      issueKey: key,
+      worklogId: result.worklogId,
+      issueId: result.issueId,
+      syncedAt: toLocalIso(new Date()),
+    });
+    await this.store.refresh();
+    toast.success(`Logged ${durationHms(group.totalSeconds)} to ${key}`);
+  }
+
+  private async performRelogGroup(
+    group: EntryGroup,
+    rep: TimeEntry,
+    ids: number[],
+    action: JiraRelogAction,
+  ): Promise<void> {
+    const sync = jiraSyncRecord(rep);
+    if (sync === null)
+      throw new Error("Group has no complete Jira sync record");
+    const issueKey = sync.issueKey;
+    const worklogId = sync.worklogId;
+    const base = this.settings.jiraBase();
+    const body = {
+      started: toJiraStarted(new Date(rep.startedAt)),
+      timeSpentSeconds: group.totalSeconds,
+      comment: rep.description,
+    };
+    switch (action) {
+      case "update":
+        await this.jira.updateWorklog(base, issueKey, worklogId, body);
+        await this.entries.markGroupSynced(ids, {
+          issueKey,
+          worklogId,
+          issueId: sync.issueId,
+          syncedAt: toLocalIso(new Date()),
+        });
+        break;
+      case "recreate":
+        await this.sendGroup(group, rep, ids, {
+          issueKey,
+          comment: rep.description,
+        });
+        break;
+      case "remove":
+        await this.jira.deleteWorklog(base, issueKey, worklogId);
+        await this.entries.clearGroupSync(ids);
+        break;
+      case "clear-local":
+        await this.entries.clearGroupSync(ids);
+        break;
     }
   }
 
@@ -130,9 +274,13 @@ export class JiraSyncService {
    * columns are non-null. `recreate` reuses the create send (POST +
    * markSynced) with the snapshot issue key.
    */
-  private async performRelog(entry: TimeEntry, action: JiraRelogAction): Promise<void> {
+  private async performRelog(
+    entry: TimeEntry,
+    action: JiraRelogAction,
+  ): Promise<void> {
     const sync = jiraSyncRecord(entry);
-    if (sync === null) throw new Error("Entry has no complete Jira sync record");
+    if (sync === null)
+      throw new Error("Entry has no complete Jira sync record");
     const issueKey = sync.issueKey;
     const worklogId = sync.worklogId;
     const base = this.settings.jiraBase();

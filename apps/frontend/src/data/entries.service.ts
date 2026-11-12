@@ -146,7 +146,7 @@ export class EntriesService {
     if (!row) throw new Error("insert returned no row");
     const tagIds = [...new Set(input.tagIds ?? [])];
     await this.replaceTags(row.id, tagIds);
-    return {
+    const entry: TimeEntry = {
       id: row.id,
       description: row.description,
       startedAt: row.started_at,
@@ -161,6 +161,15 @@ export class EntriesService {
       jiraSyncedAt: null,
       updatedAt: row.updated_at,
     };
+    // A new entry joining an already-synced group marks it out of date.
+    await this.stampGroupOutdatedIfSynced(
+      entry.startedAt,
+      entry.description,
+      entry.projectId,
+      entry.jiraKey,
+      entry.tagIds,
+    );
+    return entry;
   }
 
   async update(
@@ -174,6 +183,27 @@ export class EntriesService {
       jiraKey?: string | null;
     },
   ): Promise<void> {
+    // Detect group-identity changes: any field that affects the group key.
+    const groupIdentityChanged =
+      patch.description !== undefined ||
+      patch.startedAt !== undefined ||
+      patch.projectId !== undefined ||
+      patch.jiraKey !== undefined ||
+      patch.tagIds !== undefined;
+
+    // Read the entry before the update (needed for old group sync + new group check).
+    let oldEntry: TimeEntry | null = null;
+    if (groupIdentityChanged) {
+      const rows = await this.exec.select<EntryRow>(
+        `SELECT e.id, e.description, e.started_at, e.duration, e.project_id, e.jira_key,
+                e.jira_issue_key, e.jira_worklog_id, e.jira_issue_id, e.jira_synced_at, e.updated_at,
+                COALESCE((SELECT group_concat(t.tag_id) FROM entry_tags t WHERE t.entry_id = e.id), '') AS tag_ids
+         FROM time_entries e WHERE e.id = ?`,
+        [id],
+      );
+      if (rows[0]) oldEntry = rowToEntry(rows[0]);
+    }
+
     const statements: BatchStatement[] = [];
     const sets: string[] = [];
     const params: SqlParam[] = [];
@@ -219,6 +249,31 @@ export class EntriesService {
       }
     }
     if (statements.length > 0) await this.exec.transaction(statements);
+
+    // Invalidate group sync: the entry left its old group and/or joined a new one.
+    if (groupIdentityChanged && oldEntry) {
+      // Old group: if the entry was synced, mark the group out of date.
+      if (oldEntry.jiraWorklogId) {
+        await this.stampOutdatedByWorklogId(oldEntry.jiraWorklogId);
+      }
+      // New group: if the entry joined an already-synced group, mark it out of date.
+      const newDesc = patch.description ?? oldEntry.description;
+      const newStartedAt = patch.startedAt ?? oldEntry.startedAt;
+      const newProjectId =
+        patch.projectId !== undefined ? patch.projectId : oldEntry.projectId;
+      const newJiraKey =
+        patch.jiraKey !== undefined
+          ? jiraKeyOrNull(patch.jiraKey)
+          : oldEntry.jiraKey;
+      const newTagIds = patch.tagIds ?? oldEntry.tagIds;
+      await this.stampGroupOutdatedIfSynced(
+        newStartedAt,
+        newDesc,
+        newProjectId,
+        newJiraKey,
+        newTagIds,
+      );
+    }
   }
 
   /**
@@ -296,7 +351,16 @@ export class EntriesService {
 
   /** Junction rows are removed explicitly — the plugin-sql connection does not guarantee the FK pragma. One transaction, one rollback point. */
   async remove(id: number): Promise<void> {
+    // Before deleting, check if this entry is part of a synced group.
+    const rows = await this.exec.select<{ jira_worklog_id: string | null }>(
+      "SELECT jira_worklog_id FROM time_entries WHERE id = ?",
+      [id],
+    );
+    const worklogId = rows[0]?.jira_worklog_id;
     await this.exec.transaction(this.removeStatements(id));
+    if (worklogId) {
+      await this.stampOutdatedByWorklogId(worklogId);
+    }
   }
   /**
    * Record a successful sync (ticket 03): set all four sync columns together.
@@ -323,6 +387,91 @@ export class EntriesService {
       `UPDATE time_entries SET jira_issue_key = NULL, jira_worklog_id = NULL, jira_issue_id = NULL, jira_synced_at = NULL WHERE id = ?`,
       [id],
     );
+  }
+  /** Mark all entries in a group as synced with the same worklog. */
+  async markGroupSynced(
+    ids: number[],
+    sync: {
+      issueKey: string;
+      worklogId: string;
+      issueId: string;
+      syncedAt: string;
+    },
+  ): Promise<void> {
+    if (ids.length === 0) return;
+    const placeholders = ids.map(() => "?").join(",");
+    await this.exec.execute(
+      `UPDATE time_entries SET jira_issue_key = ?, jira_worklog_id = ?, jira_issue_id = ?, jira_synced_at = ? WHERE id IN (${placeholders})`,
+      [sync.issueKey, sync.worklogId, sync.issueId, sync.syncedAt, ...ids],
+    );
+  }
+  /** Clear sync state on all entries of a group. */
+  async clearGroupSync(ids: number[]): Promise<void> {
+    if (ids.length === 0) return;
+    const placeholders = ids.map(() => "?").join(",");
+    await this.exec.execute(
+      `UPDATE time_entries SET jira_issue_key = NULL, jira_worklog_id = NULL, jira_issue_id = NULL, jira_synced_at = NULL WHERE id IN (${placeholders})`,
+      ids,
+    );
+  }
+  /** Stamp updatedAt on all entries sharing the given worklog ID, marking them out of date. */
+  private async stampOutdatedByWorklogId(worklogId: string): Promise<void> {
+    const now = toLocalIso(new Date());
+    await this.exec.execute(
+      `UPDATE time_entries SET updated_at = ? WHERE jira_worklog_id = ?`,
+      [now, worklogId],
+    );
+  }
+  /**
+   * If the group containing the given entry identity is synced (any member
+   * has a non-null jiraWorklogId), stamp updatedAt on all members to mark
+   * them out of date. Called after mutations that change group composition.
+   */
+  private async stampGroupOutdatedIfSynced(
+    startedAt: string,
+    description: string,
+    projectId: number | null,
+    jiraKey: string | null,
+    tagIds: number[],
+  ): Promise<void> {
+    const day = startedAt.slice(0, 10);
+    const where: string[] = [
+      "e.started_at >= ?",
+      "e.started_at < ?",
+      "e.description = ?",
+    ];
+    const params: SqlParam[] = [`${day}T`, `${dayShift(day, 1)}T`, description];
+    if (projectId === null) {
+      where.push("e.project_id IS NULL");
+    } else {
+      where.push("e.project_id = ?");
+      params.push(projectId);
+    }
+    if (jiraKey === null) {
+      where.push("e.jira_key IS NULL");
+    } else {
+      where.push("e.jira_key = ?");
+      params.push(jiraKey);
+    }
+    const rows = await this.exec.select<{
+      jira_worklog_id: string | null;
+      tag_ids: string;
+    }>(
+      `SELECT e.jira_worklog_id,
+              COALESCE((SELECT group_concat(t.tag_id) FROM entry_tags t WHERE t.entry_id = e.id), '') AS tag_ids
+       FROM time_entries e WHERE ${where.join(" AND ")}`,
+      params,
+    );
+    // Filter by matching tag set (order-insensitive).
+    const targetSet = new Set(tagIds);
+    for (const row of rows) {
+      if (row.jira_worklog_id === null) continue;
+      const rowTags = row.tag_ids ? row.tag_ids.split(",").map(Number) : [];
+      if (rowTags.length !== targetSet.size) continue;
+      if (!rowTags.every((t) => targetSet.has(t))) continue;
+      await this.stampOutdatedByWorklogId(row.jira_worklog_id);
+      return;
+    }
   }
 
   /** DELETE old tags + INSERT new ones as one atomic statement batch. */

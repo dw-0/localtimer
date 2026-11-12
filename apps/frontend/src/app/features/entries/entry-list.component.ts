@@ -48,6 +48,7 @@ import {
   DayGroup,
   EntryGroup,
   groupedByDay,
+  groupRepresentative,
   jiraSynced,
   projectTotalsForDay,
   TimeEntry,
@@ -376,15 +377,64 @@ export class EntryList {
 
   /** "Log to Jira" (ticket 03) / "Re-log to Jira" (ticket 04): guarded by
    *  JiraSyncService — the label depends on whether the right-clicked entry is
-   *  already synced. */
+   *  already synced. For multi-entry groups, the action covers the whole group. */
   readonly logToJiraLabel = computed(() => {
     const e = this.contextMenuEntry();
-    return e !== null && jiraSynced(e) ? "Re-log to Jira" : "Log to Jira";
+    if (!e) return "Log to Jira";
+    const group = this.findGroupForEntry(e);
+    if (group && group.entries.length > 1) {
+      return jiraSynced(groupRepresentative(group))
+        ? "Re-log to Jira"
+        : "Log to Jira";
+    }
+    return jiraSynced(e) ? "Re-log to Jira" : "Log to Jira";
   });
   logToJira(): void {
     const e = this.contextMenuEntry();
     if (!e) return;
-    void this.jiraSync.openJiraSync(e);
+    const group = this.findGroupForEntry(e);
+    if (group && group.entries.length > 1) {
+      void this.jiraSync.openJiraSyncGroup(group);
+    } else {
+      void this.jiraSync.openJiraSync(e);
+    }
+  }
+
+  /** Group-level "Log to Jira" label (for the group row context menu). */
+  readonly groupLogToJiraLabel = computed(() => {
+    const g = this.contextMenuGroup();
+    if (!g) return "Log to Jira";
+    return jiraSynced(groupRepresentative(g))
+      ? "Re-log to Jira"
+      : "Log to Jira";
+  });
+  groupLogToJira(): void {
+    const g = this.contextMenuGroup();
+    if (!g) return;
+    void this.jiraSync.openJiraSyncGroup(g);
+  }
+  /** The group carries a Jira key, i.e. "Log to Jira" is usable. */
+  groupMenuHasJiraKey(): boolean {
+    const g = this.contextMenuGroup();
+    if (!g) return false;
+    return g.entries[0].jiraKey !== null && g.entries[0].jiraKey !== "";
+  }
+  onGroupJiraKeyHintHoverEnter(event: MouseEvent): void {
+    if (this.groupMenuHasJiraKey()) return;
+    const popover = this.jiraKeyHintPopover();
+    if (!popover) return;
+    popover.setOrigin(event.currentTarget as HTMLElement);
+    popover.open();
+  }
+
+  /** Find the group that contains the given entry, or null. */
+  private findGroupForEntry(entry: TimeEntry): EntryGroup | null {
+    for (const day of this.days()) {
+      for (const g of day.groups) {
+        if (g.entries.some((e) => e.id === entry.id)) return g;
+      }
+    }
+    return null;
   }
 
   /** The right-clicked entry carries a Jira key, i.e. "Log to Jira" is usable.

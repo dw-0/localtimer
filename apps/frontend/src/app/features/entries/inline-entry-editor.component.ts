@@ -15,7 +15,13 @@ import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideCalendar } from "@ng-icons/lucide";
 import { HlmCalendar } from "@spartan-ng/helm/calendar";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
-import { EntryGroup, TimeEntry, jiraOutOfDate, jiraSynced } from "../../../data/domain";
+import {
+  EntryGroup,
+  TimeEntry,
+  groupRepresentative,
+  jiraOutOfDate,
+  jiraSynced,
+} from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { isValidJiraKey } from "../../../data/jira-key";
 import { TimeStore } from "../../../data/time-store";
@@ -108,8 +114,10 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
             </span>
             <!-- Pure visual separator: not part of the key's hover/focus area -->
             <span
-              class="pointer-events-none shrink-0 select-none text-muted-foreground/60"
-              aria-hidden="true">|</span>
+              class="pointer-events-none shrink-0 text-muted-foreground/60 select-none"
+              aria-hidden="true"
+              >|</span
+            >
           }
           <span
             class="min-w-0 truncate rounded px-0.5 hover:bg-muted-foreground/20 focus-visible:outline-1"
@@ -293,16 +301,23 @@ export class InlineEntryEditor {
 
   /**
    * The synced badge (ticket 03): "→ {KEY} · synced" — or "out of date" when
-   *  the entry was edited after the last sync (ticket 04). Only for a single
-   *  entry (a group has no sync state) and only in Jira mode — consistent with
-   *  the Jira key span. `jiraSynced` enforces the all-columns invariant, so a
-   *  partial record never renders a badge.
+   *  the entry was edited after the last sync (ticket 04). Works for both
+   *  single entries and multi-entry groups (a group's sync state is shared
+   *  across all members). Only in Jira mode.
    */
   readonly syncBadge = computed(() => {
     const e = this.entry();
-    if (!e || !this.jiraMode() || !jiraSynced(e)) return null;
-    const suffix = jiraOutOfDate(e) ? "out of date" : "synced";
-    return `→ ${e.jiraIssueKey} · ${suffix}`;
+    if (e) {
+      if (!this.jiraMode() || !jiraSynced(e)) return null;
+      const suffix = jiraOutOfDate(e) ? "out of date" : "synced";
+      return `→ ${e.jiraIssueKey} · ${suffix}`;
+    }
+    const g = this.group();
+    if (!g || !this.jiraMode()) return null;
+    const rep = groupRepresentative(g);
+    if (!jiraSynced(rep)) return null;
+    const suffix = jiraOutOfDate(rep) ? "out of date" : "synced";
+    return `→ ${rep.jiraIssueKey} · ${suffix}`;
   });
 
   readonly keyText = signal("");
