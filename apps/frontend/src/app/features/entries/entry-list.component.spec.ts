@@ -4,6 +4,7 @@ import {
   dialogButton,
   dialogInput,
   dialogRoot,
+  waitFor,
 } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { toLocalIso } from "../../../app/core/time";
@@ -3012,6 +3013,138 @@ describe("EntryList", () => {
       await flush();
       fixture.detectChanges();
       expect(k.value).toBe("ABC-1"); // Enter applies the highlighted key
+    });
+  });
+
+  describe("Log to Jira context-menu item", () => {
+    it("is disabled when the right-clicked entry has no Jira key", async () => {
+      await seedEntry(exec, "no key", isoAt(0, "09:00"), 1800, undefined, null);
+      const fixture = await createList();
+      const c = fixture.componentInstance;
+      c.setContextMenuEntry(store.entries()[0]);
+      expect(c.menuEntryHasJiraKey()).toBe(false);
+    });
+
+    it("is enabled when the right-clicked entry has a Jira key", async () => {
+      await seedEntry(exec, "with key", isoAt(0, "09:00"), 1800, undefined, "ABC-1");
+      const fixture = await createList();
+      const c = fixture.componentInstance;
+      c.setContextMenuEntry(store.entries()[0]);
+      expect(c.menuEntryHasJiraKey()).toBe(true);
+    });
+
+    it("opens the hint popover on hover when the key is missing", async () => {
+      await seedEntry(exec, "no key", isoAt(0, "09:00"), 1800, undefined, null);
+      const fixture = await createList();
+      const c = fixture.componentInstance;
+      c.setContextMenuEntry(store.entries()[0]);
+      const popover = c.jiraKeyHintPopover();
+      expect(popover).toBeDefined();
+      const originSpy = jest.spyOn(popover!, "setOrigin");
+      const openSpy = jest.spyOn(popover!, "open");
+      c.onJiraKeyHintHoverEnter({ currentTarget: document.body } as MouseEvent);
+      expect(originSpy).toHaveBeenCalledTimes(1);
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      originSpy.mockRestore();
+      openSpy.mockRestore();
+    });
+
+    it("does not open the hint popover on hover when the key is present", async () => {
+      await seedEntry(exec, "with key", isoAt(0, "09:00"), 1800, undefined, "ABC-1");
+      const fixture = await createList();
+      const c = fixture.componentInstance;
+      c.setContextMenuEntry(store.entries()[0]);
+      const popover = c.jiraKeyHintPopover();
+      const openSpy = jest.spyOn(popover!, "open");
+      c.onJiraKeyHintHoverEnter({ currentTarget: document.body } as MouseEvent);
+      expect(openSpy).not.toHaveBeenCalled();
+      openSpy.mockRestore();
+    });
+
+    it("closes the hint popover when the hover leaves", async () => {
+      await seedEntry(exec, "no key", isoAt(0, "09:00"), 1800, undefined, null);
+      const fixture = await createList();
+      const c = fixture.componentInstance;
+      c.setContextMenuEntry(store.entries()[0]);
+      const popover = c.jiraKeyHintPopover();
+      const closeSpy = jest.spyOn(popover!, "close");
+      c.onJiraKeyHintHoverLeave();
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+      closeSpy.mockRestore();
+    });
+
+    async function openEntryMenuFor(jiraKey: string | null) {
+      await seedEntry(
+        exec,
+        jiraKey ? "with key" : "no key",
+        isoAt(0, "09:00"),
+        1800,
+        undefined,
+        jiraKey,
+      );
+      const fixture = await createList();
+      const el = fixture.nativeElement as HTMLElement;
+      const row = el.querySelector("[data-entry-row]") as HTMLElement;
+      row.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+      await flush();
+      return fixture;
+    }
+
+    it("renders the Log to Jira menu item disabled when the entry has no key", async () => {
+      await openEntryMenuFor(null);
+      await waitFor(() => {
+        const menu = document.querySelector(
+          '[data-slot="dropdown-menu"]',
+        ) as HTMLElement;
+        expect(menu).not.toBeNull();
+        const btn = [...menu.querySelectorAll("button")].find((b) =>
+          b.textContent?.includes("Log to Jira"),
+        );
+        expect(btn).toBeDefined();
+        expect(btn.hasAttribute("disabled")).toBe(true);
+      });
+    });
+
+    it("renders the Log to Jira menu item enabled when the entry has a key", async () => {
+      await openEntryMenuFor("ABC-1");
+      await waitFor(() => {
+        const menu = document.querySelector(
+          '[data-slot="dropdown-menu"]',
+        ) as HTMLElement;
+        expect(menu).not.toBeNull();
+        const btn = [...menu.querySelectorAll("button")].find((b) =>
+          b.textContent?.includes("Log to Jira"),
+        );
+        expect(btn).toBeDefined();
+        expect(btn.hasAttribute("disabled")).toBe(false);
+      });
+    });
+
+    it("shows the hint popover when hovering the disabled item", async () => {
+      const fixture = await openEntryMenuFor(null);
+      const menu = await waitFor(() => {
+        const m = document.querySelector('[data-slot="dropdown-menu"]');
+        expect(m).not.toBeNull();
+        return m as HTMLElement;
+      });
+      const logBtn = [...menu.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("Log to Jira"),
+      ) as HTMLElement;
+      expect(logBtn.hasAttribute("disabled")).toBe(true);
+      const span = logBtn.parentElement as HTMLElement; // hover wrapper
+      span.dispatchEvent(
+        new MouseEvent("mouseenter", { bubbles: false, cancelable: true }),
+      );
+      await flush();
+      fixture.detectChanges();
+      await waitFor(() => {
+        const pop = document.querySelector('[data-slot="popover-content"]');
+        expect(pop).not.toBeNull();
+        expect((pop as HTMLElement).textContent).toContain("No Jira key");
+      });
     });
   });
 });

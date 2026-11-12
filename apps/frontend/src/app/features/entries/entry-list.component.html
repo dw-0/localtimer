@@ -188,6 +188,20 @@
           }
         </span>
       </ng-template>
+      <hlm-popover
+        #jiraKeyHintPopover="brnPopover"
+        [autoFocus]="false"
+        sideOffset="6"
+        align="start">
+        <hlm-popover-content *hlmPopoverPortal class="w-64">
+          <hlm-popover-header>
+            <div hlmPopoverTitle>No Jira key</div>
+            <p hlmPopoverDescription>
+              This entry has no Jira key. Add a Jira key to log it to Jira.
+            </p>
+          </hlm-popover-header>
+        </hlm-popover-content>
+      </hlm-popover>
       <ng-template #entryMenu>
         <hlm-dropdown-menu>
           <hlm-dropdown-menu-group>
@@ -199,10 +213,18 @@
               <ng-icon name="lucideCopy" />
               Duplicate
             </button>
-            <button hlmDropdownMenuItem (click)="logToJira()">
-              <ng-icon name="lucideTicket" />
-              {{ logToJiraLabel() }}
-            </button>
+            <span
+              class="block w-full"
+              (mouseenter)="onJiraKeyHintHoverEnter($event)"
+              (mouseleave)="onJiraKeyHintHoverLeave()">
+              <button
+                hlmDropdownMenuItem
+                [disabled]="!menuEntryHasJiraKey()"
+                (click)="logToJira()">
+                <ng-icon name="lucideTicket" />
+                {{ logToJiraLabel() }}
+              </button>
+            </span>
             <hlm-dropdown-menu-separator />
             <button
               hlmDropdownMenuSubTrigger
@@ -362,7 +384,8 @@
                             data-entry-row
                             class="group flex w-full items-center gap-3 border-t border-border bg-muted/15 py-2 pr-2.5 pl-11 text-left transition-colors hover:bg-muted/30"
                             [hlmContextMenuTrigger]="entryMenu"
-                            (contextmenu)="setContextMenuEntry(e)">
+                            (contextmenu)="setContextMenuEntry(e)"
+                            (hlmContextMenuClosed)="onJiraKeyHintHoverLeave()">
                             <app-inline-entry-editor
                               [subject]="e"
                               [descEditing]="
@@ -413,7 +436,8 @@
                     data-entry-row
                     class="group flex w-full items-center gap-3 border-t border-border bg-muted/30 py-2 pr-2.5 pl-2 transition-colors hover:bg-muted/50"
                     [hlmContextMenuTrigger]="entryMenu"
-                    (contextmenu)="setContextMenuEntry(g.entries[0])">
+                    (contextmenu)="setContextMenuEntry(g.entries[0])"
+                    (hlmContextMenuClosed)="onJiraKeyHintHoverLeave()">
                     <app-inline-entry-editor
                       [subject]="g.entries[0]"
                       [descEditing]="

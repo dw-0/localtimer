@@ -26,6 +26,7 @@ import {
   lucideTicket,
   lucideTrash2,
 } from "@ng-icons/lucide";
+import { BrnPopover } from "@spartan-ng/brain/popover";
 import { HlmContextMenuImports } from "@spartan-ng/helm/context-menu";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmDropdownMenuImports } from "@spartan-ng/helm/dropdown-menu";
@@ -35,6 +36,14 @@ import {
   HlmEmptyDescription,
   HlmEmptyTitle,
 } from "@spartan-ng/helm/empty";
+import {
+  HlmPopover,
+  HlmPopoverContent,
+  HlmPopoverDescription,
+  HlmPopoverHeader,
+  HlmPopoverPortal,
+  HlmPopoverTitle,
+} from "@spartan-ng/helm/popover";
 import {
   DayGroup,
   EntryGroup,
@@ -142,6 +151,12 @@ export interface RefTarget {
     HlmEmptyContent,
     HlmEmptyDescription,
     HlmEmptyTitle,
+    HlmPopover,
+    HlmPopoverContent,
+    HlmPopoverDescription,
+    HlmPopoverHeader,
+    HlmPopoverPortal,
+    HlmPopoverTitle,
   ],
   templateUrl: "./entry-list.component.html",
 })
@@ -184,6 +199,11 @@ export class EntryList {
   readonly projectSubMenuRef =
     viewChild<TemplateRef<unknown>>("projectSubMenu");
   readonly tagSubMenuRef = viewChild<TemplateRef<unknown>>("tagSubMenu");
+  /** The "missing Jira key" popover shown while hovering the disabled
+   *  "Log to Jira" item. Driven manually (open on hover) rather than the
+   *  component's click toggle, since a disabled menu item is not a hoverable
+   *  button. */
+  readonly jiraKeyHintPopover = viewChild<BrnPopover>("jiraKeyHintPopover");
 
   onScroll(): void {
     const show = this.list().nativeElement.scrollTop > EntryList.BACK_TO_TOP_AT;
@@ -364,6 +384,26 @@ export class EntryList {
     const e = this.contextMenuEntry();
     if (!e) return;
     void this.jiraSync.openJiraSync(e);
+  }
+
+  /** The right-clicked entry carries a Jira key, i.e. "Log to Jira" is usable.
+   *  Without a key the menu item is disabled and hovering it explains why. */
+  menuEntryHasJiraKey(): boolean {
+    const e = this.contextMenuEntry();
+    return e !== null && e.jiraKey !== null && e.jiraKey !== "";
+  }
+  /** Hovering the disabled "Log to Jira" item opens the hint popover, anchored
+   *  to the item itself. */
+  onJiraKeyHintHoverEnter(event: MouseEvent): void {
+    if (this.menuEntryHasJiraKey()) return;
+    const popover = this.jiraKeyHintPopover();
+    if (!popover) return;
+    popover.setOrigin(event.currentTarget as HTMLElement);
+    popover.open();
+  }
+  /** Leaving the item (or closing the menu) dismisses the hint popover. */
+  onJiraKeyHintHoverLeave(): void {
+    this.jiraKeyHintPopover()?.close();
   }
   private readonly deleteInFlight = signal(false);
 
