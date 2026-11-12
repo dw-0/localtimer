@@ -2441,7 +2441,10 @@ describe("EntryList", () => {
       const key = el.querySelector(
         '[aria-label="Edit Jira key"]',
       ) as HTMLElement;
-      expect(key.textContent?.trim()).toBe("ABC-12 |");
+      expect(key.textContent?.trim()).toBe("ABC-12");
+      const sep = key.nextElementSibling as HTMLElement;
+      expect(sep.textContent).toBe("|");
+      expect(sep.getAttribute("aria-hidden")).toBe("true");
       const desc = el.querySelector(
         '[aria-label="Edit description"]',
       ) as HTMLElement;
@@ -2472,7 +2475,7 @@ describe("EntryList", () => {
       const key = group.querySelector(
         '[aria-label="Edit Jira key"]',
       ) as HTMLElement;
-      expect(key.textContent?.trim()).toBe("ABC-1 |");
+      expect(key.textContent?.trim()).toBe("ABC-1");
       const label = group.querySelector(
         '[aria-label="Edit description"]',
       ) as HTMLElement;

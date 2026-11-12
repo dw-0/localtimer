@@ -104,8 +104,12 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
               [attr.aria-label]="'Edit Jira key'"
               (click)="startKeyEdit(); $event.stopPropagation()"
               (keydown.enter)="startKeyEdit(); $event.stopPropagation()">
-              {{ subjectKey() }} |
+              {{ subjectKey() }}
             </span>
+            <!-- Pure visual separator: not part of the key's hover/focus area -->
+            <span
+              class="pointer-events-none shrink-0 select-none text-muted-foreground/60"
+              aria-hidden="true">|</span>
           }
           <span
             class="min-w-0 truncate rounded px-0.5 hover:bg-muted-foreground/20 focus-visible:outline-1"
