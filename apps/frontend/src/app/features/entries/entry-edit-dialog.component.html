@@ -2,6 +2,13 @@
   <hlm-dialog-header>
     @if (isEdit) {
       <div hlmDialogTitle>Edit</div>
+      @if (syncBadge(); as badge) {
+        <span
+          class="rounded bg-muted px-1 text-xs text-muted-foreground"
+          [attr.aria-label]="'Jira worklog synced'">
+          {{ badge }}
+        </span>
+      }
     } @else {
       <div hlmDialogTitle>New entry</div>
     }
@@ -171,6 +178,10 @@
           class="text-destructive"
           (click)="confirming.set(true)">
           Delete
+        </button>
+        <button hlmBtn variant="ghost" size="sm" (click)="logToJira()">
+          <ng-icon name="lucideTicket" />
+          Log to Jira
         </button>
         <div class="flex-1"></div>
         <button hlmBtn variant="outline" size="sm" (click)="close()">

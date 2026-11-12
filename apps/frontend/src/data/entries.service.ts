@@ -1,8 +1,8 @@
 import { Injectable, inject } from "@angular/core";
 import { dayShift } from "../app/core/time";
 import { TimeEntry } from "./domain";
+import { BatchStatement, EXECUTOR, SqlParam } from "./executor";
 import { normalizeJiraKey } from "./jira-key";
-import { EXECUTOR, BatchStatement, SqlParam } from "./executor";
 
 /** Calendar days of the initial load window and of each scroll-loaded page. */
 export const WINDOW_DAYS = 90;
@@ -15,6 +15,10 @@ interface EntryRow {
   project_id: number | null;
   tag_ids: string;
   jira_key: string | null;
+  jira_issue_key: string | null;
+  jira_worklog_id: string | null;
+  jira_issue_id: string | null;
+  jira_synced_at: string | null;
 }
 
 const rowToEntry = (r: EntryRow): TimeEntry => ({
@@ -25,6 +29,13 @@ const rowToEntry = (r: EntryRow): TimeEntry => ({
   projectId: r.project_id,
   tagIds: r.tag_ids ? r.tag_ids.split(",").map(Number) : [],
   jiraKey: r.jira_key,
+  // The list SELECT carries the sync columns; the suggestion SELECT does not
+  // (sync state is irrelevant for autocomplete), so a missing column defaults
+  // to null rather than leaking an undefined that would break jiraSynced().
+  jiraIssueKey: r.jira_issue_key ?? null,
+  jiraWorklogId: r.jira_worklog_id ?? null,
+  jiraIssueId: r.jira_issue_id ?? null,
+  jiraSyncedAt: r.jira_synced_at ?? null,
 });
 
 /**
@@ -64,6 +75,7 @@ export class EntriesService {
     return this.exec
       .select<EntryRow>(
         `SELECT e.id, e.description, e.started_at, e.duration, e.project_id, e.jira_key,
+                e.jira_issue_key, e.jira_worklog_id, e.jira_issue_id, e.jira_synced_at,
                 COALESCE((SELECT group_concat(t.tag_id) FROM entry_tags t WHERE t.entry_id = e.id), '') AS tag_ids
          FROM time_entries e
          ${where}
@@ -139,6 +151,11 @@ export class EntriesService {
       projectId: row.project_id,
       tagIds,
       jiraKey: row.jira_key,
+      // A fresh entry has never been synced: all four sync columns are null.
+      jiraIssueKey: null,
+      jiraWorklogId: null,
+      jiraIssueId: null,
+      jiraSyncedAt: null,
     };
   }
 
@@ -254,6 +271,32 @@ export class EntriesService {
   /** Junction rows are removed explicitly — the plugin-sql connection does not guarantee the FK pragma. One transaction, one rollback point. */
   async remove(id: number): Promise<void> {
     await this.exec.transaction(this.removeStatements(id));
+  }
+  /**
+   * Record a successful sync (ticket 03): set all four sync columns together.
+   * The all-columns invariant lives here — a partial write would leave the
+   * entry looking half-synced, which the domain treats as never synced.
+   */
+  async markSynced(
+    id: number,
+    sync: {
+      issueKey: string;
+      worklogId: string;
+      issueId: string;
+      syncedAt: string;
+    },
+  ): Promise<void> {
+    await this.exec.execute(
+      `UPDATE time_entries SET jira_issue_key = ?, jira_worklog_id = ?, jira_issue_id = ?, jira_synced_at = ? WHERE id = ?`,
+      [sync.issueKey, sync.worklogId, sync.issueId, sync.syncedAt, id],
+    );
+  }
+  /** Clear the sync state (all four columns to NULL) — the unsync transition. */
+  async clearSync(id: number): Promise<void> {
+    await this.exec.execute(
+      `UPDATE time_entries SET jira_issue_key = NULL, jira_worklog_id = NULL, jira_issue_id = NULL, jira_synced_at = NULL WHERE id = ?`,
+      [id],
+    );
   }
 
   /** DELETE old tags + INSERT new ones as one atomic statement batch. */

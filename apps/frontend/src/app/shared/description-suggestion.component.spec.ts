@@ -4,9 +4,7 @@ import { NodeSqliteExecutor } from "../../../test-utils/node-sqlite-executor";
 import { TimeEntry } from "../../data/domain";
 import { EXECUTOR } from "../../data/executor";
 import { TimeStore } from "../../data/time-store";
-import {
-  DescriptionSuggestion,
-} from "./description-suggestion.component";
+import { DescriptionSuggestion } from "./description-suggestion.component";
 
 function entry(
   id: number,
@@ -21,6 +19,10 @@ function entry(
     projectId: null,
     tagIds: [],
     jiraKey,
+    jiraIssueKey: null,
+    jiraWorklogId: null,
+    jiraIssueId: null,
+    jiraSyncedAt: null,
   };
 }
 
@@ -152,9 +154,9 @@ describe("DescriptionSuggestion", () => {
     input.dispatchEvent(new Event("focus"));
     fixture.detectChanges();
     type("rite");
-    options()[1].querySelector("button")!.dispatchEvent(
-      new MouseEvent("click", { bubbles: true }),
-    );
+    options()[1]
+      .querySelector("button")!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true }));
     fixture.detectChanges();
     expect(host.picks).toHaveLength(1);
     expect(host.picks[0]).toMatchObject({ description: "Write notes" });
@@ -224,9 +226,9 @@ describe("DescriptionSuggestion", () => {
         jiraKey: "ABC-1",
       });
       type("rite");
-      options()[0].querySelector("button")!.dispatchEvent(
-        new MouseEvent("click", { bubbles: true }),
-      );
+      options()[0]
+        .querySelector("button")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
       fixture.detectChanges();
       expect(host.picks[0]).toMatchObject({ jiraKey: "ABC-1" });
       type("rite");

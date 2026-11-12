@@ -124,3 +124,21 @@ export function toLocalIso(d: Date): string {
     `${sign}${pad2(Math.floor(Math.abs(off) / 60))}:${pad2(Math.abs(off) % 60)}`
   );
 }
+
+/**
+ * Jira worklog `started` shape: `YYYY-MM-DDTHH:mm:ss.SSS±zzzz` — ISO 8601 with a
+ * millisecond fraction and a no-colon offset in the device's local timezone
+ * (e.g. `2026-02-10T09:00:00.000+0100`). DST shifts mid-entry are not handled;
+ * the device offset is sufficient (design §6).
+ */
+export function toJiraStarted(d: Date): string {
+  const off = -d.getTimezoneOffset();
+  const sign = off >= 0 ? "+" : "-";
+  const absOff = Math.abs(off);
+  return (
+    `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` +
+    `T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}` +
+    `.${String(d.getMilliseconds()).padStart(3, "0")}` +
+    `${sign}${pad2(Math.floor(absOff / 60))}${pad2(absOff % 60)}`
+  );
+}

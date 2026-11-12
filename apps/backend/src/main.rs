@@ -105,6 +105,29 @@ async fn jira_validate_issue(
 ) -> Result<localtimer::jira::IssueSummary, localtimer::jira::JiraError> {
     localtimer::jira::validate_issue(&app.config().identifier, &base, &key).await
 }
+// POST /rest/api/2/issue/{key}/worklog — the manual sync (ticket 03). The
+// frontend reformats the entry's start to the device local-timezone ISO shape
+// and passes the duration in seconds (its domain unit). The returned worklog
+// id + issue id are what ticket 04 (re-log / remove) stores and uses.
+#[tauri::command]
+async fn jira_add_worklog(
+    app: AppHandle,
+    base: String,
+    key: String,
+    started: String,
+    time_spent_seconds: u64,
+    comment: String,
+) -> Result<localtimer::jira::WorklogResult, localtimer::jira::JiraError> {
+    localtimer::jira::add_worklog(
+        &app.config().identifier,
+        &base,
+        &key,
+        &started,
+        time_spent_seconds,
+        &comment,
+    )
+    .await
+}
 
 // The connected user's avatar as a data URL. Fetched in Rust with the Bearer
 // PAT because a webview <img> cannot carry the header (the instance would
@@ -266,13 +289,19 @@ fn main() {
                             sql: include_str!("../../../migrations/0005_jira_key.sql"),
                             kind: tauri_plugin_sql::MigrationKind::Up,
                         },
+                        tauri_plugin_sql::Migration {
+                            version: 6,
+                            description: "jira sync state on entries (issue key, worklog id, issue id, synced at)",
+                            sql: include_str!("../../../migrations/0006_jira_sync.sql"),
+                            kind: tauri_plugin_sql::MigrationKind::Up,
+                        },
                     ],
                 )
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
             db_name, db_transaction, jira_save_pat, jira_pat_status, jira_delete_pat,
-            jira_test_connection, jira_validate_issue, jira_get_avatar
+            jira_test_connection, jira_validate_issue, jira_add_worklog, jira_get_avatar
         ])
         .setup(|app| {
             create_main_window(app.handle())?;

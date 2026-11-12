@@ -1,6 +1,7 @@
 import {
   Component,
   Injector,
+  afterNextRender,
   computed,
   inject,
   input,
@@ -8,14 +9,13 @@ import {
   runInInjectionContext,
   signal,
   viewChild,
-  afterNextRender,
   type ElementRef,
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideCalendar } from "@ng-icons/lucide";
 import { HlmCalendar } from "@spartan-ng/helm/calendar";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
-import { EntryGroup, TimeEntry } from "../../../data/domain";
+import { EntryGroup, TimeEntry, jiraSynced } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { isValidJiraKey } from "../../../data/jira-key";
 import { TimeStore } from "../../../data/time-store";
@@ -26,12 +26,12 @@ import {
   shortDay,
   toLocalIso,
 } from "../../core/time";
-import { safeRun } from "../../shared/errors";
 import { DescriptionSuggestion } from "../../shared/description-suggestion.component";
+import { safeRun } from "../../shared/errors";
 import { JiraKeySuggestion } from "../../shared/jira-key-suggestion.component";
 import { AppSettings } from "../settings/app-settings";
-import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
 import { type Suggestion } from "../timer/description-suggestions";
+import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
 
 /**
  * One inline row editor for a single entry (or a multi-entry group row):
@@ -49,7 +49,13 @@ import { type Suggestion } from "../timer/description-suggestions";
 @Component({
   selector: "app-inline-entry-editor",
   providers: [provideIcons({ lucideCalendar })],
-  imports: [NgIcon, HlmCalendar, HlmPopoverImports, DescriptionSuggestion, JiraKeySuggestion],
+  imports: [
+    NgIcon,
+    HlmCalendar,
+    HlmPopoverImports,
+    DescriptionSuggestion,
+    JiraKeySuggestion,
+  ],
   // The row (group/child/single) is a flex container that right-aligns the
   // duration via its ml-auto and keeps the play button as a row-level flex
   // item. A host box would collapse all roots into one flex item, so flatten
@@ -113,6 +119,13 @@ import { type Suggestion } from "../timer/description-suggestions";
               <span class="text-muted-foreground">+ Add details</span>
             }
           </span>
+          @if (syncBadge(); as badge) {
+            <span
+              class="shrink-0 cursor-default rounded bg-muted px-1 text-xs text-muted-foreground"
+              [attr.aria-label]="'Jira worklog synced'">
+              {{ badge }}
+            </span>
+          }
         </span>
       }
       <ng-content />
@@ -193,10 +206,9 @@ import { type Suggestion } from "../timer/description-suggestions";
       }
     } @else {
       @if (group(); as g) {
-        <span
-          class="ml-auto shrink-0 text-sm text-foreground tabular-nums">{{
-            timeFmt(g.totalSeconds)
-          }}</span>
+        <span class="ml-auto shrink-0 text-sm text-foreground tabular-nums">{{
+          timeFmt(g.totalSeconds)
+        }}</span>
       }
     }
   `,
@@ -273,6 +285,18 @@ export class InlineEntryEditor {
         : "";
     }
     return s.jiraKey ?? "";
+  });
+
+  /**
+   * The synced badge (ticket 03): "→ {KEY} · synced". Only for a single entry
+   * (a group has no sync state) and only in Jira mode — consistent with the
+   * Jira key span. `jiraSynced` enforces the all-columns invariant, so a
+   * partial record never renders a badge.
+   */
+  readonly syncBadge = computed(() => {
+    const e = this.entry();
+    if (!e || !this.jiraMode() || !jiraSynced(e)) return null;
+    return `→ ${e.jiraIssueKey} · synced`;
   });
 
   readonly keyText = signal("");
@@ -376,11 +400,17 @@ export class InlineEntryEditor {
     // empty) is adopted when it differs from the subject's key, so a keyless
     // pick clears the key. Mode off: never (hidden keys stay hidden).
     const adoptJiraKey =
-      picked !== undefined && this.jiraMode() &&
+      picked !== undefined &&
+      this.jiraMode() &&
       (picked.jiraKey ?? "") !== this.keyOriginal()
         ? (picked.jiraKey ?? "")
         : undefined;
-    if (!descChanged && !projectChanged && !tagsChanged && adoptJiraKey === undefined)
+    if (
+      !descChanged &&
+      !projectChanged &&
+      !tagsChanged &&
+      adoptJiraKey === undefined
+    )
       return;
     await this.entries.updateGroup(this.ids(), {
       description: v,
@@ -606,7 +636,10 @@ export class InlineEntryEditor {
       afterNextRender(() => {
         const ref = getRef();
         if (!ref) return;
-        if (ref instanceof DescriptionSuggestion || ref instanceof JiraKeySuggestion) {
+        if (
+          ref instanceof DescriptionSuggestion ||
+          ref instanceof JiraKeySuggestion
+        ) {
           ref.focus();
           return;
         }

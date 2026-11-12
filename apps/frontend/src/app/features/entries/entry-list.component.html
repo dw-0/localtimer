@@ -199,6 +199,10 @@
               <ng-icon name="lucideCopy" />
               Duplicate
             </button>
+            <button hlmDropdownMenuItem (click)="logToJira()">
+              <ng-icon name="lucideTicket" />
+              Log to Jira
+            </button>
             <hlm-dropdown-menu-separator />
             <button
               hlmDropdownMenuSubTrigger
@@ -361,11 +365,19 @@
                             (contextmenu)="setContextMenuEntry(e)">
                             <app-inline-entry-editor
                               [subject]="e"
-                              [descEditing]="inlineEditAnchor() === 'd:e:' + e.id"
-                              (descEditStart)="inlineEditAnchor.set('d:e:' + e.id)"
+                              [descEditing]="
+                                inlineEditAnchor() === 'd:e:' + e.id
+                              "
+                              (descEditStart)="
+                                inlineEditAnchor.set('d:e:' + e.id)
+                              "
                               (descEditEnd)="inlineEditAnchor.set(null)"
-                              [keyEditing]="inlineEditAnchor() === 'k:e:' + e.id"
-                              (keyEditStart)="inlineEditAnchor.set('k:e:' + e.id)"
+                              [keyEditing]="
+                                inlineEditAnchor() === 'k:e:' + e.id
+                              "
+                              (keyEditStart)="
+                                inlineEditAnchor.set('k:e:' + e.id)
+                              "
                               (keyEditEnd)="inlineEditAnchor.set(null)"
                               [timeEditing]="timeEditId() === e.id"
                               (timeEditOpen)="timeEditId.set(e.id)"
@@ -404,11 +416,19 @@
                     (contextmenu)="setContextMenuEntry(g.entries[0])">
                     <app-inline-entry-editor
                       [subject]="g.entries[0]"
-                      [descEditing]="inlineEditAnchor() === 'd:e:' + g.entries[0].id"
-                      (descEditStart)="inlineEditAnchor.set('d:e:' + g.entries[0].id)"
+                      [descEditing]="
+                        inlineEditAnchor() === 'd:e:' + g.entries[0].id
+                      "
+                      (descEditStart)="
+                        inlineEditAnchor.set('d:e:' + g.entries[0].id)
+                      "
                       (descEditEnd)="inlineEditAnchor.set(null)"
-                      [keyEditing]="inlineEditAnchor() === 'k:e:' + g.entries[0].id"
-                      (keyEditStart)="inlineEditAnchor.set('k:e:' + g.entries[0].id)"
+                      [keyEditing]="
+                        inlineEditAnchor() === 'k:e:' + g.entries[0].id
+                      "
+                      (keyEditStart)="
+                        inlineEditAnchor.set('k:e:' + g.entries[0].id)
+                      "
                       (keyEditEnd)="inlineEditAnchor.set(null)"
                       [timeEditing]="timeEditId() === g.entries[0].id"
                       (timeEditOpen)="timeEditId.set(g.entries[0].id)"

@@ -40,6 +40,11 @@ function entry(
     duration,
     projectId: null,
     tagIds: [],
+    jiraKey: null,
+    jiraIssueKey: null,
+    jiraWorklogId: null,
+    jiraIssueId: null,
+    jiraSyncedAt: null,
   };
 }
 

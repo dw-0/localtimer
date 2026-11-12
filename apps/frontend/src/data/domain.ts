@@ -13,6 +13,60 @@ export interface TimeEntry {
   tagIds: number[];
   /** Optional Jira ticket key; null = no key (empty input maps to null). */
   jiraKey: string | null;
+  /**
+   * Jira sync state (ticket 03): all four are set together or all null.
+   * A null `jiraWorklogId` is the "never synced" marker. `jiraIssueKey` is a
+   * snapshot of the key *sent*, not a live reference to `jiraKey`.
+   */
+  jiraIssueKey: string | null;
+  jiraWorklogId: string | null;
+  jiraIssueId: string | null;
+  jiraSyncedAt: string | null;
+}
+
+/** The four sync columns as a unit (set together or all null). */
+export interface JiraSync {
+  /** Snapshot of the issue key sent to Jira. */
+  issueKey: string;
+  /** The worklog id Jira assigned on the POST. */
+  worklogId: string;
+  /** The numeric issue id Jira returned. */
+  issueId: string;
+  /** Local ISO timestamp of when the sync happened. */
+  syncedAt: string;
+}
+/**
+ * True only when the entry carries a *complete* sync record — all four columns
+ * set. This is the all-columns invariant: a partial record (any one column
+ * null) is treated as never synced, so the UI never shows a half-synced badge.
+ */
+export function jiraSynced(e: TimeEntry): boolean {
+  return (
+    e.jiraIssueKey !== null &&
+    e.jiraWorklogId !== null &&
+    e.jiraIssueId !== null &&
+    e.jiraSyncedAt !== null
+  );
+}
+/** Unsynced -> synced: sets all four columns together (the only "synced" transition). */
+export function withJiraSync(e: TimeEntry, sync: JiraSync): TimeEntry {
+  return {
+    ...e,
+    jiraIssueKey: sync.issueKey,
+    jiraWorklogId: sync.worklogId,
+    jiraIssueId: sync.issueId,
+    jiraSyncedAt: sync.syncedAt,
+  };
+}
+/** Synced -> unsynced: nulls all four columns together (the only clearing transition). */
+export function clearJiraSync(e: TimeEntry): TimeEntry {
+  return {
+    ...e,
+    jiraIssueKey: null,
+    jiraWorklogId: null,
+    jiraIssueId: null,
+    jiraSyncedAt: null,
+  };
 }
 
 export interface Tag {

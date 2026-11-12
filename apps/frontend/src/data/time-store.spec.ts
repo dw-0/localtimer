@@ -150,6 +150,11 @@ describe("lastEntryEndForDay", () => {
     duration,
     projectId: null,
     tagIds: [],
+    jiraKey: null,
+    jiraIssueKey: null,
+    jiraWorklogId: null,
+    jiraIssueId: null,
+    jiraSyncedAt: null,
   });
 
   it("returns the max of startedAt + duration over the day's entries only", () => {

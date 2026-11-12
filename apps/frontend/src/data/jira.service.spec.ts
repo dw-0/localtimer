@@ -18,8 +18,7 @@ const USER: JiraUser = {
   displayName: "Doe, Jane",
   email: "jane.doe@example.com",
   timeZone: "Europe/Berlin",
-  avatarUrl:
-    "https://jira.example.com/secure/useravatar?size=x48&id=1",
+  avatarUrl: "https://jira.example.com/secure/useravatar?size=x48&id=1",
 };
 
 function jiraError(kind: JiraErrorKind): JiraError {
@@ -69,6 +68,36 @@ describe("JiraService (command mapping)", () => {
       base: "https://x/jira",
       key: "TPROJ-6023",
     });
+  });
+
+  it("addWorklog wraps jira_add_worklog with base, key, and the worklog fields", async () => {
+    mockInvoke.mockResolvedValue({ worklogId: "wl-987", issueId: "10450" });
+    await expect(
+      service.addWorklog("https://x/jira", "TPROJ-6023", {
+        started: "2026-11-12T09:30:00.000+0100",
+        timeSpentSeconds: 5400,
+        comment: "Scan migration rollout",
+      }),
+    ).resolves.toEqual({ worklogId: "wl-987", issueId: "10450" });
+    expect(mockInvoke).toHaveBeenCalledWith("jira_add_worklog", {
+      base: "https://x/jira",
+      key: "TPROJ-6023",
+      started: "2026-11-12T09:30:00.000+0100",
+      timeSpentSeconds: 5400,
+      comment: "Scan migration rollout",
+    });
+  });
+
+  it("addWorklog rethrows the structured Jira error (e.g. issue 404)", async () => {
+    const err = jiraError("issueNotFound");
+    mockInvoke.mockRejectedValue(err);
+    await expect(
+      service.addWorklog("https://x/jira", "TPROJ-9999", {
+        started: "2026-11-12T09:30:00.000+0100",
+        timeSpentSeconds: 60,
+        comment: "",
+      }),
+    ).rejects.toEqual(err);
   });
 
   it("getAvatar wraps jira_get_avatar and passes through the data URL", async () => {

@@ -9,6 +9,10 @@ function entry(overrides: Partial<TimeEntry> & { id: number }): TimeEntry {
     projectId: null,
     tagIds: [],
     jiraKey: null,
+    jiraIssueKey: null,
+    jiraWorklogId: null,
+    jiraIssueId: null,
+    jiraSyncedAt: null,
     ...overrides,
   };
 }
@@ -24,7 +28,11 @@ describe("describeSuggestions", () => {
 
   it("splits suggestions when the jira key differs at the same description + project (the track key is extended by the key)", () => {
     const out = describeSuggestions("stand", [
-      entry({ id: 1, jiraKey: "ABC-1", startedAt: "2026-10-02T10:00:00+02:00" }),
+      entry({
+        id: 1,
+        jiraKey: "ABC-1",
+        startedAt: "2026-10-02T10:00:00+02:00",
+      }),
       entry({ id: 2, jiraKey: "ABC-2" }),
     ]);
     expect(out).toHaveLength(2);
@@ -33,7 +41,11 @@ describe("describeSuggestions", () => {
 
   it("still dedupes identical description + project + key, and keeps no-key and keyed apart", () => {
     const out = describeSuggestions("stand", [
-      entry({ id: 1, jiraKey: "ABC-1", startedAt: "2026-10-02T11:00:00+02:00" }),
+      entry({
+        id: 1,
+        jiraKey: "ABC-1",
+        startedAt: "2026-10-02T11:00:00+02:00",
+      }),
       entry({ id: 2, jiraKey: "ABC-1" }), // same key: one row
       entry({ id: 3 }),
     ]);

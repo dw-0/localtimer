@@ -245,6 +245,15 @@ pub mod jira {
         pub issue_type: Option<String>,
         pub status: Option<String>,
     }
+    /// Result of the worklog POST (`jira_add_worklog`): the ids Jira returns
+    /// on the created worklog. Both are stored on the local entry — the
+    /// worklog id + issue key drive the re-log / remove endpoints (ticket 04).
+    #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+    #[serde(rename_all = "camelCase")]
+    pub struct WorklogResult {
+        pub worklog_id: String,
+        pub issue_id: String,
+    }
 
     /// Sanity check + normalization: the base must start with `https://`
     /// — rejected before any network call so the PAT can never be proxied
@@ -382,6 +391,74 @@ pub mod jira {
         let url = format!("{base}/rest/api/{API_VERSION}/issue/{key}");
         let value = get_json(client(), &url, &pat, true).await?;
         parse_issue(&value)
+    }
+    /// POST with Bearer PAT; `Ok(value)` on 2xx, `Err(JiraError)` mapped from
+    /// the status code otherwise. Never inspects or reports the body of a
+    /// failed response (no server payload, no token material).
+    async fn post_json(client: &reqwest::Client, url: &str, pat: &str, body: &serde_json::Value) -> Result<serde_json::Value, JiraError> {
+        let res = client
+            .post(url)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {pat}"))
+            .json(body)
+            .send()
+            .await
+            .map_err(|_| JiraError::new(JiraErrorKind::Network))?;
+        let status = res.status().as_u16();
+        if !res.status().is_success() {
+            // A worklog 404 is the "issue gone / no access" case; the POST has
+            // no issue-get context, so map it like a GET issue 404 (is_issue=true).
+            return Err(JiraError::from_status(status, true));
+        }
+        res.json::<serde_json::Value>()
+            .await
+            .map_err(|_| JiraError::new(JiraErrorKind::Server))
+    }
+    /// Parse the created-worklog response into its stored ids (pure — testable
+    /// without network). The POST body shape is verified against the live
+    /// instance (design §2): `{"id": 377259, "issueId": 20013, ...}`.
+    pub fn parse_worklog(value: &serde_json::Value) -> Result<WorklogResult, JiraError> {
+        let id = value
+            .get("id")
+            .and_then(|v| match v {
+                serde_json::Value::String(s) => Some(s.clone()),
+                serde_json::Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            })
+            .ok_or_else(|| JiraError::new(JiraErrorKind::Server))?;
+        let issue_id = value
+            .get("issueId")
+            .and_then(|v| match v {
+                serde_json::Value::String(s) => Some(s.clone()),
+                serde_json::Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        Ok(WorklogResult {
+            worklog_id: id,
+            issue_id,
+        })
+    }
+    /// `jira_add_worklog`: POST `/issue/{key}/worklog` with the entry's
+    /// duration (already seconds), local-timezone start (ISO with offset)
+    /// and the comment. Returns the worklog + issue ids Jira assigns.
+    pub async fn add_worklog(
+        service: &str,
+        base: &str,
+        key: &str,
+        started: &str,
+        time_spent_seconds: u64,
+        comment: &str,
+    ) -> Result<WorklogResult, JiraError> {
+        let base = normalize_base(base)?;
+        let pat = read_pat(service)?;
+        let url = format!("{base}/rest/api/{API_VERSION}/issue/{key}/worklog");
+        let body = serde_json::json!({
+            "started": started,
+            "timeSpentSeconds": time_spent_seconds,
+            "comment": comment,
+        });
+        let value = post_json(client(), &url, &pat, &body).await?;
+        parse_worklog(&value)
     }
 
     // -- Avatar ------------------------------------------------------------
@@ -693,6 +770,34 @@ pub mod jira {
             assert_eq!(issue.summary.as_deref(), Some("Scan migration rollout"));
             assert_eq!(issue.issue_type.as_deref(), Some("Task"));
             assert_eq!(issue.status.as_deref(), Some("To Do"));
+        }
+
+        #[test]
+        fn parses_worklog_ids_from_the_live_instance_shape() {
+            // The verified POST /issue/TPROJ-6023/worklog response (design §2).
+            let value: serde_json::Value = serde_json::from_str(
+                r#"{"id": 377259, "issueId": "20013", "timeSpentSeconds": 60, "started": "2026-02-10T09:00:00.000+0100"}"#,
+            )
+            .unwrap();
+            let w = parse_worklog(&value).unwrap();
+            assert_eq!(w.worklog_id, "377259");
+            assert_eq!(w.issue_id, "20013");
+        }
+
+        #[test]
+        fn parses_worklog_ids_when_the_instance_returns_them_as_strings() {
+            // Some DC builds serialize both ids as strings; both must land stored.
+            let value: serde_json::Value =
+                serde_json::json!({"id": "4001", "issueId": "20013"});
+            let w = parse_worklog(&value).unwrap();
+            assert_eq!(w.worklog_id, "4001");
+            assert_eq!(w.issue_id, "20013");
+        }
+
+        #[test]
+        fn worklog_without_an_id_maps_to_a_server_error() {
+            let v: serde_json::Value = serde_json::json!({"comment": "x"});
+            assert_eq!(parse_worklog(&v).unwrap_err().kind, JiraErrorKind::Server);
         }
 
         #[test]

@@ -11,6 +11,7 @@
           "jira_delete_pat",
           "jira_test_connection",
           "jira_validate_issue",
+          "jira_add_worklog",
           "jira_get_avatar"
         ]
       }

@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideCalendar } from "@ng-icons/lucide";
+import { lucideCalendar, lucideTicket } from "@ng-icons/lucide";
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmCalendar } from "@spartan-ng/helm/calendar";
@@ -13,7 +13,7 @@ import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmInputGroupImports } from "@spartan-ng/helm/input-group";
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
-import { TimeEntry } from "../../../data/domain";
+import { TimeEntry, jiraSynced } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { isValidJiraKey } from "../../../data/jira-key";
 import { TimeStore, lastEntryEndForDay } from "../../../data/time-store";
@@ -25,18 +25,17 @@ import {
   parseDuration,
   toLocalIso,
 } from "../../core/time";
-import { reportFailure } from "../../shared/errors";
 import {
   DescriptionSuggestion,
   HLM_INPUT_CLASS,
 } from "../../shared/description-suggestion.component";
-import {
-  JiraKeySuggestion,
-} from "../../shared/jira-key-suggestion.component";
-import { AppSettings } from "../settings/app-settings";
+import { reportFailure } from "../../shared/errors";
+import { JiraKeySuggestion } from "../../shared/jira-key-suggestion.component";
 import { ProjectPicker } from "../projects/project-picker.component";
+import { AppSettings } from "../settings/app-settings";
 import { TagPicker } from "../tags/tag-picker.component";
 import { type Suggestion } from "../timer/description-suggestions";
+import { JiraSyncService } from "./jira-sync.service";
 
 /**
  * What the opener passes to the dialog: with `entry` it edits that entry;
@@ -50,7 +49,7 @@ export interface EntryEditContext {
 
 @Component({
   selector: "app-entry-edit-dialog",
-  providers: [provideIcons({ lucideCalendar })],
+  providers: [provideIcons({ lucideCalendar, lucideTicket })],
   imports: [
     HlmButton,
     HlmCalendar,
@@ -75,6 +74,7 @@ export class EntryEditDialog {
   private readonly entries = inject(EntriesService);
   readonly store = inject(TimeStore);
   private readonly settings = inject(AppSettings);
+  private readonly jiraSync = inject(JiraSyncService);
 
   /** `entry` in the context -> edit mode; without -> add mode. */
   readonly isEdit = this.ctx.entry !== undefined;
@@ -86,6 +86,19 @@ export class EntryEditDialog {
 
   /** Jira mode: the optional key field (hidden when off; the stored key is untouched). */
   readonly jiraMode = this.settings.jiraMode;
+  /** Synced badge (ticket 03): the entry's logged worklog, if any — shown in
+   *  Jira mode, next to the key field. `jiraSynced` enforces the invariant. */
+  readonly syncBadge = computed(() => {
+    if (this.entry === undefined) return null;
+    if (!this.jiraMode() || !jiraSynced(this.entry)) return null;
+    return `→ ${this.entry.jiraIssueKey} · synced`;
+  });
+  /** "Log to Jira": guarded by JiraSyncService (mode on + PAT connected, else a
+   *  deep-link snackbar into the Jira settings pane). */
+  logToJira(): void {
+    if (this.entry === undefined) return;
+    void this.jiraSync.openSync(this.entry);
+  }
   readonly jiraKey = signal(this.entry?.jiraKey ?? "");
   readonly keyInputClass = HLM_INPUT_CLASS + " h-9";
   /** Non-empty and invalid: highlight; on save the key is dropped, the rest saves. */

@@ -132,13 +132,12 @@ describe("Timer (the running-entry machine)", () => {
     t += 60_000;
     timer.stop();
     await flush();
-    rows = await exec.select(
-      "SELECT jira_key FROM time_entries ORDER BY id",
-    );
+    rows = await exec.select("SELECT jira_key FROM time_entries ORDER BY id");
     expect(rows).toEqual([{ jira_key: "ABC-123" }, { jira_key: null }]);
   });
 
-  it("live edits: setDescription/setTags/setProject mutate the running entry", async () => {    const { timer } = await setup();
+  it("live edits: setDescription/setTags/setProject mutate the running entry", async () => {
+    const { timer } = await setup();
     timer.start("old", [1], 2);
 
     timer.setDescription("new");
@@ -492,6 +491,11 @@ describe("Timer (the running-entry machine)", () => {
       duration: 60,
       projectId,
       tagIds: [],
+      jiraKey: null,
+      jiraIssueKey: null,
+      jiraWorklogId: null,
+      jiraIssueId: null,
+      jiraSyncedAt: null,
     });
     const entries = [
       e("test A", 1), // newest

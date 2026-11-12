@@ -19,7 +19,7 @@ import {
   lucideTicket,
   lucideUnplug,
 } from "@ng-icons/lucide";
-import { BrnDialogRef } from "@spartan-ng/brain/dialog";
+import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog";
 import { toast } from "@spartan-ng/brain/sonner";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmCheckbox } from "@spartan-ng/helm/checkbox";
@@ -388,6 +388,14 @@ export class SettingsDialog {
     viewChild.required<ElementRef<HTMLInputElement>>("importFile");
   readonly sections = SECTIONS;
   readonly activePane = signal<PaneKey>("timeline");
+  /**
+   * Deep-link pane (ticket 03): the guard failure in the Jira sync opens the
+   * dialog already on the Jira pane. `injectBrnDialogContext` reads the
+   * `context` the opener passed; `undefined` for a plain (no-context) open.
+   */
+  private readonly paneCtx = injectBrnDialogContext<
+    { pane?: PaneKey } | undefined
+  >();
   readonly themeOptions = THEME_OPTIONS;
   readonly accentOptions = ACCENT_OPTIONS;
   /** DB may hold entries outside the loaded window, so this is a dedicated signal. */
@@ -429,6 +437,8 @@ export class SettingsDialog {
   );
 
   constructor() {
+    // Deep-link: open on the pane the caller requested (default timeline).
+    if (this.paneCtx?.pane) this.activePane.set(this.paneCtx.pane);
     // The dialog is created fresh on every open, so restoring the
     // connection state here (not in the constructor of the app) is cheap
     // and always current.

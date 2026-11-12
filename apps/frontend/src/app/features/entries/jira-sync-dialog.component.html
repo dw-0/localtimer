@@ -1,0 +1,69 @@
+<div class="flex min-w-0 flex-col gap-4">
+  <hlm-dialog-header>
+    <div hlmDialogTitle>Log to Jira</div>
+    <p class="text-sm text-muted-foreground">
+      Duration and start are read from the entry; only the issue and comment are
+      sent.
+    </p>
+  </hlm-dialog-header>
+
+  <div class="grid grid-cols-2 gap-x-4 gap-y-3">
+    <label class="flex min-w-0 flex-col gap-1.5 text-sm">
+      <span hlmLabel>Duration</span>
+      <input hlmInput class="h-8 min-w-0" [value]="durationLabel" disabled />
+    </label>
+    <label class="flex min-w-0 flex-col gap-1.5 text-sm">
+      <span hlmLabel>Start (local time)</span>
+      <input hlmInput class="h-8 min-w-0" [value]="startLabel" disabled />
+    </label>
+  </div>
+
+  <label class="flex min-w-0 flex-col gap-1.5 text-sm">
+    <span hlmLabel>Issue</span>
+    <input
+      hlmInput
+      class="h-8 min-w-0"
+      autocomplete="off"
+      autocorrect="off"
+      [value]="issue()"
+      (input)="issue.set($any($event.target).value)"
+      (blur)="onIssueBlur()" />
+    @if (validating()) {
+      <span class="text-xs text-muted-foreground">Looking up issue…</span>
+    } @else if (issueSummary(); as s) {
+      <span class="truncate text-xs text-muted-foreground">
+        {{ s.key }}
+        @if (s.summary) {
+          · {{ s.summary }}
+        }
+        @if (s.issueType) {
+          · {{ s.issueType }}
+        }
+        @if (s.status) {
+          · {{ s.status }}
+        }
+      </span>
+    } @else if (issueError(); as err) {
+      <span class="text-xs text-destructive">{{ err }}</span>
+    }
+  </label>
+
+  <label class="flex min-w-0 flex-col gap-1.5 text-sm">
+    <span hlmLabel>Comment</span>
+    <input
+      hlmInput
+      class="h-8 min-w-0"
+      autocomplete="off"
+      autocorrect="off"
+      [value]="comment()"
+      (input)="comment.set($any($event.target).value)" />
+  </label>
+
+  <hlm-dialog-footer>
+    <button hlmBtn variant="ghost" size="sm" (click)="onCancel()">
+      Cancel
+    </button>
+    <div class="flex-1"></div>
+    <button hlmBtn size="sm" (click)="onSend()">Send</button>
+  </hlm-dialog-footer>
+</div>

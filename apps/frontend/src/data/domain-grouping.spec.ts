@@ -15,6 +15,10 @@ function entry(overrides: Partial<TimeEntry> & { id: number }): TimeEntry {
     projectId: null,
     tagIds: [],
     jiraKey: null,
+    jiraIssueKey: null,
+    jiraWorklogId: null,
+    jiraIssueId: null,
+    jiraSyncedAt: null,
     ...overrides,
   };
 }
@@ -194,7 +198,11 @@ describe("groupedByDay", () => {
   it("mode on (default): splits groups when only the jira key differs; identical key + description + project + tags land in one group", () => {
     const days = groupedByDay([
       entry({ id: 1, jiraKey: "ABC-1" }),
-      entry({ id: 2, jiraKey: "ABC-1", startedAt: "2026-10-02T10:00:00+02:00" }),
+      entry({
+        id: 2,
+        jiraKey: "ABC-1",
+        startedAt: "2026-10-02T10:00:00+02:00",
+      }),
       entry({ id: 3, jiraKey: "ABC-2" }),
       entry({ id: 4, jiraKey: null }),
     ]);
@@ -208,8 +216,16 @@ describe("groupedByDay", () => {
   it("mode on: a group never contains entries with two different jira keys", () => {
     const days = groupedByDay([
       entry({ id: 1, jiraKey: "ABC-1" }),
-      entry({ id: 2, jiraKey: "ABC-2", startedAt: "2026-10-02T09:30:00+02:00" }),
-      entry({ id: 3, jiraKey: "ABC-1", startedAt: "2026-10-02T10:00:00+02:00" }),
+      entry({
+        id: 2,
+        jiraKey: "ABC-2",
+        startedAt: "2026-10-02T09:30:00+02:00",
+      }),
+      entry({
+        id: 3,
+        jiraKey: "ABC-1",
+        startedAt: "2026-10-02T10:00:00+02:00",
+      }),
       entry({ id: 4 }),
     ]);
     for (const g of days[0].groups) {
@@ -218,10 +234,7 @@ describe("groupedByDay", () => {
   });
   it("mode-off seam (includeJiraKey=false): differing jira keys stay in one group", () => {
     const days = groupedByDay(
-      [
-        entry({ id: 1, jiraKey: "ABC-1" }),
-        entry({ id: 2, jiraKey: "ABC-2" }),
-      ],
+      [entry({ id: 1, jiraKey: "ABC-1" }), entry({ id: 2, jiraKey: "ABC-2" })],
       false,
     );
     expect(days[0].groups).toHaveLength(1);
@@ -232,7 +245,11 @@ describe("groupedByDay", () => {
     const days = groupedByDay(
       [
         entry({ id: 1, jiraKey: "ABC-1" }),
-        entry({ id: 2, jiraKey: "ABC-2", startedAt: "2026-10-02T09:30:00+02:00" }),
+        entry({
+          id: 2,
+          jiraKey: "ABC-2",
+          startedAt: "2026-10-02T09:30:00+02:00",
+        }),
         entry({ id: 3, jiraKey: null, startedAt: "2026-10-02T10:00:00+02:00" }),
       ],
       false,

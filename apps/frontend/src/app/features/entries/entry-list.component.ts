@@ -23,6 +23,7 @@ import {
   lucidePlay,
   lucidePlus,
   lucideTag,
+  lucideTicket,
   lucideTrash2,
 } from "@ng-icons/lucide";
 import { HlmContextMenuImports } from "@spartan-ng/helm/context-menu";
@@ -51,8 +52,9 @@ import { AppSettings } from "../settings/app-settings";
 import { TagChip } from "../tags/tag-chip.component";
 import { Timer } from "../timer/timer";
 import { EntryEditDialog } from "./entry-edit-dialog.component";
-import { InlineEntryEditor } from "./inline-entry-editor.component";
 import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
+import { InlineEntryEditor } from "./inline-entry-editor.component";
+import { JiraSyncService } from "./jira-sync.service";
 import { ProjectDayDialog } from "./project-day-dialog.component";
 
 /**
@@ -122,6 +124,7 @@ export interface RefTarget {
       lucidePlay,
       lucidePlus,
       lucideTag,
+      lucideTicket,
       lucideTrash2,
     }),
   ],
@@ -147,6 +150,7 @@ export class EntryList {
   private readonly entries = inject(EntriesService);
   private readonly dialog = inject(HlmDialogService);
   private readonly timer = inject(Timer);
+  private readonly jiraSync = inject(JiraSyncService);
 
   /** Inline time editor: the entry whose start/end/duration are being edited
    *  inline right now, if any (at most one at a time). */
@@ -188,8 +192,6 @@ export class EntryList {
   scrollToTop(): void {
     this.list().nativeElement.scrollTo({ top: 0, behavior: "smooth" });
   }
-
-
 
   /** New tracking run with this entry's exact description/project/tags. */
   restart(
@@ -350,7 +352,14 @@ export class EntryList {
     await this.store.refresh();
   }
 
-  /** Whether the armed delete is mid-flight; extra clicks must not re-arm or double-fire. */
+  /** "Log to Jira" (ticket 03): guarded by JiraSyncService — opens the sync
+   *  dialog when Jira mode is on and a PAT is connected, else deep-links to the
+   *  Jira settings pane. Logs a worklog for the right-clicked entry. */
+  logToJira(): void {
+    const e = this.contextMenuEntry();
+    if (!e) return;
+    void this.jiraSync.openSync(e);
+  }
   private readonly deleteInFlight = signal(false);
 
   /** Two-step destructive delete: the first click only arms the item — the menu

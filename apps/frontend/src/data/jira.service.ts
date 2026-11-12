@@ -31,6 +31,20 @@ export interface IssueSummary {
   issueType: string | null;
   status: string | null;
 }
+/** The worklog body the sync dialog sends (design §3). */
+export interface WorklogInput {
+  /** Jira ISO shape, device local timezone: YYYY-MM-DDTHH:mm:ss.SSS±zzzz. */
+  started: string;
+  /** Entry duration, already in seconds (the domain unit). */
+  timeSpentSeconds: number;
+  /** Prefilled from the entry description. */
+  comment: string;
+}
+/** What the worklog POST returns (design §3): both are stored on the entry. */
+export interface WorklogResult {
+  worklogId: string;
+  issueId: string;
+}
 
 /** What `jira_pat_status` may reveal: state and at most the last four chars. */
 export interface PatStatus {
@@ -109,6 +123,23 @@ export class JiraService {
    */
   validateIssue(base: string, key: string): Promise<IssueSummary> {
     return invoke<IssueSummary>("jira_validate_issue", { base, key });
+  }
+  /**
+   * POST /issue/{key}/worklog — the manual sync (ticket 03). Returns the
+   * worklog + issue ids Jira assigns; the caller stores them on the entry.
+   */
+  addWorklog(
+    base: string,
+    key: string,
+    worklog: WorklogInput,
+  ): Promise<WorklogResult> {
+    return invoke<WorklogResult>("jira_add_worklog", {
+      base,
+      key,
+      started: worklog.started,
+      timeSpentSeconds: worklog.timeSpentSeconds,
+      comment: worklog.comment,
+    });
   }
 
   /**

@@ -10,6 +10,10 @@ function entry(description: string, jiraKey: string | null): TimeEntry {
     projectId: null,
     tagIds: [],
     jiraKey,
+    jiraIssueKey: null,
+    jiraWorklogId: null,
+    jiraIssueId: null,
+    jiraSyncedAt: null,
   };
 }
 
@@ -43,7 +47,12 @@ describe("keySuggestions", () => {
       entry("e6", null), // no key: never suggested
       entry("e7", "ABC-4"),
     ];
-    expect(keySuggestions("a", entries)).toEqual(["ABC-1", "ABC-2", "ABC-3", "ABC-4"]);
+    expect(keySuggestions("a", entries)).toEqual([
+      "ABC-1",
+      "ABC-2",
+      "ABC-3",
+      "ABC-4",
+    ]);
     expect(keySuggestions("e", entries)).toEqual(["DEF-3"]);
 
     const many = Array.from({ length: 15 }, (_, i) =>
