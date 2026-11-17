@@ -1,4 +1,4 @@
-/** The day-goal both the header chip and the project day-report budget measure against. */
+/** The 8 h day-goal the project day-report budget measures against. */
 export const GOAL_SECONDS = 8 * 3600;
 
 /** "7" -> "07" (and longer values unchanged); the one zero-pad helper. */
@@ -19,14 +19,6 @@ export function daySummary(seconds: number): string {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   return `${h} h ${pad2(m)} min`;
-}
-
-/** Day-goal chip: 14400 s -> "04:00" (unit-less clock form). */
-export function goalProgress(seconds: number): string {
-  const s = Math.max(0, seconds);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  return `${pad2(h)}:${pad2(m)}`;
 }
 
 /** A local Date as "10:05" (clock part only). */

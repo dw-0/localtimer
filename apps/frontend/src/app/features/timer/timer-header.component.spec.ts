@@ -4,7 +4,7 @@ import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor"
 import { WINDOW_DAYS } from "../../../data/entries.service";
 import { EXECUTOR } from "../../../data/executor";
 import { TimeStore } from "../../../data/time-store";
-import { toLocalInput, toLocalIso } from "../../core/time";
+import { durationHms, toLocalInput, toLocalIso } from "../../core/time";
 import { AppSettings } from "../settings/app-settings";
 import { Timer } from "./timer";
 import { TimerHeader } from "./timer-header.component";
@@ -61,14 +61,6 @@ async function seedProjectedEntry(projectName: string): Promise<void> {
   await exec.execute(
     "INSERT INTO time_entries (description, started_at, duration, project_id) VALUES ('x', '2026-10-02T09:00:00+02:00', 60, ?)",
     [p[0].id],
-  );
-}
-
-/** An entry dated today, so the day-goal chip has live progress to show. */
-async function seedTodayEntry(seconds: number): Promise<void> {
-  await exec.execute(
-    "INSERT INTO time_entries (description, started_at, duration) VALUES ('today', ?, ?)",
-    [toLocalIso(new Date()), seconds],
   );
 }
 
@@ -922,55 +914,59 @@ describe("TimerHeader", () => {
     expect(store.tags()).toHaveLength(0); // the store reloaded with the deletion
   });
 
-  it("the day-goal chip sits right of the week total and shows clock-form progress", async () => {
-    await seedTodayEntry(4 * 3600);
+  it("shows the day total by default; clicking cycles day → week → month → day", async () => {
+    const now = new Date();
+    // 1 h today
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('today', ?, ?)",
+      [toLocalIso(now), 3600],
+    );
+    // 2 h on another day of this week
+    const weekDay = new Date(now);
+    weekDay.setDate(weekDay.getDate() + (now.getDay() === 1 ? 1 : -1));
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('week', ?, ?)",
+      [toLocalIso(weekDay), 7200],
+    );
+    // 3 h in this month but outside this week (1st, or the last day if the 1st sits in this week)
+    const monthDay = new Date(now.getFullYear(), now.getMonth(), 1);
+    const weekStart = new Date(now);
+    weekStart.setDate(weekStart.getDate() - ((now.getDay() + 6) % 7));
+    const weekEnd = new Date(weekStart);
+    weekEnd.setDate(weekEnd.getDate() + 6);
+    const monthOnly =
+      monthDay >= weekStart && monthDay <= weekEnd
+        ? new Date(now.getFullYear(), now.getMonth() + 1, 0)
+        : monthDay;
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('month', ?, ?)",
+      [toLocalIso(monthOnly), 10800],
+    );
+
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
-
-    const chip = el.querySelector("[data-day-goal]") as HTMLElement;
-    expect(chip).toBeTruthy();
-
-    // right of the week/month total, in the same row group
-    const weekBtn = [...el.querySelectorAll("button")].find((b) =>
+    const btn = [...el.querySelectorAll("button")].find((b) =>
       b.textContent?.includes("total:"),
     ) as HTMLElement;
-    expect(chip.parentElement).toBe(weekBtn.parentElement);
-    const kids = [...chip.parentElement!.children] as HTMLElement[];
-    expect(kids.indexOf(chip)).toBeGreaterThan(kids.indexOf(weekBtn));
+    const label = () => btn.textContent?.replace(/\s+/g, " ").trim();
 
-    // "04:00" — unit-less clock form, no "of 8h"
-    expect(chip.textContent).toContain("04:00");
-    expect(chip.textContent).not.toContain("of 8");
-    expect(chip.textContent).not.toMatch(/\d(h|min)\b/);
+    // distinct totals prove the three states are not aliases
+    const dayS = store.dayTotal();
+    const weekS = store.weekTotal();
+    const monthS = store.monthTotal();
+    expect(dayS).toBeLessThan(weekS);
+    expect(weekS).toBeLessThan(monthS);
 
-    // below the goal: progress ring, no check, no green
-    expect(chip.querySelector("circle")).toBeTruthy();
-    expect(chip.querySelector("ng-icon")).toBeNull();
-    expect(chip.className).not.toContain("green");
-    expect(chip.textContent).not.toContain("reached");
-  });
-
-  it("the chip turns green with '8h reached' and drops the ring once 8h are done", async () => {
-    await seedTodayEntry(8 * 3600);
-    const fixture = await createHeader();
-    const el = fixture.nativeElement as HTMLElement;
-
-    const chip = el.querySelector("[data-day-goal]") as HTMLElement;
-    expect(chip).toBeTruthy();
-    expect(chip.textContent).toContain("8h reached");
-    expect(chip.querySelector("circle")).toBeNull(); // the ring is not required once reached
-    expect(chip.querySelector("ng-icon")).toBeTruthy(); // the check mark
-    expect(chip.className).toContain("green");
-    expect(chip.textContent).not.toContain("of 8");
-    expect(chip.textContent).not.toMatch(/\d h\b/); // "8h", not "8 h"
-  });
-
-  it("the chip shows 00:00 when nothing is tracked today", async () => {
-    const fixture = await createHeader();
-    const el = fixture.nativeElement as HTMLElement;
-    const chip = el.querySelector("[data-day-goal]") as HTMLElement;
-    expect(chip).toBeTruthy();
-    expect(chip.textContent).toContain("00:00");
+    expect(label()).toBe(`Day total: ${durationHms(dayS)}`);
+    btn.click();
+    fixture.detectChanges();
+    expect(label()).toBe(`Week total: ${durationHms(weekS)}`);
+    btn.click();
+    fixture.detectChanges();
+    expect(label()).toBe(`Month total: ${durationHms(monthS)}`);
+    btn.click();
+    fixture.detectChanges();
+    expect(label()).toBe(`Day total: ${durationHms(dayS)}`);
   });
 
   it("New entry opens the add dialog seeded with today's append point; Add stays disabled until an end time or duration is set", async () => {

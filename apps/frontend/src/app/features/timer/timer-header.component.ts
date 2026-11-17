@@ -14,7 +14,6 @@ import { twMerge } from "tailwind-merge";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideCalendarRange,
-  lucideCheck,
   lucideFolders,
   lucideList,
   lucidePlay,
@@ -34,11 +33,9 @@ import {
   type JiraKeyValidation,
 } from "../../../data/jira.service";
 import {
-  GOAL_SECONDS,
   dayOf,
   durationHms,
   fromLocalInput,
-  goalProgress,
   toLocalInput,
 } from "../../core/time";
 import { AppSettings } from "../settings/app-settings";
@@ -63,12 +60,14 @@ import { Timer } from "./timer";
 /** The two content views the header's segmented control switches between. */
 export type AppView = "ledger" | "overview";
 
+/** The total period the header's dot button cycles through. */
+export type TotalView = "day" | "week" | "month";
+
 @Component({
   selector: "app-timer-header",
   providers: [
     provideIcons({
       lucideCalendarRange,
-      lucideCheck,
       lucideList,
       lucidePlay,
       lucideSquare,
@@ -182,42 +181,35 @@ export class TimerHeader {
   readonly fmtHms = (ms: number) => durationHms(Math.round(ms / 1000));
 
   readonly history = this.store.suggestionHistory;
-  /** UI-only total view: false = week, true = month. */
-  readonly showMonth = signal(false);
-  readonly totalText = computed(() =>
-    this.fmtHms(
-      (this.showMonth() ? this.store.monthTotal() : this.store.weekTotal()) *
-        1000,
-    ),
-  );
 
-  // --- the 8 h day goal chip ------------------------------------------------
+  // --- the day / week / month total ----------------------------------------
 
-  /** Today's tracked seconds: finished entries + live elapsed while running. */
-  readonly todaySeconds = computed(
-    () =>
-      this.store.dayTotal() +
-      (this.timer.running() ? Math.round(this.timer.elapsed() / 1000) : 0),
+  /** The total the header shows; day is the default. */
+  readonly totalView = signal<TotalView>("day");
+  readonly totalLabel = computed(() =>
+    this.totalView() === "day"
+      ? "Day"
+      : this.totalView() === "week"
+        ? "Week"
+        : "Month",
   );
-  readonly goalReached = computed(() => this.todaySeconds() >= GOAL_SECONDS);
-  readonly goalFraction = computed(() =>
-    Math.min(1, this.todaySeconds() / GOAL_SECONDS),
-  );
-  /** Below the goal: neutral chip + progress ring; reached: green, ringless. */
-  readonly goalChipClass = computed(() =>
-    this.goalReached()
-      ? "flex shrink-0 items-center gap-1.5 rounded-full border border-green-600/40 bg-green-600/10 px-2.5 py-1 text-xs font-semibold text-green-700 tabular-nums dark:text-green-400"
-      : "flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs font-semibold text-muted-foreground tabular-nums",
-  );
-  /** 14x14 ring geometry for the chip's progress arc. */
-  readonly goalRingC = 2 * Math.PI * 6;
-  goalRingOffset(fraction: number): number {
-    return this.goalRingC * (1 - Math.min(1, fraction));
-  }
-  readonly goalProgressFmt = goalProgress;
+  readonly totalSeconds = computed(() => {
+    switch (this.totalView()) {
+      case "day":
+        return this.store.dayTotal();
+      case "week":
+        return this.store.weekTotal();
+      case "month":
+        return this.store.monthTotal();
+    }
+  });
+  readonly totalText = computed(() => this.fmtHms(this.totalSeconds() * 1000));
 
-  toggleTotal(): void {
-    this.showMonth.update((v) => !v);
+  /** Cycles the total: day → week → month → day. */
+  cycleTotal(): void {
+    this.totalView.update((v) =>
+      v === "day" ? "week" : v === "week" ? "month" : "day",
+    );
   }
 
   /** hlm base look + the header's tall, clear-button padding. */

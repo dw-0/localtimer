@@ -111,7 +111,7 @@ describe("dayShift", () => {
 });
 
 describe("GOAL_SECONDS", () => {
-  it("is the single 8 h day-goal constant (header chip and day-report budget share it)", () => {
+  it("is the single 8 h day-goal constant used by the day-report budget", () => {
     expect(GOAL_SECONDS).toBe(8 * 3600);
   });
 });

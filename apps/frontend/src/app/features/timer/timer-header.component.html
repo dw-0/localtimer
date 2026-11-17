@@ -4,59 +4,26 @@
     <div class="flex items-center gap-2">
       <button
         type="button"
-        [attr.aria-pressed]="showMonth()"
+        [attr.aria-label]="'Cycle the total: day, week, month'"
         class="flex cursor-pointer items-center gap-2 text-sm font-semibold text-muted-foreground tabular-nums"
-        (click)="toggleTotal()">
+        (click)="cycleTotal()">
         <span class="flex flex-col gap-0.75">
           <span
             class="size-1.5 rounded-full bg-muted-foreground/30"
-            [class.bg-primary]="!showMonth()"></span>
+            [class.bg-primary]="totalView() === 'day'"></span>
           <span
             class="size-1.5 rounded-full bg-muted-foreground/30"
-            [class.bg-primary]="showMonth()"></span>
+            [class.bg-primary]="totalView() === 'week'"></span>
+          <span
+            class="size-1.5 rounded-full bg-muted-foreground/30"
+            [class.bg-primary]="totalView() === 'month'"></span>
         </span>
-        {{ showMonth() ? "Month" : "Week" }} total: {{ totalText() }}
+        {{ totalLabel() }} total: {{ totalText() }}
       </button>
-      <!-- sm hlmBtn carries 10px inner left padding; ±5px keeps the chip optically equidistant to the text and the icon -->
-      <div
-        data-day-goal
-        class="ml-1.25"
-        [class]="goalChipClass()"
-        [attr.title]="goalReached() ? '8h day goal reached' : '8h day goal'">
-        @if (goalReached()) {
-          <ng-icon name="lucideCheck" class="size-3.5" />
-          <span>8h reached</span>
-        } @else {
-          <svg
-            viewBox="0 0 14 14"
-            class="size-3.5 -rotate-90"
-            aria-hidden="true">
-            <circle
-              cx="7"
-              cy="7"
-              r="6"
-              fill="none"
-              stroke-width="2.5"
-              class="stroke-muted-foreground/25" />
-            <circle
-              cx="7"
-              cy="7"
-              r="6"
-              fill="none"
-              stroke-width="2.5"
-              stroke-linecap="round"
-              class="stroke-primary"
-              [attr.stroke-dasharray]="goalRingC"
-              [attr.stroke-dashoffset]="goalRingOffset(goalFraction())" />
-          </svg>
-          <span>{{ goalProgressFmt(todaySeconds()) }}</span>
-        }
-      </div>
       <button
         hlmBtn
         variant="ghost"
         size="sm"
-        class="-ml-1.25"
         [attr.aria-pressed]="view() === 'overview'"
         (click)="
           viewChange.emit(view() === 'overview' ? 'ledger' : 'overview')
