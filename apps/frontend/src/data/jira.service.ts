@@ -157,7 +157,10 @@ export class JiraService {
    * field is never nagged. A 404 (issue not found or no access) maps to
    * `notfound`; any other failure to `error`.
    */
-  async issueValidation(base: string, key: string): Promise<JiraKeyValidation | null> {
+  async issueValidation(
+    base: string,
+    key: string,
+  ): Promise<JiraKeyValidation | null> {
     const k = normalizeJiraKey(key);
     if (!k) return null;
     const status = await this.patStatus();

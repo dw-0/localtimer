@@ -85,9 +85,7 @@
         (textChange)="timer.setDescription($event)"
         [history]="history()"
         [showJiraKey]="jiraMode()"
-        [placeholder]="
-          running() ? 'no description ...' : 'Description'
-        "
+        [placeholder]="running() ? 'no description ...' : 'Description'"
         [inputClass]="descInputClass()"
         (pick)="pickSuggestion($event)"
         (enter)="start($event)" />

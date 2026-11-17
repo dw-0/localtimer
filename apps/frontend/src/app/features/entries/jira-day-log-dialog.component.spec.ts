@@ -179,16 +179,19 @@ describe("JiraDayLogDialog — preview phase", () => {
     expect(el.textContent).toContain("2 entries");
     // Descriptions are not rendered inline — they live behind the (i) button.
     expect(el.textContent).not.toContain("Alpha");
-    expect(el.querySelector('button[aria-label="Description: Alpha"]'))
-      .toBeTruthy();
+    expect(
+      el.querySelector('button[aria-label="Description: Alpha"]'),
+    ).toBeTruthy();
 
     // Skipped section: both reasons, read-only (no checkboxes on them).
     expect(el.textContent).toContain("already logged");
-    expect(el.querySelector('button[aria-label="Description: Gamma"]'))
-      .toBeTruthy();
+    expect(
+      el.querySelector('button[aria-label="Description: Gamma"]'),
+    ).toBeTruthy();
     expect(el.textContent).toContain("no Jira key");
-    expect(el.querySelector('button[aria-label="Description: Delta"]'))
-      .toBeTruthy();
+    expect(
+      el.querySelector('button[aria-label="Description: Delta"]'),
+    ).toBeTruthy();
 
     expect(buttonByText(el, "Log 2 units").disabled).toBe(false);
   });
@@ -222,11 +225,13 @@ describe("JiraDayLogDialog — preview phase", () => {
     });
     expect(el.querySelectorAll('[role="checkbox"]').length).toBe(0);
     expect(el.textContent).toContain("No loggable units.");
-    expect(el.querySelector('button[aria-label="Description: Gamma"]'))
-      .toBeTruthy();
+    expect(
+      el.querySelector('button[aria-label="Description: Gamma"]'),
+    ).toBeTruthy();
     expect(el.textContent).toContain("already logged");
-    expect(el.querySelector('button[aria-label="Description: Delta"]'))
-      .toBeTruthy();
+    expect(
+      el.querySelector('button[aria-label="Description: Delta"]'),
+    ).toBeTruthy();
     expect(el.textContent).toContain("no Jira key");
     expect(buttonByText(el, "Log 0 units").disabled).toBe(true);
   });

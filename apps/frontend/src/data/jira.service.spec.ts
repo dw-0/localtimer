@@ -342,7 +342,9 @@ describe("JiraService issueValidation (ticket 05)", () => {
       issueType: "Bug",
       status: "In Progress",
     });
-    await expect(service.issueValidation("https://x", "tproj-1234")).resolves.toEqual({
+    await expect(
+      service.issueValidation("https://x", "tproj-1234"),
+    ).resolves.toEqual({
       state: "ok",
       summary: "Login kaputt",
       status: "In Progress",

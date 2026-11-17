@@ -2443,7 +2443,14 @@ describe("EntryList", () => {
   describe("Jira key (mode gated)", () => {
     it("display: mode on shows `KEY | description` on a single row", async () => {
       settings.setJiraMode(true);
-      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, undefined, "ABC-12");
+      await seedEntry(
+        exec,
+        "focus",
+        isoAt(0, "09:05"),
+        3600,
+        undefined,
+        "ABC-12",
+      );
 
       const el = (await createList()).nativeElement as HTMLElement;
       const key = el.querySelector(
@@ -2460,7 +2467,14 @@ describe("EntryList", () => {
     });
 
     it("display: mode off never shows the key (stored key stays untouched)", async () => {
-      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, undefined, "ABC-12");
+      await seedEntry(
+        exec,
+        "focus",
+        isoAt(0, "09:05"),
+        3600,
+        undefined,
+        "ABC-12",
+      );
 
       const el = (await createList()).nativeElement as HTMLElement;
       const label = el.querySelector(
@@ -2472,8 +2486,22 @@ describe("EntryList", () => {
 
     it("display: a group shows the shared key; changing a child's key splits it into its own group (mode on)", async () => {
       settings.setJiraMode(true);
-      await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work", "ABC-1");
-      await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work", "ABC-1");
+      await seedEntry(
+        exec,
+        "standup",
+        isoAt(0, "09:00"),
+        1800,
+        "work",
+        "ABC-1",
+      );
+      await seedEntry(
+        exec,
+        "standup",
+        isoAt(0, "09:30"),
+        1800,
+        "work",
+        "ABC-1",
+      );
 
       const fixture = await createList();
       const el = fixture.nativeElement as HTMLElement;
@@ -2491,10 +2519,13 @@ describe("EntryList", () => {
 
       // The key is part of the mode-on group identity: a changed key does not
       // produce a mixed-key group but splits off into its own (1-entry) group.
-      const rows = await exec.select<{ id: number }>("SELECT id FROM time_entries");
-      await exec.execute("UPDATE time_entries SET jira_key = NULL WHERE id = ?", [
-        rows[0].id,
-      ]);
+      const rows = await exec.select<{ id: number }>(
+        "SELECT id FROM time_entries",
+      );
+      await exec.execute(
+        "UPDATE time_entries SET jira_key = NULL WHERE id = ?",
+        [rows[0].id],
+      );
       await store.refresh();
       fixture.detectChanges();
       const day = el.querySelector("section") as HTMLElement;
@@ -2538,7 +2569,14 @@ describe("EntryList", () => {
 
     it("edit dialog: an unsynced entry's key field is editable", async () => {
       settings.setJiraMode(true);
-      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, undefined, "TPROJ-1");
+      await seedEntry(
+        exec,
+        "focus",
+        isoAt(0, "09:05"),
+        3600,
+        undefined,
+        "TPROJ-1",
+      );
 
       const fixture = await createList();
       const dlg = await openEditDialog(fixture);
@@ -2553,7 +2591,14 @@ describe("EntryList", () => {
 
     it("inline: clicking the key span opens a key-only editor; the description span opens a desc-only editor (no blur race)", async () => {
       settings.setJiraMode(true);
-      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, undefined, "ABC-12");
+      await seedEntry(
+        exec,
+        "focus",
+        isoAt(0, "09:05"),
+        3600,
+        undefined,
+        "ABC-12",
+      );
 
       const fixture = await createList();
       const el = fixture.nativeElement as HTMLElement;
@@ -2567,7 +2612,9 @@ describe("EntryList", () => {
       ) as HTMLInputElement;
       expect(key).toBeTruthy();
       expect(key.value).toBe("ABC-12");
-      expect(el.querySelector('input[aria-label="Edit description"]')).toBeNull();
+      expect(
+        el.querySelector('input[aria-label="Edit description"]'),
+      ).toBeNull();
       // focusing the key input does not close the edit: one input per mode,
       // so no sibling blur can commit it
       key.dispatchEvent(new Event("focus"));
@@ -2580,16 +2627,27 @@ describe("EntryList", () => {
       expect(el.querySelector('[aria-label="Edit Jira key"]')).toBeTruthy();
 
       // description span: the desc-only editor (no key input in the row)
-      (el.querySelector('[aria-label="Edit description"]') as HTMLElement).click();
+      (
+        el.querySelector('[aria-label="Edit description"]') as HTMLElement
+      ).click();
       await flush();
       fixture.detectChanges();
-      expect(el.querySelector('input[aria-label="Edit description"]')).toBeTruthy();
+      expect(
+        el.querySelector('input[aria-label="Edit description"]'),
+      ).toBeTruthy();
       expect(el.querySelector('input[aria-label="Jira key"]')).toBeNull();
     });
 
     it("inline: a valid key persists UPPERCASE via the key editor; an invalid one is dropped, the description is untouched", async () => {
       settings.setJiraMode(true);
-      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, undefined, "ABC-12");
+      await seedEntry(
+        exec,
+        "focus",
+        isoAt(0, "09:05"),
+        3600,
+        undefined,
+        "ABC-12",
+      );
 
       const fixture = await createList();
       const el = fixture.nativeElement as HTMLElement;
@@ -2623,23 +2681,40 @@ describe("EntryList", () => {
       key2.dispatchEvent(new Event("blur")); // blur commits the key edit
       await flush();
       fixture.detectChanges();
-      const rows = await exec.select<{ description: string; jira_key: string | null }>(
-        "SELECT description, jira_key FROM time_entries",
-      );
+      const rows = await exec.select<{
+        description: string;
+        jira_key: string | null;
+      }>("SELECT description, jira_key FROM time_entries");
       expect(rows).toEqual([{ description: "focus", jira_key: null }]);
     });
 
     it("inline: the key editor suggests existing keys; ArrowDown + Enter commits the highlighted one UPPERCASE", async () => {
       settings.setJiraMode(true);
-      await seedEntry(exec, "first", isoAt(0, "09:00"), 1800, undefined, "ABC-1");
-      await seedEntry(exec, "second", isoAt(0, "09:30"), 1800, undefined, "ABC-2");
+      await seedEntry(
+        exec,
+        "first",
+        isoAt(0, "09:00"),
+        1800,
+        undefined,
+        "ABC-1",
+      );
+      await seedEntry(
+        exec,
+        "second",
+        isoAt(0, "09:30"),
+        1800,
+        undefined,
+        "ABC-2",
+      );
 
       const fixture = await createList();
       const el = fixture.nativeElement as HTMLElement;
       const row = [...el.querySelectorAll("[data-entry-row]")].find((r) =>
         r.textContent?.includes("second"),
       ) as HTMLElement;
-      (row.querySelector('[aria-label="Edit Jira key"]') as HTMLElement).click();
+      (
+        row.querySelector('[aria-label="Edit Jira key"]') as HTMLElement
+      ).click();
       await flush();
       fixture.detectChanges();
 
@@ -2659,11 +2734,19 @@ describe("EntryList", () => {
       ]);
 
       key.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+        new KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          bubbles: true,
+          cancelable: true,
+        }),
       );
       fixture.detectChanges();
       key.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        }),
       );
       await flush();
       fixture.detectChanges();
@@ -2676,15 +2759,31 @@ describe("EntryList", () => {
 
     it("inline: editing a group's key applies it to every entry of the group", async () => {
       settings.setJiraMode(true);
-      await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work", "ABC-1");
-      await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work", "ABC-1");
+      await seedEntry(
+        exec,
+        "standup",
+        isoAt(0, "09:00"),
+        1800,
+        "work",
+        "ABC-1",
+      );
+      await seedEntry(
+        exec,
+        "standup",
+        isoAt(0, "09:30"),
+        1800,
+        "work",
+        "ABC-1",
+      );
 
       const fixture = await createList();
       const el = fixture.nativeElement as HTMLElement;
       const groupRow = el.querySelector(
         "[data-group] > div[data-group-row]",
       ) as HTMLElement;
-      (groupRow.querySelector('[aria-label="Edit Jira key"]') as HTMLElement).click();
+      (
+        groupRow.querySelector('[aria-label="Edit Jira key"]') as HTMLElement
+      ).click();
       await flush();
       fixture.detectChanges();
 
@@ -2718,9 +2817,10 @@ describe("EntryList", () => {
       dialogButton("Save").click();
       await flush();
       fixture.detectChanges();
-      const rows = await exec.select<{ description: string; jira_key: string | null }>(
-        "SELECT description, jira_key FROM time_entries",
-      );
+      const rows = await exec.select<{
+        description: string;
+        jira_key: string | null;
+      }>("SELECT description, jira_key FROM time_entries");
       expect(rows).toEqual([{ description: "focus", jira_key: "ABC-12" }]);
     });
 
@@ -2746,14 +2846,22 @@ describe("EntryList", () => {
       dialogButton("Save").click();
       await flush();
       fixture.detectChanges();
-      const rows = await exec.select<{ description: string; jira_key: string | null }>(
-        "SELECT description, jira_key FROM time_entries",
-      );
+      const rows = await exec.select<{
+        description: string;
+        jira_key: string | null;
+      }>("SELECT description, jira_key FROM time_entries");
       expect(rows).toEqual([{ description: "kept", jira_key: null }]);
     });
 
     it("dialog: mode off has no key field and leaves the stored key untouched", async () => {
-      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, undefined, "ABC-9");
+      await seedEntry(
+        exec,
+        "focus",
+        isoAt(0, "09:05"),
+        3600,
+        undefined,
+        "ABC-9",
+      );
 
       const fixture = await createList();
       const dlg = await openEditDialog(fixture);
@@ -2766,15 +2874,23 @@ describe("EntryList", () => {
       dialogButton("Save").click();
       await flush();
       fixture.detectChanges();
-      const rows = await exec.select<{ description: string; jira_key: string | null }>(
-        "SELECT description, jira_key FROM time_entries",
-      );
+      const rows = await exec.select<{
+        description: string;
+        jira_key: string | null;
+      }>("SELECT description, jira_key FROM time_entries");
       expect(rows).toEqual([{ description: "changed", jira_key: "ABC-9" }]);
     });
 
     it("inline: mode on, the suggestion row shows the key and the picked key is adopted onto the entry", async () => {
       settings.setJiraMode(true);
-      await seedEntry(exec, "deep work", isoAt(1, "09:00"), 3600, undefined, "ABC-7");
+      await seedEntry(
+        exec,
+        "deep work",
+        isoAt(1, "09:00"),
+        3600,
+        undefined,
+        "ABC-7",
+      );
       await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
 
       const fixture = await createList();
@@ -2815,7 +2931,14 @@ describe("EntryList", () => {
     it("inline: mode on, picking a keyless suggestion clears the entry's key", async () => {
       settings.setJiraMode(true);
       // newest = the entry being edited, carrying a key
-      await seedEntry(exec, "deep work", isoAt(0, "09:05"), 3600, undefined, "ABC-7");
+      await seedEntry(
+        exec,
+        "deep work",
+        isoAt(0, "09:05"),
+        3600,
+        undefined,
+        "ABC-7",
+      );
       // older = the keyless suggestion source
       await seedEntry(exec, "focus", isoAt(1, "09:00"), 3600);
 
@@ -2854,7 +2977,14 @@ describe("EntryList", () => {
     });
 
     it("inline: mode off, no key in the suggestion row and none adopted", async () => {
-      await seedEntry(exec, "deep work", isoAt(1, "09:00"), 3600, undefined, "ABC-7");
+      await seedEntry(
+        exec,
+        "deep work",
+        isoAt(1, "09:00"),
+        3600,
+        undefined,
+        "ABC-7",
+      );
       await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
 
       const fixture = await createList();
@@ -2894,8 +3024,22 @@ describe("EntryList", () => {
 
     it("mode on: entries differing only by jira key render as separate groups", async () => {
       settings.setJiraMode(true);
-      await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work", "ABC-1");
-      await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work", "ABC-2");
+      await seedEntry(
+        exec,
+        "standup",
+        isoAt(0, "09:00"),
+        1800,
+        "work",
+        "ABC-1",
+      );
+      await seedEntry(
+        exec,
+        "standup",
+        isoAt(0, "09:30"),
+        1800,
+        "work",
+        "ABC-2",
+      );
 
       const el = (await createList()).nativeElement as HTMLElement;
       const day = el.querySelector("section") as HTMLElement;
@@ -2907,23 +3051,52 @@ describe("EntryList", () => {
     });
 
     it("mode off: entries differing only by jira key merge into one group", async () => {
-      await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work", "ABC-1");
-      await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work", "ABC-2");
+      await seedEntry(
+        exec,
+        "standup",
+        isoAt(0, "09:00"),
+        1800,
+        "work",
+        "ABC-1",
+      );
+      await seedEntry(
+        exec,
+        "standup",
+        isoAt(0, "09:30"),
+        1800,
+        "work",
+        "ABC-2",
+      );
 
       const el = (await createList()).nativeElement as HTMLElement;
       const day = el.querySelector("section") as HTMLElement;
       const groups = day.querySelectorAll("[data-group]");
       expect(groups).toHaveLength(1); // pre-feature identity: desc + project + tags
       expect(
-        groups[0].querySelector('button[aria-label^="Show or hide"]')
+        groups[0]
+          .querySelector('button[aria-label^="Show or hide"]')
           ?.textContent?.trim(),
       ).toBe("2"); // merged children
       expect(groups[0].textContent).toContain("01:00:00"); // summed 1800 + 1800
     });
 
     it("flipping jiraMode re-groups the open list live (split, then merge, then split)", async () => {
-      await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work", "ABC-1");
-      await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work", "ABC-2");
+      await seedEntry(
+        exec,
+        "standup",
+        isoAt(0, "09:00"),
+        1800,
+        "work",
+        "ABC-1",
+      );
+      await seedEntry(
+        exec,
+        "standup",
+        isoAt(0, "09:30"),
+        1800,
+        "work",
+        "ABC-2",
+      );
 
       const fixture = await createList(); // mode off: one merged group
       const el = fixture.nativeElement as HTMLElement;
@@ -2946,7 +3119,14 @@ describe("EntryList", () => {
 
     it("dialog: mode on, picking a suggestion adopts its key and saves it", async () => {
       settings.setJiraMode(true);
-      await seedEntry(exec, "deep work", isoAt(1, "09:00"), 3600, undefined, "ABC-8");
+      await seedEntry(
+        exec,
+        "deep work",
+        isoAt(1, "09:00"),
+        3600,
+        undefined,
+        "ABC-8",
+      );
       await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
 
       const fixture = await createList();
@@ -2987,7 +3167,14 @@ describe("EntryList", () => {
       settings.setJiraMode(true);
       // the dialog opens the highest-id entry: seed it last, with the key
       await seedEntry(exec, "focus", isoAt(1, "09:00"), 3600);
-      await seedEntry(exec, "deep work", isoAt(0, "09:05"), 3600, undefined, "ABC-8");
+      await seedEntry(
+        exec,
+        "deep work",
+        isoAt(0, "09:05"),
+        3600,
+        undefined,
+        "ABC-8",
+      );
 
       const fixture = await createList();
       const dlg = await openEditDialog(fixture);
@@ -3029,13 +3216,29 @@ describe("EntryList", () => {
 
     it("dialog: the key field suggests matching keys; pick and Enter apply them", async () => {
       settings.setJiraMode(true);
-      await seedEntry(exec, "deep work", isoAt(1, "09:00"), 3600, undefined, "abc-8");
-      await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, undefined, "abc-1");
+      await seedEntry(
+        exec,
+        "deep work",
+        isoAt(1, "09:00"),
+        3600,
+        undefined,
+        "abc-8",
+      );
+      await seedEntry(
+        exec,
+        "standup",
+        isoAt(0, "09:00"),
+        1800,
+        undefined,
+        "abc-1",
+      );
 
       const fixture = await createList();
       const dlg = await openEditDialog(fixture);
       fixture.detectChanges();
-      const k = dlg.querySelector('input[aria-label="Jira key"]') as HTMLInputElement;
+      const k = dlg.querySelector(
+        'input[aria-label="Jira key"]',
+      ) as HTMLInputElement;
 
       k.value = "ab";
       k.dispatchEvent(new Event("input"));
@@ -3076,7 +3279,14 @@ describe("EntryList", () => {
     });
 
     it("is enabled when the right-clicked entry has a Jira key", async () => {
-      await seedEntry(exec, "with key", isoAt(0, "09:00"), 1800, undefined, "ABC-1");
+      await seedEntry(
+        exec,
+        "with key",
+        isoAt(0, "09:00"),
+        1800,
+        undefined,
+        "ABC-1",
+      );
       const fixture = await createList();
       const c = fixture.componentInstance;
       c.setContextMenuEntry(store.entries()[0]);
@@ -3100,7 +3310,14 @@ describe("EntryList", () => {
     });
 
     it("does not open the hint popover on hover when the key is present", async () => {
-      await seedEntry(exec, "with key", isoAt(0, "09:00"), 1800, undefined, "ABC-1");
+      await seedEntry(
+        exec,
+        "with key",
+        isoAt(0, "09:00"),
+        1800,
+        undefined,
+        "ABC-1",
+      );
       const fixture = await createList();
       const c = fixture.componentInstance;
       c.setContextMenuEntry(store.entries()[0]);

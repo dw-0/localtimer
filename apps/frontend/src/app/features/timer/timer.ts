@@ -104,7 +104,9 @@ export class Timer {
       // row cleared; the new start() must land after that, or its session
       // upsert would be wiped by the stale clear(). The row's details take
       // over, so the restarted run begins without a key (as before).
-      void this.stop().then(() => this.start(description, tagIds, projectId, ""));
+      void this.stop().then(() =>
+        this.start(description, tagIds, projectId, ""),
+      );
       return;
     }
     const entry: RunningEntry = {

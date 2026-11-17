@@ -442,9 +442,7 @@ describe("SettingsDialog (from the header)", () => {
         "https://jira.example.com",
         "pat-1234",
       );
-      expect(stub.getAvatar).toHaveBeenCalledWith(
-        "https://jira.example.com",
-      );
+      expect(stub.getAvatar).toHaveBeenCalledWith("https://jira.example.com");
       expect(dialog.textContent).toContain("Doe, Jane");
       expect(dialog.textContent).toContain("Connected");
       expect(buttonIn(dialog, "Disconnect")).toBeTruthy();

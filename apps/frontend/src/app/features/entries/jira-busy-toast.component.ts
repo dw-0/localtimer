@@ -14,7 +14,7 @@ import { JiraSyncService } from "./jira-sync.service";
   template: `
     @if (running()) {
       <div
-        class="fixed bottom-4 right-4 z-50 w-72 overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-lg"
+        class="fixed right-4 bottom-4 z-50 w-72 overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-lg"
         role="status"
         aria-live="polite">
         <div class="flex items-center gap-2.5 px-3 py-2.5">
@@ -24,11 +24,13 @@ import { JiraSyncService } from "./jira-sync.service";
           <div class="min-w-0 flex-1">
             <div class="flex items-baseline justify-between gap-2">
               <span class="text-xs font-medium">Jira</span>
-              <span class="text-xs tabular-nums text-muted-foreground">
+              <span class="text-xs text-muted-foreground tabular-nums">
                 {{ done() }} of {{ total() }}
               </span>
             </div>
-            <div class="truncate text-xs text-muted-foreground">{{ sub() }}</div>
+            <div class="truncate text-xs text-muted-foreground">
+              {{ sub() }}
+            </div>
           </div>
         </div>
         <div class="h-0.5 bg-muted">

@@ -865,7 +865,6 @@ describe("EntriesService updated_at stamping (ticket 04)", () => {
     await entries.clearSync(e.id);
     expect(await rawUpdatedAt(e.id)).toBe(created);
   });
-
 });
 
 describe("EntriesService orphanedWorklogIds (ticket 05)", () => {

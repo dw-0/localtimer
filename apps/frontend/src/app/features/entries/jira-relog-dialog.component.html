@@ -3,7 +3,8 @@
     <hlm-dialog-header>
       <div hlmDialogTitle>Remote worklog no longer exists</div>
       <p class="text-sm text-muted-foreground">
-        The worklog on <span class="font-medium text-foreground">{{ issueKey }}</span> was
+        The worklog on
+        <span class="font-medium text-foreground">{{ issueKey }}</span> was
         probably deleted in Jira. You can forget the sync locally, or log the
         entry again as a new worklog.
       </p>
@@ -12,7 +13,9 @@
     <hlm-dialog-header>
       <div hlmDialogTitle>Re-log to Jira</div>
       <p class="text-sm text-muted-foreground">
-        This entry has a worklog on <span class="font-medium text-foreground">{{ issueKey }}</span>.
+        This entry has a worklog on
+        <span class="font-medium text-foreground">{{ issueKey }}</span
+        >.
         @if (outOfDate) {
           It was edited after the last sync — Update pushes the current values.
         }
@@ -39,14 +42,21 @@
         hlmBtn
         variant="outline"
         size="sm"
-        (click)="onAction('clear-local')">Clear sync state</button>
+        (click)="onAction('clear-local')">
+        Clear sync state
+      </button>
       <button hlmBtn size="sm" (click)="onAction('recreate')">
         Log as new worklog
       </button>
     </hlm-dialog-footer>
   } @else {
     <hlm-dialog-footer>
-      <button hlmBtn variant="ghost" size="sm" class="text-destructive" (click)="onAction('remove')">
+      <button
+        hlmBtn
+        variant="ghost"
+        size="sm"
+        class="text-destructive"
+        (click)="onAction('remove')">
         Remove from Jira
       </button>
       <div class="flex-1"></div>

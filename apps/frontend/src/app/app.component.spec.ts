@@ -58,9 +58,7 @@ describe("HomeView", () => {
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
 
-    expect(
-      el.querySelector('input[placeholder^="Description"]'),
-    ).toBeTruthy();
+    expect(el.querySelector('input[placeholder^="Description"]')).toBeTruthy();
     expect(el.textContent).toContain("Start");
   });
 });

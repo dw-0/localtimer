@@ -1,7 +1,7 @@
 import { Component, signal } from "@angular/core";
 import { HlmToasterImports } from "@spartan-ng/helm/sonner";
-import { JiraBusyToast } from "./features/entries/jira-busy-toast.component";
 import { EntryList } from "./features/entries/entry-list.component";
+import { JiraBusyToast } from "./features/entries/jira-busy-toast.component";
 import { TimelineOverview } from "./features/timeline/timeline-overview.component";
 import {
   TimerHeader,

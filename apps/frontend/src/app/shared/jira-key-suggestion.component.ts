@@ -8,9 +8,9 @@ import {
   viewChild,
   type ElementRef,
 } from "@angular/core";
+import { TimeEntry } from "../../data/domain";
 import { normalizeJiraKey } from "../../data/jira-key";
 import { JiraKeyValidation } from "../../data/jira.service";
-import { TimeEntry } from "../../data/domain";
 import { keySuggestions } from "../features/timer/jira-key-suggestions";
 
 /**
@@ -68,7 +68,7 @@ import { keySuggestions } from "../features/timer/jira-key-suggestions";
         </ul>
       } @else if (validation(); as v) {
         <div
-          class="absolute top-full left-0 z-40 mt-1 w-64 max-w-[80vw] max-h-28 overflow-hidden rounded-md border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md">
+          class="absolute top-full left-0 z-40 mt-1 max-h-28 w-64 max-w-[80vw] overflow-hidden rounded-md border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md">
           @switch (v.state) {
             @case ("checking") {
               <span class="text-muted-foreground">Checking…</span>
@@ -76,7 +76,9 @@ import { keySuggestions } from "../features/timer/jira-key-suggestions";
             @case ("ok") {
               <span class="block break-words">
                 {{ v.summary }}
-                @if (v.status) {<span class="text-muted-foreground"> · {{ v.status }}</span>}
+                @if (v.status) {
+                  <span class="text-muted-foreground"> · {{ v.status }}</span>
+                }
               </span>
             }
             @case ("notfound") {
@@ -92,9 +94,8 @@ import { keySuggestions } from "../features/timer/jira-key-suggestions";
   `,
 })
 export class JiraKeySuggestion {
-  private readonly inputRef = viewChild.required<ElementRef<HTMLInputElement>>(
-    "input",
-  );
+  private readonly inputRef =
+    viewChild.required<ElementRef<HTMLInputElement>>("input");
 
   /** Live text; the host binds it to its own state. */
   readonly text = model<string>("");
@@ -180,7 +181,7 @@ export class JiraKeySuggestion {
       this.enter.emit(
         this.showSuggestions()
           ? (normalizeJiraKey(this.suggestions()[this.activeSuggestion()]) ??
-            this.suggestions()[this.activeSuggestion()])
+              this.suggestions()[this.activeSuggestion()])
           : null,
       );
     }

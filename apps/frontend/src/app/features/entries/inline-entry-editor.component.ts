@@ -13,6 +13,7 @@ import {
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideCalendar, lucideExternalLink } from "@ng-icons/lucide";
+import { toast } from "@spartan-ng/brain/sonner";
 import { HlmCalendar } from "@spartan-ng/helm/calendar";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
 import {
@@ -35,7 +36,6 @@ import {
 import { DescriptionSuggestion } from "../../shared/description-suggestion.component";
 import { safeRun } from "../../shared/errors";
 import { JiraKeySuggestion } from "../../shared/jira-key-suggestion.component";
-import { toast } from "@spartan-ng/brain/sonner";
 import { AppSettings } from "../settings/app-settings";
 import { type Suggestion } from "../timer/description-suggestions";
 import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
@@ -117,8 +117,16 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
             <span
               class="shrink-0 rounded px-0.5 hover:bg-muted-foreground/20 focus-visible:outline-1"
               tabindex="0"
-              [title]="subjectSynced() ? 'Locked while synced — remove the Jira link to change the key' : null"
-              [attr.aria-label]="subjectSynced() ? 'Jira key (locked while synced)' : 'Edit Jira key'"
+              [title]="
+                subjectSynced()
+                  ? 'Locked while synced — remove the Jira link to change the key'
+                  : null
+              "
+              [attr.aria-label]="
+                subjectSynced()
+                  ? 'Jira key (locked while synced)'
+                  : 'Edit Jira key'
+              "
               (click)="startKeyEdit(); $event.stopPropagation()"
               (keydown.enter)="startKeyEdit(); $event.stopPropagation()">
               {{ subjectKey() }}

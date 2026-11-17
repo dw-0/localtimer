@@ -1,6 +1,6 @@
 import { TestBed } from "@angular/core/testing";
-import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { toast } from "@spartan-ng/brain/sonner";
+import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { of } from "rxjs";
 import { EntriesService } from "../../../data/entries.service";
 import { JiraService } from "../../../data/jira.service";
@@ -23,7 +23,9 @@ describe("JiraSyncService.guardedDelete (ticket 05)", () => {
   beforeEach(async () => {
     jira = {
       deleteWorklog: jest.fn(),
-      patStatus: jest.fn().mockResolvedValue({ connected: true, last4: "7890" }),
+      patStatus: jest
+        .fn()
+        .mockResolvedValue({ connected: true, last4: "7890" }),
     };
     entries = { orphanedWorklogIds: jest.fn() };
     store = {} as TimeStore;
@@ -182,12 +184,16 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     jest.clearAllMocks();
     jira = {
       addWorklog: jest.fn().mockResolvedValue({ worklogId: "w", issueId: "i" }),
-      patStatus: jest.fn().mockResolvedValue({ connected: true, last4: "7890" }),
+      patStatus: jest
+        .fn()
+        .mockResolvedValue({ connected: true, last4: "7890" }),
     };
     entries = { markGroupSynced: jest.fn().mockResolvedValue(undefined) };
     store = { refresh: jest.fn().mockResolvedValue(undefined) };
     closeQueue = [];
-    dialog = { open: jest.fn(() => ({ closed$: of(closeQueue.shift() ?? null) })) };
+    dialog = {
+      open: jest.fn(() => ({ closed$: of(closeQueue.shift() ?? null) })),
+    };
     jiraModeOn = true;
     await TestBed.configureTestingModule({
       providers: [
@@ -351,7 +357,9 @@ describe("JiraSyncService.jiraBusy (progress toast state)", () => {
       addWorklog: jest.fn().mockResolvedValue({ worklogId: "w", issueId: "i" }),
       updateWorklog: jest.fn().mockResolvedValue(undefined),
       deleteWorklog: jest.fn().mockResolvedValue(undefined),
-      patStatus: jest.fn().mockResolvedValue({ connected: true, last4: "7890" }),
+      patStatus: jest
+        .fn()
+        .mockResolvedValue({ connected: true, last4: "7890" }),
     };
     entries = {
       markSynced: jest.fn().mockResolvedValue(undefined),

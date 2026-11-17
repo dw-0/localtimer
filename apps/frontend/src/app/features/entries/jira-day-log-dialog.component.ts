@@ -1,6 +1,8 @@
 import { Component, computed, inject, signal } from "@angular/core";
-import { toast } from "@spartan-ng/brain/sonner";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideInfo } from "@ng-icons/lucide";
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog";
+import { toast } from "@spartan-ng/brain/sonner";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmCheckbox } from "@spartan-ng/helm/checkbox";
 import {
@@ -9,8 +11,6 @@ import {
   HlmDialogTitle,
 } from "@spartan-ng/helm/dialog";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
-import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideInfo } from "@ng-icons/lucide";
 import {
   type DayGroup,
   type DayLogClassification,

@@ -409,9 +409,7 @@ describe("TimerHeader", () => {
   it("opens idle with a description input and a Start button", async () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
-    expect(
-      el.querySelector('input[placeholder^="Description"]'),
-    ).toBeTruthy();
+    expect(el.querySelector('input[placeholder^="Description"]')).toBeTruthy();
     expect(el.querySelector('button[aria-label="Start"]')).toBeTruthy();
     expect(el.querySelector('button[aria-label="Stop"]')).toBeNull();
   });
@@ -1141,9 +1139,9 @@ describe("TimerHeader", () => {
       // the `|` separator exists only in the history row display, never in
       // the header
       const sep = () =>
-        input.parentElement?.querySelector(
-          "span[aria-hidden='true']",
-        )?.textContent?.trim();
+        input.parentElement
+          ?.querySelector("span[aria-hidden='true']")
+          ?.textContent?.trim();
       expect(sep()).toBeUndefined();
       input.value = "abc-12";
       input.dispatchEvent(new Event("input"));
@@ -1153,9 +1151,10 @@ describe("TimerHeader", () => {
       clickButton(el, "Stop");
       fixture.detectChanges();
       await flush();
-      const rows = await exec.select<{ jira_key: string | null; description: string }>(
-        "SELECT jira_key, description FROM time_entries",
-      );
+      const rows = await exec.select<{
+        jira_key: string | null;
+        description: string;
+      }>("SELECT jira_key, description FROM time_entries");
       expect(rows).toEqual([{ jira_key: "ABC-12", description: "" }]);
     });
 
@@ -1173,9 +1172,10 @@ describe("TimerHeader", () => {
       expect(keyInput(el).value).toBe("abc-12"); // the run carries the pending key
       clickButton(el, "Stop");
       await flush();
-      const rows = await exec.select<{ jira_key: string | null; description: string }>(
-        "SELECT jira_key, description FROM time_entries",
-      );
+      const rows = await exec.select<{
+        jira_key: string | null;
+        description: string;
+      }>("SELECT jira_key, description FROM time_entries");
       expect(rows).toEqual([{ jira_key: "ABC-12", description: "" }]);
     });
 
@@ -1217,9 +1217,10 @@ describe("TimerHeader", () => {
       clickButton(el, "Stop");
       fixture.detectChanges();
       await flush();
-      const rows = await exec.select<{ jira_key: string | null; description: string }>(
-        "SELECT jira_key, description FROM time_entries",
-      );
+      const rows = await exec.select<{
+        jira_key: string | null;
+        description: string;
+      }>("SELECT jira_key, description FROM time_entries");
       expect(rows).toEqual([{ jira_key: null, description: "the rest" }]);
     });
 
@@ -1257,18 +1258,27 @@ describe("TimerHeader", () => {
       const list = el.querySelector("ul[role='listbox']") as HTMLElement;
       expect(list).toBeTruthy();
       const options = [...list.querySelectorAll("li[role='option']")];
-      expect(
-        options.map((o) => o.textContent?.trim()),
-      ).toEqual(["ABC-8", "ABC-7"]); // unique, newest first, keys only
+      expect(options.map((o) => o.textContent?.trim())).toEqual([
+        "ABC-8",
+        "ABC-7",
+      ]); // unique, newest first, keys only
 
       // ArrowDown to the second key, Enter: applies it and starts the run
       input.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+        new KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          bubbles: true,
+          cancelable: true,
+        }),
       );
       fixture.detectChanges();
       expect(options[1].getAttribute("aria-selected")).toBe("true");
       input.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        }),
       );
       await flush();
       fixture.detectChanges();
@@ -1410,9 +1420,10 @@ describe("TimerHeader", () => {
       clickButton(el, "Stop");
       fixture.detectChanges();
       await flush();
-      const rows = await exec.select<{ jira_key: string | null; description: string }>(
-        "SELECT jira_key, description FROM time_entries ORDER BY id",
-      );
+      const rows = await exec.select<{
+        jira_key: string | null;
+        description: string;
+      }>("SELECT jira_key, description FROM time_entries ORDER BY id");
       expect(rows[rows.length - 1]).toEqual({
         jira_key: null,
         description: "team sync",

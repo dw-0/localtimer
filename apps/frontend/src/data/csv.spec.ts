@@ -801,8 +801,8 @@ describe("CsvService", () => {
     );
     expect(res.imported).toBe(2);
     expect(res.skipped).toBe(0);
-    const all = (await entries.listAll()).sort(
-      (a, b) => a.startedAt.localeCompare(b.startedAt),
+    const all = (await entries.listAll()).sort((a, b) =>
+      a.startedAt.localeCompare(b.startedAt),
     );
     expect(all[0].jiraKey).toBe("ABC-12");
     expect(all[1].jiraKey).toBeNull();
@@ -812,13 +812,10 @@ describe("CsvService", () => {
     const badCsv =
       "id,description,project,start,end,duration,tags,jira_key\n,work,,2026-10-02T08:30:15+02:00,,60,,META-\n";
     let issue: ImportIssue | null = null;
-    const res = await csv.importText(
-      badCsv,
-      async (i) => {
-        issue = i;
-        return { kind: "values", values: i.columns.map((c) => c.value) };
-      },
-    );
+    const res = await csv.importText(badCsv, async (i) => {
+      issue = i;
+      return { kind: "values", values: i.columns.map((c) => c.value) };
+    });
     expect(issue).not.toBeNull();
     const col = issue!.columns.find((c) => c.name === "jira_key");
     expect(col).toBeDefined();
@@ -831,23 +828,31 @@ describe("CsvService", () => {
 
     // the user edits the value to a valid key (mixed case) -> imported UPPERCASE
     issue = null;
-    const fixed = await csv.importText(
-      badCsv,
-      async (i) => {
-        issue = i;
-        return { kind: "values", values: ["", "work", "", "2026-10-02T08:30:15+02:00", "", "60", "", "meta-7"] };
-      },
-    );
+    const fixed = await csv.importText(badCsv, async (i) => {
+      issue = i;
+      return {
+        kind: "values",
+        values: [
+          "",
+          "work",
+          "",
+          "2026-10-02T08:30:15+02:00",
+          "",
+          "60",
+          "",
+          "meta-7",
+        ],
+      };
+    });
     expect(fixed.imported).toBe(1);
     expect(fixed.fixed).toBe(1);
     const [e] = await entries.listAll();
     expect(e.jiraKey).toBe("META-7");
 
     // and the dialog's skip resolution discards the row
-    const skipped = await csv.importText(
-      badCsv,
-      async () => ({ kind: "skip" }),
-    );
+    const skipped = await csv.importText(badCsv, async () => ({
+      kind: "skip",
+    }));
     expect(skipped.imported).toBe(0);
     expect(skipped.skipped).toBe(1);
     const all = await entries.listAll();

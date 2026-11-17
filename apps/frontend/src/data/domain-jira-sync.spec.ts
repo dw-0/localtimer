@@ -118,8 +118,12 @@ describe("jiraOutOfDate (synced but edited after the last sync)", () => {
   });
 
   it("is false when the entry was not edited after the sync (updatedAt <= syncedAt)", () => {
-    expect(jiraOutOfDate(withJiraSync(entry({ id: 1, updatedAt: BEFORE }), SYNC))).toBe(false);
-    expect(jiraOutOfDate(withJiraSync(entry({ id: 1, updatedAt: SAME }), SYNC))).toBe(false);
+    expect(
+      jiraOutOfDate(withJiraSync(entry({ id: 1, updatedAt: BEFORE }), SYNC)),
+    ).toBe(false);
+    expect(
+      jiraOutOfDate(withJiraSync(entry({ id: 1, updatedAt: SAME }), SYNC)),
+    ).toBe(false);
   });
 
   it("is true when the entry was edited after the last sync", () => {
@@ -147,8 +151,14 @@ describe("jiraOutOfDate (synced but edited after the last sync)", () => {
     // sync even though "2026-11-12T09:45:00Z" sorts before "+01:00" 10:00;
     // 09:15Z (08:15 local) is before it even though the "09:15Z" wall time
     // sorts before "09:30+01"-as-instant... we assert the instants:
-    const beforeInstant = withJiraSync(entry({ id: 1, updatedAt: "2026-11-12T08:15:00Z" }), SYNC);
-    const afterInstant = withJiraSync(entry({ id: 1, updatedAt: "2026-11-12T08:45:00Z" }), SYNC);
+    const beforeInstant = withJiraSync(
+      entry({ id: 1, updatedAt: "2026-11-12T08:15:00Z" }),
+      SYNC,
+    );
+    const afterInstant = withJiraSync(
+      entry({ id: 1, updatedAt: "2026-11-12T08:45:00Z" }),
+      SYNC,
+    );
     expect(jiraOutOfDate(beforeInstant)).toBe(false);
     expect(jiraOutOfDate(afterInstant)).toBe(true);
   });

@@ -37,8 +37,9 @@ export interface JiraDeleteGuardResult {
   templateUrl: "./jira-delete-guard-dialog.component.html",
 })
 export class JiraDeleteGuardDialog {
-  private readonly dialogRef =
-    inject(BrnDialogRef<JiraDeleteGuardResult | null>);
+  private readonly dialogRef = inject(
+    BrnDialogRef<JiraDeleteGuardResult | null>,
+  );
   private readonly context = injectBrnDialogContext<JiraDeleteGuardContext>();
 
   readonly count = this.context.count;

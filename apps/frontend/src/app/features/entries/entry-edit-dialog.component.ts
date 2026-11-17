@@ -346,9 +346,8 @@ export class EntryEditDialog {
     if (this.entry === undefined) return;
     const id = this.entry.id;
     try {
-      const ok = await this.jiraSync.guardedDelete(
-        [id],
-        () => this.entries.remove(id),
+      const ok = await this.jiraSync.guardedDelete([id], () =>
+        this.entries.remove(id),
       );
       if (ok) {
         await this.store.refresh();

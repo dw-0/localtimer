@@ -12,9 +12,9 @@ import { EntryGroup } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
 import { reportFailure } from "../../shared/errors";
-import { JiraSyncService } from "./jira-sync.service";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { TagPicker } from "../tags/tag-picker.component";
+import { JiraSyncService } from "./jira-sync.service";
 
 /** What the opener (group row in the entry list) passes to the dialog. */
 export interface EntryGroupEditContext {

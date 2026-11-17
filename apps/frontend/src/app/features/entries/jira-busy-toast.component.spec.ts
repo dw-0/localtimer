@@ -1,10 +1,7 @@
 import { signal, type Signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { JiraBusyToast } from "./jira-busy-toast.component";
-import {
-  JiraSyncService,
-  type JiraBusyState,
-} from "./jira-sync.service";
+import { JiraSyncService, type JiraBusyState } from "./jira-sync.service";
 
 jest.mock("@spartan-ng/brain/sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
@@ -43,7 +40,13 @@ describe("JiraBusyToast (option B progress toast)", () => {
   });
 
   it("shows the spinner, count and in-flight key while running", () => {
-    patch({ running: true, total: 3, done: 1, issueKey: "PROJ-2", action: "create" });
+    patch({
+      running: true,
+      total: 3,
+      done: 1,
+      issueKey: "PROJ-2",
+      action: "create",
+    });
     fixture.detectChanges();
     const toast = el.querySelector('[role="status"]') as HTMLElement;
     expect(toast).toBeTruthy();
@@ -72,7 +75,13 @@ describe("JiraBusyToast (option B progress toast)", () => {
   });
 
   it("returns to empty when the run ends", () => {
-    patch({ running: true, total: 1, done: 0, issueKey: "PROJ-1", action: "create" });
+    patch({
+      running: true,
+      total: 1,
+      done: 0,
+      issueKey: "PROJ-1",
+      action: "create",
+    });
     fixture.detectChanges();
     expect(el.querySelector('[role="status"]')).toBeTruthy();
     patch({ running: false, done: 0, total: 0, issueKey: null, action: null });

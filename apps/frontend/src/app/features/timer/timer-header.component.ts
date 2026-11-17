@@ -26,32 +26,30 @@ import {
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
-import { TimeStore } from "../../../data/time-store";
 import { isValidJiraKey } from "../../../data/jira-key";
 import {
   JiraService,
   type JiraKeyValidation,
 } from "../../../data/jira.service";
+import { TimeStore } from "../../../data/time-store";
 import {
   dayOf,
   durationHms,
   fromLocalInput,
   toLocalInput,
 } from "../../core/time";
-import { AppSettings } from "../settings/app-settings";
+import {
+  DescriptionSuggestion,
+  HLM_INPUT_CLASS,
+} from "../../shared/description-suggestion.component";
+import { JiraKeySuggestion } from "../../shared/jira-key-suggestion.component";
 import {
   REFERENCE_MANAGER_DESCRIPTION_ID,
   ReferenceManagerDialog,
 } from "../../shared/reference-manager-dialog.component";
 import { EntryEditDialog } from "../entries/entry-edit-dialog.component";
 import { ProjectPicker } from "../projects/project-picker.component";
-import {
-  DescriptionSuggestion,
-  HLM_INPUT_CLASS,
-} from "../../shared/description-suggestion.component";
-import {
-  JiraKeySuggestion,
-} from "../../shared/jira-key-suggestion.component";
+import { AppSettings } from "../settings/app-settings";
 import { SettingsDialog } from "../settings/settings-dialog.component";
 import { TagPicker } from "../tags/tag-picker.component";
 import { type Suggestion } from "./description-suggestions";
@@ -125,8 +123,8 @@ export class TimerHeader {
     () => this.jiraKey().trim() !== "" && !isValidJiraKey(this.jiraKey()),
   );
   /** hlm base look merged with the header's narrow, tall key field. */
-  readonly keyInputClass = computed(
-    () => twMerge(HLM_INPUT_CLASS, "h-10 w-32 text-base"),
+  readonly keyInputClass = computed(() =>
+    twMerge(HLM_INPUT_CLASS, "h-10 w-32 text-base"),
   );
   /** The on-blur identity-check result (ticket 05): the ticket's summary +
    *  status, "not found", or a connection error. Cleared on any keystroke. */

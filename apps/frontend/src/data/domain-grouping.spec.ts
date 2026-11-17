@@ -312,9 +312,7 @@ describe("projectTotalsForDay", () => {
 });
 
 describe("classifyDayForLog (jira-day-log ticket 01)", () => {
-  function synced(
-    overrides: Partial<TimeEntry> & { id: number },
-  ): TimeEntry {
+  function synced(overrides: Partial<TimeEntry> & { id: number }): TimeEntry {
     return entry({
       jiraIssueKey: "ABC-1",
       jiraWorklogId: "w1",
@@ -374,8 +372,16 @@ describe("classifyDayForLog (jira-day-log ticket 01)", () => {
   it("mode on: the key is group identity, so every entry shares it and entries[0] suffices", () => {
     const day = groupedByDay(
       [
-        entry({ id: 1, jiraKey: "abc-1", startedAt: "2026-10-02T09:00:00+02:00" }),
-        entry({ id: 2, jiraKey: "abc-1", startedAt: "2026-10-02T11:00:00+02:00" }),
+        entry({
+          id: 1,
+          jiraKey: "abc-1",
+          startedAt: "2026-10-02T09:00:00+02:00",
+        }),
+        entry({
+          id: 2,
+          jiraKey: "abc-1",
+          startedAt: "2026-10-02T11:00:00+02:00",
+        }),
       ],
       true,
     )[0];
@@ -390,7 +396,11 @@ describe("classifyDayForLog (jira-day-log ticket 01)", () => {
       [
         // newest first: the keyless entry ends up at entries[0]
         entry({ id: 1, jiraKey: null, startedAt: "2026-10-02T11:00:00+02:00" }),
-        entry({ id: 2, jiraKey: "ABC-1", startedAt: "2026-10-02T09:00:00+02:00" }),
+        entry({
+          id: 2,
+          jiraKey: "ABC-1",
+          startedAt: "2026-10-02T09:00:00+02:00",
+        }),
       ],
       false,
     )[0];
@@ -417,8 +427,16 @@ describe("classifyDayForLog (jira-day-log ticket 01)", () => {
 
   it("partial-sync safety net: a group with some synced and some unsynced entries is loggable", () => {
     const g = groupOf([
-      synced({ id: 1, jiraKey: "ABC-1", startedAt: "2026-10-02T09:00:00+02:00" }),
-      entry({ id: 2, jiraKey: "ABC-1", startedAt: "2026-10-02T11:00:00+02:00" }),
+      synced({
+        id: 1,
+        jiraKey: "ABC-1",
+        startedAt: "2026-10-02T09:00:00+02:00",
+      }),
+      entry({
+        id: 2,
+        jiraKey: "ABC-1",
+        startedAt: "2026-10-02T11:00:00+02:00",
+      }),
     ]);
     const c = classifyDayForLog(dayOf([g]));
     expect(c.loggable).toEqual([g]);
@@ -436,8 +454,16 @@ describe("classifyDayForLog (jira-day-log ticket 01)", () => {
 
   it("multi-entry group with every entry synced is already-logged", () => {
     const g = groupOf([
-      synced({ id: 1, jiraKey: "ABC-1", startedAt: "2026-10-02T09:00:00+02:00" }),
-      synced({ id: 2, jiraKey: "ABC-1", startedAt: "2026-10-02T11:00:00+02:00" }),
+      synced({
+        id: 1,
+        jiraKey: "ABC-1",
+        startedAt: "2026-10-02T09:00:00+02:00",
+      }),
+      synced({
+        id: 2,
+        jiraKey: "ABC-1",
+        startedAt: "2026-10-02T11:00:00+02:00",
+      }),
     ]);
     expect(classifyDayForLog(dayOf([g])).skipped).toEqual([
       { group: g, reason: "already-logged" },

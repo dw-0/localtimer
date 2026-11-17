@@ -62,8 +62,7 @@ export const HLM_INPUT_CLASS =
           class="absolute top-full left-0 z-50 mt-1 max-h-72 w-full overflow-auto rounded-md border bg-popover text-popover-foreground shadow-md">
           @for (
             s of suggestions();
-            track
-              s.description +
+            track s.description +
               "\\u0000" +
               (s.projectId ?? 0) +
               "\\u0000" +
@@ -105,9 +104,8 @@ export const HLM_INPUT_CLASS =
 })
 export class DescriptionSuggestion {
   readonly store = inject(TimeStore);
-  private readonly inputRef = viewChild.required<ElementRef<HTMLInputElement>>(
-    "input",
-  );
+  private readonly inputRef =
+    viewChild.required<ElementRef<HTMLInputElement>>("input");
 
   /** Live text; the host binds it to its own state. */
   readonly text = model<string>("");
@@ -181,7 +179,9 @@ export class DescriptionSuggestion {
       else this.escape.emit();
     } else if (e.key === "Enter") {
       this.enter.emit(
-        this.showSuggestions() ? this.suggestions()[this.activeSuggestion()] : null,
+        this.showSuggestions()
+          ? this.suggestions()[this.activeSuggestion()]
+          : null,
       );
     }
   }

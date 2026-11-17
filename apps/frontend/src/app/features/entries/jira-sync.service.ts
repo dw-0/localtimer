@@ -104,14 +104,22 @@ export class JiraSyncService {
   };
 
   private beginRun(total: number): {
-    unit: <T>(key: string, action: JiraBusyAction, fn: () => Promise<T>) => Promise<T>;
+    unit: <T>(
+      key: string,
+      action: JiraBusyAction,
+      fn: () => Promise<T>,
+    ) => Promise<T>;
     abort: () => void;
   } {
     const idle = { done: 0, total: 0, key: null, action: null };
     this.busy = { ...idle, total };
     this.pushBusy();
     return {
-      unit: async <T>(key: string, action: JiraBusyAction, fn: () => Promise<T>): Promise<T> => {
+      unit: async <T>(
+        key: string,
+        action: JiraBusyAction,
+        fn: () => Promise<T>,
+      ): Promise<T> => {
         this.busy.key = key;
         this.busy.action = action;
         this.pushBusy();
