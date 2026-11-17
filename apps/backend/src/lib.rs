@@ -380,11 +380,11 @@ pub mod jira {
         #[derive(Deserialize)]
         struct Issue {
             key: String,
-            summary: Option<String>,
             fields: Option<Fields>,
         }
         #[derive(Deserialize)]
         struct Fields {
+            summary: Option<String>,
             issuetype: Option<Named>,
             status: Option<Named>,
         }
@@ -395,12 +395,13 @@ pub mod jira {
         let i: Issue =
             serde_json::from_value(value.clone()).map_err(|_| JiraError::new(JiraErrorKind::Server))?;
         let fields = i.fields.unwrap_or(Fields {
+            summary: None,
             issuetype: None,
             status: None,
         });
         Ok(IssueSummary {
             key: i.key,
-            summary: i.summary,
+            summary: fields.summary,
             issue_type: fields.issuetype.and_then(|n| n.name),
             status: fields.status.and_then(|n| n.name),
         })
@@ -885,8 +886,8 @@ pub mod jira {
                 r#"{
                     "id": "20004",
                     "key": "TPROJ-6023",
-                    "summary": "Scan migration rollout",
                     "fields": {
+                        "summary": "Scan migration rollout",
                         "issuetype": {"id": "10002", "name": "Task", "subtask": false},
                         "status": {"id": "1", "name": "To Do"}
                     }
