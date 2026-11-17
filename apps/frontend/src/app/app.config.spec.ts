@@ -28,7 +28,7 @@ describe("appConfig", () => {
     await flush();
     await flush();
     expect(
-      document.querySelector('input[placeholder^="What are you working on"]'),
+      document.querySelector('input[placeholder^="Description"]'),
     ).toBeTruthy();
   });
 });

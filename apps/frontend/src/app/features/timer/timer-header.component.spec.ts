@@ -216,7 +216,7 @@ describe("TimerHeader", () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
     const input = el.querySelector(
-      'input[placeholder^="What are you working on"]',
+      'input[placeholder^="Description"]',
     ) as HTMLInputElement;
     input.value = "te";
     input.dispatchEvent(new Event("focus"));
@@ -418,7 +418,7 @@ describe("TimerHeader", () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
     expect(
-      el.querySelector('input[placeholder^="What are you working on"]'),
+      el.querySelector('input[placeholder^="Description"]'),
     ).toBeTruthy();
     expect(el.querySelector('button[aria-label="Start"]')).toBeTruthy();
     expect(el.querySelector('button[aria-label="Stop"]')).toBeNull();
@@ -428,7 +428,7 @@ describe("TimerHeader", () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
     const input = el.querySelector(
-      'input[placeholder^="What are you working on"]',
+      'input[placeholder^="Description"]',
     ) as HTMLInputElement;
 
     expect(
@@ -457,7 +457,7 @@ describe("TimerHeader", () => {
   it("start switches the header to the running entry: elapsed time, editable description, Stop", async () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
-    await type(el, 'input[placeholder^="What are you working on"]', "focus");
+    await type(el, 'input[placeholder^="Description"]', "focus");
     fixture.detectChanges();
     clickButton(el, "Start");
     fixture.detectChanges();
@@ -476,7 +476,7 @@ describe("TimerHeader", () => {
   it("a live description edit is persisted on stop", async () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
-    await type(el, 'input[placeholder^="What are you working on"]', "old");
+    await type(el, 'input[placeholder^="Description"]', "old");
     fixture.detectChanges();
     clickButton(el, "Start");
     fixture.detectChanges();
@@ -707,7 +707,7 @@ describe("TimerHeader", () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
     const input = el.querySelector(
-      'input[placeholder^="What are you working on"]',
+      'input[placeholder^="Description"]',
     ) as HTMLInputElement;
     input.value = "test A";
     input.dispatchEvent(new Event("focus"));
@@ -758,7 +758,7 @@ describe("TimerHeader", () => {
     expect(store.entries()).toHaveLength(0); // the window is empty
 
     const input = el.querySelector(
-      'input[placeholder^="What are you working on"]',
+      'input[placeholder^="Description"]',
     ) as HTMLInputElement;
     input.value = "anc";
     input.dispatchEvent(new Event("focus"));
@@ -1323,7 +1323,7 @@ describe("TimerHeader", () => {
       const fixture = await createHeader();
       const el = fixture.nativeElement as HTMLElement;
       const desc = el.querySelector(
-        'input[placeholder^="What are you working on"]',
+        'input[placeholder^="Description"]',
       ) as HTMLInputElement;
       desc.dispatchEvent(new Event("focus"));
       desc.value = "deep";
@@ -1395,7 +1395,7 @@ describe("TimerHeader", () => {
       const fixture = await createHeader();
       const el = fixture.nativeElement as HTMLElement;
       const desc = el.querySelector(
-        'input[placeholder^="What are you working on"]',
+        'input[placeholder^="Description"]',
       ) as HTMLInputElement;
       desc.dispatchEvent(new Event("focus"));
       desc.value = "team";

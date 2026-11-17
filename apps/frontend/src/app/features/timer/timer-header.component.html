@@ -105,7 +105,7 @@
           [validation]="keyValidation()"
           [inputClass]="keyInputClass()"
           ariaLabel="Jira key"
-          placeholder="Jira key"
+          placeholder="Ticket"
           (pick)="onKeyPick($event)"
           (enter)="onKeyEnter($event)"
           (inputBlur)="onKeyBlur()" />
@@ -119,7 +119,7 @@
         [history]="history()"
         [showJiraKey]="jiraMode()"
         [placeholder]="
-          running() ? 'no description ...' : 'What are you working on?'
+          running() ? 'no description ...' : 'Description'
         "
         [inputClass]="descInputClass()"
         (pick)="pickSuggestion($event)"
