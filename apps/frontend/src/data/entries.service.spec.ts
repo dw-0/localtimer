@@ -865,4 +865,76 @@ describe("EntriesService updated_at stamping (ticket 04)", () => {
     await entries.clearSync(e.id);
     expect(await rawUpdatedAt(e.id)).toBe(created);
   });
+
+});
+
+describe("EntriesService orphanedWorklogIds (ticket 05)", () => {
+  let entries: EntriesService;
+
+  const at = (day: string, hm: string) => `${day}T${hm}:00+02:00`;
+  const syncFor = (worklogId: string) => ({
+    issueKey: "TPROJ-1",
+    worklogId,
+    issueId: "1001",
+    syncedAt: at("2026-10-02", "10:00"),
+  });
+
+  beforeEach(async () => {
+    const exec = new NodeSqliteExecutor();
+    await TestBed.configureTestingModule({
+      providers: [{ provide: EXECUTOR, useValue: exec }],
+    }).compileComponents();
+    entries = TestBed.inject(EntriesService);
+  });
+
+  const make = (desc: string) =>
+    entries.create({
+      description: desc,
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+    });
+
+  it("returns empty for an empty set", async () => {
+    expect(await entries.orphanedWorklogIds([])).toEqual([]);
+  });
+
+  it("returns empty for an unsynced set", async () => {
+    const a = await make("a");
+    const b = await make("b");
+    expect(await entries.orphanedWorklogIds([a.id, b.id])).toEqual([]);
+  });
+
+  it("a standalone synced entry being deleted orphans its worklog", async () => {
+    const a = await make("a");
+    await entries.markSynced(a.id, syncFor("wl-1"));
+    expect(await entries.orphanedWorklogIds([a.id])).toEqual([
+      { issueKey: "TPROJ-1", worklogId: "wl-1" },
+    ]);
+  });
+
+  it("a fully deleted synced group orphans its single shared worklog once", async () => {
+    const b = await make("b");
+    const c = await make("c");
+    await entries.markGroupSynced([b.id, c.id], syncFor("wl-1"));
+    expect(await entries.orphanedWorklogIds([b.id, c.id])).toEqual([
+      { issueKey: "TPROJ-1", worklogId: "wl-1" },
+    ]);
+  });
+
+  it("a partial synced-group delete is NOT orphaned (the sibling keeps it)", async () => {
+    const b = await make("b");
+    const c = await make("c");
+    await entries.markGroupSynced([b.id, c.id], syncFor("wl-1"));
+    expect(await entries.orphanedWorklogIds([b.id])).toEqual([]);
+  });
+
+  it("reports only the orphaned worklog when some survive", async () => {
+    const a = await make("a"); // wl-1, deleted -> orphaned
+    const b = await make("b"); // wl-2, deleted but c survives
+    const c = await make("c");
+    await entries.markSynced(a.id, syncFor("wl-1"));
+    await entries.markGroupSynced([b.id, c.id], syncFor("wl-2"));
+    const orphans = await entries.orphanedWorklogIds([a.id, b.id]);
+    expect(orphans).toEqual([{ issueKey: "TPROJ-1", worklogId: "wl-1" }]);
+  });
 });

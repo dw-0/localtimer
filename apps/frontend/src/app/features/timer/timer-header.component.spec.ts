@@ -1183,7 +1183,7 @@ describe("TimerHeader", () => {
       expect(rows).toEqual([{ jira_key: "ABC-12", description: "" }]);
     });
 
-    it("mode on: after Stop the key stays in the field instead of being cleared", async () => {
+    it("mode on: after Stop the key is cleared from the field (with the identity check)", async () => {
       settings.setJiraMode(true);
       const { fixture, el } = await startRunning();
       const input = keyInput(el);
@@ -1193,7 +1193,7 @@ describe("TimerHeader", () => {
       clickButton(el, "Stop");
       await flush();
       fixture.detectChanges();
-      expect(keyInput(el).value).toBe("ABC-4");
+      expect(keyInput(el).value).toBe("");
     });
 
     it("an invalid key highlights the field, is discarded on stop, the rest is saved", async () => {

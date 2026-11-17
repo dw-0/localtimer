@@ -102,11 +102,13 @@
           (textChange)="onJiraKeyInput($event)"
           [history]="history()"
           [invalid]="jiraKeyInvalid()"
+          [validation]="keyValidation()"
           [inputClass]="keyInputClass()"
           ariaLabel="Jira key"
           placeholder="Jira key"
           (pick)="onKeyPick($event)"
-          (enter)="onKeyEnter($event)" />
+          (enter)="onKeyEnter($event)"
+          (inputBlur)="onKeyBlur()" />
       </div>
     }
     <div class="relative min-w-0 flex-1">

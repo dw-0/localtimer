@@ -4,6 +4,7 @@ import {
   JiraErrorKind,
   JiraService,
   JiraUser,
+  floorWorklogSeconds,
   isJiraError,
 } from "./jira.service";
 
@@ -98,6 +99,46 @@ describe("JiraService (command mapping)", () => {
         comment: "",
       }),
     ).rejects.toEqual(err);
+  });
+
+  it("addWorklog floors a sub-minute duration to one minute", async () => {
+    mockInvoke.mockResolvedValue({ worklogId: "wl-1", issueId: "1" });
+    await service.addWorklog("https://x/jira", "TPROJ-6023", {
+      started: "2026-11-12T09:30:00.000+0100",
+      timeSpentSeconds: 1,
+      comment: "",
+    });
+    expect(mockInvoke).toHaveBeenCalledWith("jira_add_worklog", {
+      base: "https://x/jira",
+      key: "TPROJ-6023",
+      started: "2026-11-12T09:30:00.000+0100",
+      timeSpentSeconds: 60,
+      comment: "",
+    });
+  });
+
+  it("updateWorklog floors a sub-minute duration to one minute", async () => {
+    mockInvoke.mockResolvedValue(undefined);
+    await service.updateWorklog("https://x/jira", "TPROJ-6023", "wl-1", {
+      started: "2026-11-12T09:30:00.000+0100",
+      timeSpentSeconds: 45,
+      comment: "",
+    });
+    expect(mockInvoke).toHaveBeenCalledWith("jira_update_worklog", {
+      base: "https://x/jira",
+      key: "TPROJ-6023",
+      worklogId: "wl-1",
+      started: "2026-11-12T09:30:00.000+0100",
+      timeSpentSeconds: 60,
+      comment: "",
+    });
+  });
+
+  it("floorWorklogSeconds leaves whole-minute durations unchanged", () => {
+    expect(floorWorklogSeconds(1)).toBe(60);
+    expect(floorWorklogSeconds(59)).toBe(60);
+    expect(floorWorklogSeconds(60)).toBe(60);
+    expect(floorWorklogSeconds(5400)).toBe(5400);
   });
 
   it("deleteWorklog wraps jira_delete_worklog with base, key, and worklog id", async () => {
@@ -253,5 +294,80 @@ describe("isJiraError", () => {
     expect(isJiraError(undefined)).toBe(false);
     expect(isJiraError({ kind: "bogus", message: "x" })).toBe(false);
     expect(isJiraError(new Error("keychain save failed"))).toBe(false);
+  });
+});
+
+describe("JiraService issueValidation (ticket 05)", () => {
+  let service: JiraService;
+
+  beforeEach(() => {
+    mockInvoke.mockReset();
+    service = new JiraService();
+  });
+
+  const connected = (res: unknown) =>
+    mockInvoke.mockImplementation((cmd: string) =>
+      cmd === "jira_pat_status"
+        ? Promise.resolve({ connected: true, last4: "7890" })
+        : Promise.resolve(res),
+    );
+
+  it("is silent (null) for an empty key", async () => {
+    await expect(service.issueValidation("https://x", "")).resolves.toBeNull();
+    expect(mockInvoke).not.toHaveBeenCalled();
+  });
+
+  it("is silent (null) for an invalid key", async () => {
+    await expect(
+      service.issueValidation("https://x", "not a key"),
+    ).resolves.toBeNull();
+    expect(mockInvoke).not.toHaveBeenCalled();
+  });
+
+  it("is silent (null) when no PAT is connected", async () => {
+    mockInvoke.mockImplementation((cmd: string) =>
+      cmd === "jira_pat_status"
+        ? Promise.resolve({ connected: false, last4: null })
+        : Promise.resolve(),
+    );
+    await expect(
+      service.issueValidation("https://x", "TPROJ-1"),
+    ).resolves.toBeNull();
+  });
+
+  it("resolves the ticket's summary and status", async () => {
+    connected({
+      key: "TPROJ-1234",
+      summary: "Login kaputt",
+      issueType: "Bug",
+      status: "In Progress",
+    });
+    await expect(service.issueValidation("https://x", "tproj-1234")).resolves.toEqual({
+      state: "ok",
+      summary: "Login kaputt",
+      status: "In Progress",
+    });
+  });
+
+  it("maps issueNotFound to notfound", async () => {
+    mockInvoke.mockImplementation((cmd: string) =>
+      cmd === "jira_pat_status"
+        ? Promise.resolve({ connected: true, last4: "7890" })
+        : Promise.reject(jiraError("issueNotFound")),
+    );
+    await expect(
+      service.issueValidation("https://x", "TPROJ-9"),
+    ).resolves.toEqual({ state: "notfound" });
+  });
+
+  it("maps any other failure to error", async () => {
+    mockInvoke.mockImplementation((cmd: string) =>
+      cmd === "jira_pat_status"
+        ? Promise.resolve({ connected: true, last4: "7890" })
+        : Promise.reject(jiraError("network")),
+    );
+    await expect(
+      service.issueValidation("https://x", "TPROJ-9"),
+    ).resolves.toEqual({ state: "error" });
   });
 });

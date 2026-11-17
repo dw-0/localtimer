@@ -1,0 +1,273 @@
+<div class="flex min-w-0 flex-col gap-4">
+  <hlm-dialog-header>
+    <div hlmDialogTitle>
+      @if (phase() === "results") {
+        Log results
+      } @else {
+        Log {{ dayLabel }} to Jira
+      }
+    </div>
+    @if (phase() === "sending") {
+      <p class="text-sm text-muted-foreground">
+        Logging worklogs — {{ jiraBusy().done }} of
+        {{ sendingUnits().length }} · {{ jiraBusy().issueKey }}
+      </p>
+    } @else {
+      <p class="text-sm text-muted-foreground">{{ summaryLine }}</p>
+    }
+  </hlm-dialog-header>
+
+  @if (phase() === "preview") {
+    <div class="flex flex-col gap-2">
+      @for (unit of loggable; track unit.key) {
+        <div class="flex min-w-0 items-center gap-3 text-sm">
+          <hlm-checkbox
+            [inputId]="'day-log-' + unit.key"
+            [attr.aria-label]="'Log ' + (unit.description || issueKeyOf(unit))"
+            [checked]="checked()[unit.key]"
+            (checkedChange)="setChecked(unit.key, $event)" />
+          <span class="shrink-0 text-xs text-muted-foreground">{{
+            issueKeyOf(unit)
+          }}</span>
+          @if (unit.description) {
+            <hlm-popover [autoFocus]="false" sideOffset="6" align="start">
+              <button
+                hlmBtn
+                variant="ghost"
+                size="icon-xs"
+                hlmPopoverTrigger
+                type="button"
+                [attr.aria-label]="'Description: ' + unit.description">
+                <ng-icon name="lucideInfo" class="size-3.5" />
+              </button>
+              <hlm-popover-content *hlmPopoverPortal class="w-64">
+                <p class="text-sm">{{ unit.description }}</p>
+              </hlm-popover-content>
+            </hlm-popover>
+          }
+          <span class="flex-1"></span>
+          @if (unit.entries.length > 1) {
+            <span class="shrink-0 text-xs text-muted-foreground">
+              {{ unit.entries.length }} entries
+            </span>
+          }
+          <span class="shrink-0 text-xs text-muted-foreground tabular-nums">{{
+            durationOf(unit)
+          }}</span>
+        </div>
+      }
+      @if (loggable.length === 0) {
+        <p class="text-sm text-muted-foreground">No loggable units.</p>
+      }
+    </div>
+
+    @if (skipped.length > 0) {
+      <div class="flex flex-col gap-1 text-sm">
+        <div class="text-xs font-medium text-muted-foreground">Skipped</div>
+        @for (s of skipped; track s.group.key) {
+          @if (s.reason === "already-logged") {
+            <div class="flex min-w-0 items-center gap-2 text-muted-foreground">
+              <span class="shrink-0 text-xs">{{ issueKeyOf(s.group) }}</span>
+              @if (s.group.description) {
+                <hlm-popover [autoFocus]="false" sideOffset="6" align="start">
+                  <button
+                    hlmBtn
+                    variant="ghost"
+                    size="icon-xs"
+                    hlmPopoverTrigger
+                    type="button"
+                    [attr.aria-label]="'Description: ' + s.group.description">
+                    <ng-icon name="lucideInfo" class="size-3.5" />
+                  </button>
+                  <hlm-popover-content *hlmPopoverPortal class="w-64">
+                    <p class="text-sm">{{ s.group.description }}</p>
+                  </hlm-popover-content>
+                </hlm-popover>
+              }
+              <span class="flex-1"></span>
+              <span class="shrink-0 text-xs">already logged</span>
+              <span class="shrink-0 text-xs tabular-nums">{{
+                durationOf(s.group)
+              }}</span>
+            </div>
+          } @else {
+            <div class="flex min-w-0 items-center gap-2 text-muted-foreground">
+              <span class="shrink-0 text-xs">–</span>
+              @if (s.group.description) {
+                <hlm-popover [autoFocus]="false" sideOffset="6" align="start">
+                  <button
+                    hlmBtn
+                    variant="ghost"
+                    size="icon-xs"
+                    hlmPopoverTrigger
+                    type="button"
+                    [attr.aria-label]="'Description: ' + s.group.description">
+                    <ng-icon name="lucideInfo" class="size-3.5" />
+                  </button>
+                  <hlm-popover-content *hlmPopoverPortal class="w-64">
+                    <p class="text-sm">{{ s.group.description }}</p>
+                  </hlm-popover-content>
+                </hlm-popover>
+              }
+              <span class="flex-1"></span>
+              <span class="shrink-0 text-xs">no Jira key</span>
+              <span class="shrink-0 text-xs tabular-nums">{{
+                durationOf(s.group)
+              }}</span>
+            </div>
+          }
+        }
+      </div>
+    }
+  } @else if (phase() === "sending") {
+    <div class="flex flex-col gap-2">
+      @for (unit of sendingUnits(); track unit.key; let i = $index) {
+        <div class="flex min-w-0 items-center gap-3 text-sm">
+          @if (statusOf(i) === "sending") {
+            <span
+              class="size-3.5 shrink-0 animate-spin rounded-full border-2 border-primary border-t-transparent"></span>
+          } @else if (statusOf(i) === "done") {
+            <span class="shrink-0 text-muted-foreground">✓</span>
+          } @else {
+            <span class="shrink-0 text-muted-foreground/50">–</span>
+          }
+          <span class="shrink-0 text-xs text-muted-foreground">{{
+            issueKeyOf(unit)
+          }}</span>
+          @if (unit.description) {
+            <hlm-popover [autoFocus]="false" sideOffset="6" align="start">
+              <button
+                hlmBtn
+                variant="ghost"
+                size="icon-xs"
+                hlmPopoverTrigger
+                type="button"
+                [attr.aria-label]="'Description: ' + unit.description">
+                <ng-icon name="lucideInfo" class="size-3.5" />
+              </button>
+              <hlm-popover-content *hlmPopoverPortal class="w-64">
+                <p class="text-sm">{{ unit.description }}</p>
+              </hlm-popover-content>
+            </hlm-popover>
+          }
+          <span class="flex-1"></span>
+          @if (unit.entries.length > 1) {
+            <span class="shrink-0 text-xs text-muted-foreground">
+              {{ unit.entries.length }} entries
+            </span>
+          }
+          <span class="shrink-0 text-xs text-muted-foreground tabular-nums">{{
+            durationOf(unit)
+          }}</span>
+        </div>
+      }
+    </div>
+    <div class="h-1 w-full overflow-hidden rounded bg-muted">
+      <div
+        class="h-full bg-primary transition-all duration-500"
+        [style.width.%]="progressPct()"></div>
+    </div>
+  } @else {
+    <div class="flex flex-col gap-2">
+      @for (r of results(); track r.group.key) {
+        @if (r.ok) {
+          <div class="flex min-w-0 items-center gap-3 text-sm">
+            <span class="shrink-0 text-muted-foreground">✓</span>
+            <span class="shrink-0 text-xs text-muted-foreground">{{
+              issueKeyOf(r.group)
+            }}</span>
+            @if (r.group.description) {
+              <hlm-popover [autoFocus]="false" sideOffset="6" align="start">
+                <button
+                  hlmBtn
+                  variant="ghost"
+                  size="icon-xs"
+                  hlmPopoverTrigger
+                  type="button"
+                  [attr.aria-label]="'Description: ' + r.group.description">
+                  <ng-icon name="lucideInfo" class="size-3.5" />
+                </button>
+                <hlm-popover-content *hlmPopoverPortal class="w-64">
+                  <p class="text-sm">{{ r.group.description }}</p>
+                </hlm-popover-content>
+              </hlm-popover>
+            }
+            <span class="flex-1"></span>
+            <span class="shrink-0 text-xs">logged</span>
+            <span class="shrink-0 text-xs text-muted-foreground tabular-nums">{{
+              durationOf(r.group)
+            }}</span>
+          </div>
+        } @else {
+          <div class="flex min-w-0 items-center gap-3 text-sm">
+            <hlm-checkbox
+              [inputId]="'day-log-resend-' + r.group.key"
+              [attr.aria-label]="
+                'Re-send ' + (r.group.description || issueKeyOf(r.group))
+              "
+              [checked]="resendChecked()[r.group.key]"
+              (checkedChange)="setResendChecked(r.group.key, $event)" />
+            <span class="shrink-0 text-destructive">✗</span>
+            <span class="shrink-0 text-xs text-muted-foreground">{{
+              issueKeyOf(r.group)
+            }}</span>
+            @if (r.group.description) {
+              <hlm-popover [autoFocus]="false" sideOffset="6" align="start">
+                <button
+                  hlmBtn
+                  variant="ghost"
+                  size="icon-xs"
+                  hlmPopoverTrigger
+                  type="button"
+                  [attr.aria-label]="'Description: ' + r.group.description">
+                  <ng-icon name="lucideInfo" class="size-3.5" />
+                </button>
+                <hlm-popover-content *hlmPopoverPortal class="w-64">
+                  <p class="text-sm">{{ r.group.description }}</p>
+                </hlm-popover-content>
+              </hlm-popover>
+            }
+            <span class="flex-1"></span>
+            <span class="shrink-0 text-xs text-destructive">{{
+              errorText(r)
+            }}</span>
+            <span class="shrink-0 text-xs text-muted-foreground tabular-nums">{{
+              durationOf(r.group)
+            }}</span>
+          </div>
+        }
+      }
+    </div>
+  }
+
+  <hlm-dialog-footer>
+    @if (phase() === "preview") {
+      <button hlmBtn variant="ghost" size="sm" (click)="onCancel()">
+        Cancel
+      </button>
+      <div class="flex-1"></div>
+      <button
+        hlmBtn
+        size="sm"
+        [disabled]="checkedCount() === 0"
+        (click)="onSend()">
+        Log {{ checkedCount() }} units
+      </button>
+    } @else if (phase() === "sending") {
+      <span class="text-sm text-muted-foreground">
+        Logging — {{ jiraBusy().done }} of {{ sendingUnits().length }}
+      </span>
+      <div class="flex-1"></div>
+    } @else {
+      <button hlmBtn variant="ghost" size="sm" (click)="onDone()">Done</button>
+      <div class="flex-1"></div>
+      <button
+        hlmBtn
+        size="sm"
+        [disabled]="resendCount() === 0"
+        (click)="onResend()">
+        Re-send {{ resendCount() }} failed
+      </button>
+    }
+  </hlm-dialog-footer>
+</div>

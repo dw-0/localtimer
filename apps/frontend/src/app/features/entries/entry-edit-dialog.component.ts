@@ -16,6 +16,10 @@ import { HlmPopoverImports } from "@spartan-ng/helm/popover";
 import { TimeEntry, jiraOutOfDate, jiraSynced } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { isValidJiraKey } from "../../../data/jira-key";
+import {
+  JiraService,
+  type JiraKeyValidation,
+} from "../../../data/jira.service";
 import { TimeStore, lastEntryEndForDay } from "../../../data/time-store";
 import {
   clock,
@@ -75,6 +79,7 @@ export class EntryEditDialog {
   readonly store = inject(TimeStore);
   private readonly settings = inject(AppSettings);
   private readonly jiraSync = inject(JiraSyncService);
+  private readonly jira = inject(JiraService);
 
   /** `entry` in the context -> edit mode; without -> add mode. */
   readonly isEdit = this.ctx.entry !== undefined;
@@ -96,6 +101,12 @@ export class EntryEditDialog {
     const suffix = jiraOutOfDate(this.entry) ? "out of date" : "synced";
     return `→ ${this.entry.jiraIssueKey} · ${suffix}`;
   });
+  /** Locked key (KISS model): a synced entry's key can't be edited — change it
+   *  by removing the Jira link first (Re-log to Jira → Remove). */
+  readonly keyLocked = computed(() => {
+    const e = this.entry;
+    return e !== undefined && this.jiraMode() && jiraSynced(e);
+  });
   /** "Log to Jira" for an unsynced entry, "Re-log to Jira" for a synced one
    *  (ticket 04). Guarded by JiraSyncService (mode on + PAT connected, else a
    *  deep-link snackbar into the Jira settings pane). */
@@ -113,6 +124,36 @@ export class EntryEditDialog {
   readonly jiraKeyInvalid = computed(
     () => this.jiraKey() !== "" && !isValidJiraKey(this.jiraKey()),
   );
+  /** The on-blur identity-check result (ticket 05): the ticket's summary +
+   *  status, "not found", or a connection error. Cleared on any keystroke. */
+  readonly keyValidation = signal<JiraKeyValidation | null>(null);
+  private lastValidatedKey: string | null = null;
+
+  onJiraKeyInput(v: string): void {
+    this.jiraKey.set(v);
+    // a keystroke makes the resolved identity stale
+    this.keyValidation.set(null);
+    this.lastValidatedKey = null;
+  }
+
+  /** On blur, resolve the key against the instance (ticket 05): a no-op for an
+   *  empty key, and `issueValidation` stays silent when no PAT is connected.
+   *  Reuses the last result if the key is unchanged. */
+  onJiraKeyBlur(): void {
+    const key = this.jiraKey();
+    if (key.trim() === "") return;
+    if (key === this.lastValidatedKey && this.keyValidation() !== null) return;
+    this.lastValidatedKey = key;
+    this.keyValidation.set({ state: "checking" });
+    void this.jira
+      .issueValidation(this.settings.jiraBase(), key)
+      .then((v) => {
+        // apply only if the key is still the one that was checked
+        if (this.jiraKey() === key) this.keyValidation.set(v);
+      })
+      .catch(() => this.keyValidation.set(null));
+  }
+
   /** Enter with the list open applies the highlighted key. */
   onJiraKeyEnter(key: string | null): void {
     if (key !== null) this.jiraKey.set(key);
@@ -303,14 +344,24 @@ export class EntryEditDialog {
 
   async confirmDelete(): Promise<void> {
     if (this.entry === undefined) return;
+    const id = this.entry.id;
     try {
-      await this.entries.remove(this.entry.id);
-      await this.store.refresh();
+      const ok = await this.jiraSync.guardedDelete(
+        [id],
+        () => this.entries.remove(id),
+      );
+      if (ok) {
+        await this.store.refresh();
+        this.ref.close();
+        return;
+      }
     } catch (err) {
+      // a failed orphan lookup keeps the dialog open; the toast is the cue
       reportFailure("Delete failed", err);
       return;
     }
-    this.ref.close();
+    // cancelled or a failed remove: stay open, drop the confirm state
+    this.confirming.set(false);
   }
 }
 

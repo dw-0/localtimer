@@ -9,6 +9,7 @@ import {
   type ElementRef,
 } from "@angular/core";
 import { normalizeJiraKey } from "../../data/jira-key";
+import { JiraKeyValidation } from "../../data/jira.service";
 import { TimeEntry } from "../../data/domain";
 import { keySuggestions } from "../features/timer/jira-key-suggestions";
 
@@ -40,6 +41,7 @@ import { keySuggestions } from "../features/timer/jira-key-suggestions";
         [placeholder]="placeholder()"
         [attr.aria-label]="ariaLabel() || null"
         [value]="text()"
+        [disabled]="disabled()"
         (input)="onInput($event)"
         (focus)="onFocus()"
         (blur)="onBlur()"
@@ -64,6 +66,27 @@ import { keySuggestions } from "../features/timer/jira-key-suggestions";
             </li>
           }
         </ul>
+      } @else if (validation(); as v) {
+        <div
+          class="absolute top-full left-0 z-40 mt-1 w-64 max-w-[80vw] max-h-28 overflow-hidden rounded-md border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md">
+          @switch (v.state) {
+            @case ("checking") {
+              <span class="text-muted-foreground">Checking…</span>
+            }
+            @case ("ok") {
+              <span class="block break-words">
+                {{ v.summary }}
+                @if (v.status) {<span class="text-muted-foreground"> · {{ v.status }}</span>}
+              </span>
+            }
+            @case ("notfound") {
+              <span class="text-destructive">Issue not found or no access</span>
+            }
+            @case ("error") {
+              <span class="text-muted-foreground">No connection</span>
+            }
+          }
+        </div>
       }
     </div>
   `,
@@ -85,6 +108,15 @@ export class JiraKeySuggestion {
   readonly stopClick = input(false);
   /** Non-empty and invalid: highlight the field (the host validates). */
   readonly invalid = input(false);
+  /** Locked (non-editable): a synced entry's key — change it by removing the link first. */
+  readonly disabled = input(false);
+  /**
+   * The on-blur identity-check status to show under the field (ticket 05):
+   * the resolved ticket's summary + status, "not found", or a connection
+   * error. Null = no status — the offline inline row leaves it null, so it
+   * renders nothing there.
+   */
+  readonly validation = input<JiraKeyValidation | null>(null);
 
   readonly pick = output<string>();
   readonly enter = output<string | null>();

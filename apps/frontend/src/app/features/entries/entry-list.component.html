@@ -321,6 +321,14 @@
                 {{ dayTotalFmt(day.totalSeconds) }}
               </span>
             </button>
+            @if (jiraMode()) {
+              <button
+                class="mr-2 flex size-8 shrink-0 items-center justify-center self-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                [attr.aria-label]="'Log day to Jira: ' + dayLabel(day.day)"
+                (click)="logDayToJira(day)">
+                <ng-icon name="lucideTicket" class="size-4" />
+              </button>
+            }
             <button
               class="mr-2 flex size-8 shrink-0 items-center justify-center self-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               [attr.aria-label]="'Open day report: ' + dayLabel(day.day)"

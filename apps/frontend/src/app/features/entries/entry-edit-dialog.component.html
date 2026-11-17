@@ -40,15 +40,24 @@
         <span hlmLabel>Jira key</span>
         <app-jira-key-suggestion
           [text]="jiraKey()"
-          (textChange)="jiraKey.set($event)"
+          (textChange)="onJiraKeyInput($event)"
           [history]="store.suggestionHistory()"
           [invalid]="jiraKeyInvalid()"
+          [disabled]="keyLocked()"
+          [validation]="keyValidation()"
           [inputClass]="keyInputClass"
           ariaLabel="Jira key"
           placeholder="(optional)"
           (pick)="jiraKey.set($event)"
-          (enter)="onJiraKeyEnter($event)" />
+          (enter)="onJiraKeyEnter($event)"
+          (inputBlur)="onJiraKeyBlur()" />
       </label>
+      @if (keyLocked()) {
+        <div class="text-xs text-muted-foreground">
+          Locked while synced — remove the Jira link (Re-log to Jira → Remove)
+          to change the key.
+        </div>
+      }
       <!-- eslint-enable @angular-eslint/template/label-has-associated-control -->
     </div>
   }

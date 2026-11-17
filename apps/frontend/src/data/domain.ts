@@ -1,4 +1,5 @@
 import { dayOf } from "../app/core/time";
+import { normalizeJiraKey } from "./jira-key";
 
 export interface TimeEntry {
   id: number;
@@ -94,7 +95,7 @@ export function clearJiraSync(e: TimeEntry): TimeEntry {
  * Synced but edited after the last sync (ticket 04). The simple rule from
  * the design: any committed edit after `jiraSyncedAt` flips the badge from
  * "synced" to "out of date". Re-syncing (a fresh `jiraSyncedAt` >=
- * `updatedAt`) or removing the sync (all four columns null) resolves it.
+ * `updatedAt`) or removing the sync (all four columns null) also resolves it.
  * Unsynced entries are never out of date; a NULL `updatedAt` (rows predating
  * migration 0007) is read as "not out of date".
  */
@@ -217,6 +218,51 @@ export function groupedByDay(
     );
   }
   return [...days.values()].sort((a, b) => b.day.localeCompare(a.day));
+}
+
+/**
+ * A group the day action skips, with its reason (jira-day-log design §3).
+ */
+export interface SkippedDayUnit {
+  group: EntryGroup;
+  reason: "already-logged" | "no-key";
+}
+
+/**
+ * The classification of a day's groups for "log day to Jira" (design §3).
+ */
+export interface DayLogClassification {
+  loggable: EntryGroup[];
+  skipped: SkippedDayUnit[];
+}
+
+/**
+ * Classify a day's groups for the "log day to Jira" action (jira-day-log
+ * design §3). Pure — reuses {@link normalizeJiraKey} and {@link jiraSynced}.
+ * Both arrays follow `day.groups` order. Buckets:
+ *  - loggable: `normalizeJiraKey(g.entries[0].jiraKey)` is non-empty AND not
+ *    every entry is synced (`g.entries.some((e) => !jiraSynced(e))`);
+ *  - already-logged: every entry carries a complete sync record;
+ *  - no-key: key null/empty or fails `normalizeJiraKey`.
+ * Mode on, the key is part of the group identity, so every entry shares the
+ * same key — reading `g.entries[0].jiraKey` is well-defined. The group-level
+ * invariant (`markGroupSynced` is all-or-nothing) means a group is fully
+ * synced or fully unsynced; the per-entry check is a safety net.
+ */
+export function classifyDayForLog(day: DayGroup): DayLogClassification {
+  const loggable: EntryGroup[] = [];
+  const skipped: SkippedDayUnit[] = [];
+  for (const g of day.groups) {
+    const key = normalizeJiraKey(g.entries[0].jiraKey);
+    if (key === null) {
+      skipped.push({ group: g, reason: "no-key" });
+    } else if (g.entries.every((e) => jiraSynced(e))) {
+      skipped.push({ group: g, reason: "already-logged" });
+    } else {
+      loggable.push(g);
+    }
+  }
+  return { loggable, skipped };
 }
 
 /**

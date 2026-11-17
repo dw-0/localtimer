@@ -35,6 +35,7 @@ import {
 import { DescriptionSuggestion } from "../../shared/description-suggestion.component";
 import { safeRun } from "../../shared/errors";
 import { JiraKeySuggestion } from "../../shared/jira-key-suggestion.component";
+import { toast } from "@spartan-ng/brain/sonner";
 import { AppSettings } from "../settings/app-settings";
 import { type Suggestion } from "../timer/description-suggestions";
 import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
@@ -116,7 +117,8 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
             <span
               class="shrink-0 rounded px-0.5 hover:bg-muted-foreground/20 focus-visible:outline-1"
               tabindex="0"
-              [attr.aria-label]="'Edit Jira key'"
+              [title]="subjectSynced() ? 'Locked while synced — remove the Jira link to change the key' : null"
+              [attr.aria-label]="subjectSynced() ? 'Jira key (locked while synced)' : 'Edit Jira key'"
               (click)="startKeyEdit(); $event.stopPropagation()"
               (keydown.enter)="startKeyEdit(); $event.stopPropagation()">
               {{ subjectKey() }}
@@ -317,6 +319,16 @@ export class InlineEntryEditor {
       this.settings.jiraBase().trim() !== "",
   );
 
+  /** Whether the subject's Jira link is active (worklog synced). A synced
+   *  subject's key is locked — change it by removing the link first (Re-log → Remove). */
+  readonly subjectSynced = computed(() => {
+    const e = this.entry();
+    if (e) return this.jiraMode() && jiraSynced(e);
+    const g = this.group();
+    if (!g) return false;
+    return this.jiraMode() && jiraSynced(groupRepresentative(g));
+  });
+
   /**
    * The synced badge (ticket 03): "→ {KEY} · synced" — or "out of date" when
    *  the entry was edited after the last sync (ticket 04). Works for both
@@ -360,8 +372,15 @@ export class InlineEntryEditor {
     });
   }
 
-  /** Key-only edit: the subject's key is the starting value. */
+  /** Key-only edit: the subject's key is the starting value. Locked while the
+   *  subject is synced — the key is part of the synced worklog (atomic group). */
   startKeyEdit(): void {
+    if (this.subjectSynced()) {
+      toast.info(
+        "Key is locked while synced — remove the Jira link (Re-log to Jira → Remove) to change it.",
+      );
+      return;
+    }
     this.keyText.set(this.subjectKey());
     this.keyOriginal.set(this.subjectKey());
     this.keyEditStart.emit();

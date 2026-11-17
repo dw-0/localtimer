@@ -12,6 +12,7 @@ import { EntryGroup } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
 import { reportFailure } from "../../shared/errors";
+import { JiraSyncService } from "./jira-sync.service";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { TagPicker } from "../tags/tag-picker.component";
 
@@ -45,6 +46,7 @@ export class EntryGroupEditDialog {
   readonly ctx = injectBrnDialogContext<EntryGroupEditContext>();
   private readonly entries = inject(EntriesService);
   private readonly store = inject(TimeStore);
+  private readonly jiraSync = inject(JiraSyncService);
 
   readonly desc = signal(this.ctx.group.description);
   readonly tagIds = signal<number[]>([...this.ctx.group.tagIds]);
@@ -76,12 +78,18 @@ export class EntryGroupEditDialog {
   async confirmDelete(): Promise<void> {
     const entryIds = this.ctx.group.entries.map((e) => e.id);
     try {
-      await this.entries.deleteGroup(entryIds);
-      await this.store.refresh();
+      const ok = await this.jiraSync.guardedDelete(entryIds, () =>
+        this.entries.deleteGroup(entryIds),
+      );
+      if (ok) {
+        await this.store.refresh();
+        this.ref.close();
+        return;
+      }
     } catch (err) {
       reportFailure("Delete failed", err);
       return;
     }
-    this.ref.close();
+    this.confirming.set(false);
   }
 }

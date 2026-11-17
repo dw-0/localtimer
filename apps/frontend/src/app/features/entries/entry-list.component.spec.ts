@@ -1905,7 +1905,7 @@ describe("EntryList", () => {
     );
   });
 
-  it("a failed delete keeps the armed state and blocks a second in-flight attempt", async () => {
+  it("a failed delete blocks a second in-flight attempt and disarms on settle", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
     const fixture = await createList();
     const c = fixture.componentInstance;
@@ -1918,15 +1918,17 @@ describe("EntryList", () => {
     c.onDeleteClick(); // arm
     expect(c.confirmDelete()).toBe(true);
 
-    c.onDeleteClick(); // confirmed: delete in flight (mockRejectedValue settles async)
-    expect(remove).toHaveBeenCalledTimes(1);
+    c.onDeleteClick(); // confirmed: the delete is in flight
     expect(c.confirmDelete()).toBe(true); // still armed while in flight
 
     c.onDeleteClick(); // ignored: a delete is in flight
+    expect(c.confirmDelete()).toBe(true);
+
+    // the orphan guard (ticket 05) resolves, then the delete attempt is issued
+    await flush();
     expect(remove).toHaveBeenCalledTimes(1);
 
-    await flush();
-    await flush(); // the rejection + finally settle on microtasks
+    await flush(); // the rejection + finally settle
     expect(c.confirmDelete()).toBe(false); // disarmed after the await settled
 
     remove.mockRestore();
@@ -2504,6 +2506,49 @@ describe("EntryList", () => {
       expect(keyed).toBeTruthy();
       expect(keyless).toBeTruthy();
       expect(keyless?.textContent).toContain("standup");
+    });
+
+    it("edit dialog: a synced entry's key field is locked (disabled) while its link is active", async () => {
+      settings.setJiraMode(true);
+      const id = await seedEntry(
+        exec,
+        "focus",
+        isoAt(0, "09:05"),
+        3600,
+        undefined,
+        "TPROJ-1",
+      );
+      // A synced entry: all four sync columns set (jiraSyncRecord non-null).
+      await exec.execute(
+        `UPDATE time_entries SET jira_worklog_id = 'wl-1', jira_issue_key = 'TPROJ-1', jira_issue_id = '9', jira_synced_at = ? WHERE id = ?`,
+        [isoAt(0, "10:00"), id],
+      );
+
+      const fixture = await createList();
+      const dlg = await openEditDialog(fixture);
+      fixture.detectChanges();
+
+      const keyInput = dlg.querySelector(
+        'input[aria-label="Jira key"]',
+      ) as HTMLInputElement;
+      expect(keyInput).toBeTruthy();
+      expect(keyInput.disabled).toBe(true);
+      expect(keyInput.value).toBe("TPROJ-1");
+    });
+
+    it("edit dialog: an unsynced entry's key field is editable", async () => {
+      settings.setJiraMode(true);
+      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, undefined, "TPROJ-1");
+
+      const fixture = await createList();
+      const dlg = await openEditDialog(fixture);
+      fixture.detectChanges();
+
+      const keyInput = dlg.querySelector(
+        'input[aria-label="Jira key"]',
+      ) as HTMLInputElement;
+      expect(keyInput).toBeTruthy();
+      expect(keyInput.disabled).toBe(false);
     });
 
     it("inline: clicking the key span opens a key-only editor; the description span opens a desc-only editor (no blur race)", async () => {

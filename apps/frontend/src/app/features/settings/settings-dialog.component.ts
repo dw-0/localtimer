@@ -435,14 +435,16 @@ export class SettingsDialog {
       (this.jiraUser()?.displayName ?? "").trim().charAt(0).toUpperCase() ||
       "J",
   );
+  /** Run the Jira connection check at most once per dialog open. */
+  private jiraConnectionChecked = false;
 
   constructor() {
     // Deep-link: open on the pane the caller requested (default timeline).
     if (this.paneCtx?.pane) this.activePane.set(this.paneCtx.pane);
-    // The dialog is created fresh on every open, so restoring the
-    // connection state here (not in the constructor of the app) is cheap
-    // and always current.
-    this.checkJiraConnection();
+    // The Jira check reads the PAT from the OS keychain — on macOS that
+    // raises an unlock prompt. Deferring it to the Jira pane keeps the prompt
+    // out of every other settings open (setPane fires it on tab switch).
+    if (this.activePane() === "jira") this.checkJiraConnection();
   }
 
   /**
@@ -451,13 +453,18 @@ export class SettingsDialog {
    * the user triggered, so the initial-letter fallback carries it.
    */
   private checkJiraConnection(): void {
+    if (this.jiraConnectionChecked) return;
+    this.jiraConnectionChecked = true;
     safeRun("Failed to check Jira connection", async () => {
       // The saved base URL arrives asynchronously (AppSettings reads the
-      // settings DB in its constructor); wait for it so a connected user is
-      // restored against the right instance, not an empty base.
-      await firstValueFrom(
-        toObservable(this.s.loaded).pipe(filter((loaded) => loaded)),
-      );
+      // settings DB in its constructor). Wait for it only if it has not
+      // landed yet — the check can fire late (on the Jira tab switch), so a
+      // completed read must not block on a change that already happened.
+      if (!this.s.loaded()) {
+        await firstValueFrom(
+          toObservable(this.s.loaded).pipe(filter((loaded) => loaded)),
+        );
+      }
       const status = await this.jira.patStatus();
       if (!status.connected) return;
       this.jiraConnected.set(true);
@@ -525,6 +532,7 @@ export class SettingsDialog {
 
   setPane(key: PaneKey): void {
     this.activePane.set(key);
+    if (key === "jira") this.checkJiraConnection();
   }
 
   onTheme(v: Theme): void {

@@ -252,7 +252,7 @@ export class EntriesService {
 
     // Invalidate group sync: the entry left its old group and/or joined a new one.
     if (groupIdentityChanged && oldEntry) {
-      // Old group: if the entry was synced, mark the group out of date.
+      // Old group: the entry left, so its former siblings' worklog total is now stale.
       if (oldEntry.jiraWorklogId) {
         await this.stampOutdatedByWorklogId(oldEntry.jiraWorklogId);
       }
@@ -413,6 +413,39 @@ export class EntriesService {
       `UPDATE time_entries SET jira_issue_key = NULL, jira_worklog_id = NULL, jira_issue_id = NULL, jira_synced_at = NULL WHERE id IN (${placeholders})`,
       ids,
     );
+  }
+  /**
+   * The Jira worklogs that deleting these entries would strand (ticket 05,
+   * the delete guard): the distinct non-null `jira_worklog_id` carried by the
+   * deleted set for which **no surviving row** (outside the set) still holds
+   * the id. A partial delete of a synced group returns empty — the siblings
+   * keep the worklog — so the guard only fires when the worklog truly loses
+   * its last local reference. `issueKey` is the representative key for that
+   * worklog (a worklog belongs to a single issue).
+   */
+  async orphanedWorklogIds(
+    ids: number[],
+  ): Promise<{ issueKey: string; worklogId: string }[]> {
+    if (ids.length === 0) return [];
+    const ph = ids.map(() => "?").join(",");
+    const rows = await this.exec.select<{
+      worklog_id: string;
+      issue_key: string | null;
+    }>(
+      `SELECT e.jira_worklog_id AS worklog_id, MAX(e.jira_issue_key) AS issue_key
+       FROM time_entries e
+       WHERE e.id IN (${ph}) AND e.jira_worklog_id IS NOT NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM time_entries s
+           WHERE s.jira_worklog_id = e.jira_worklog_id AND s.id NOT IN (${ph})
+         )
+       GROUP BY e.jira_worklog_id`,
+      [...ids, ...ids],
+    );
+    return rows.map((r) => ({
+      issueKey: r.issue_key ?? "",
+      worklogId: r.worklog_id,
+    }));
   }
   /** Stamp updatedAt on all entries sharing the given worklog ID, marking them out of date. */
   private async stampOutdatedByWorklogId(worklogId: string): Promise<void> {

@@ -136,9 +136,9 @@ export class Timer {
     // stored in exact whole seconds
     const duration = Math.max(0, Math.round((this.now() - r.startedAt) / 1000));
     this.stopClock();
-    // The field keeps whatever key was in it: the run's key becomes the
-    // idle draft's pending key (the rest of the draft was emptied on start).
-    this.draft.update((d) => ({ ...d, jiraKey: r.jiraKey ?? "" }));
+    // The field is cleared on stop: the run's key already lands on the entry
+    // (normalized above), so the idle draft starts fresh for the next run.
+    this.draft.update((d) => ({ ...d, jiraKey: "" }));
     this.running.set(null);
     this.elapsed.set(0);
     // The session row stays the source of truth until the entry write has

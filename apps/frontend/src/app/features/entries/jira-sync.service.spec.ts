@@ -1,0 +1,449 @@
+import { TestBed } from "@angular/core/testing";
+import { HlmDialogService } from "@spartan-ng/helm/dialog";
+import { toast } from "@spartan-ng/brain/sonner";
+import { of } from "rxjs";
+import { EntriesService } from "../../../data/entries.service";
+import { JiraService } from "../../../data/jira.service";
+import { TimeStore } from "../../../data/time-store";
+import { AppSettings } from "../settings/app-settings";
+import { JiraSyncService } from "./jira-sync.service";
+
+jest.mock("@spartan-ng/brain/sonner", () => ({
+  toast: { success: jest.fn(), error: jest.fn() },
+}));
+
+describe("JiraSyncService.guardedDelete (ticket 05)", () => {
+  let jira: { deleteWorklog: jest.Mock };
+  let entries: { orphanedWorklogIds: jest.Mock };
+  let store: TimeStore;
+  let dialog: { open: jest.Mock };
+  let closeValue: unknown;
+  let svc: JiraSyncService;
+
+  beforeEach(async () => {
+    jira = {
+      deleteWorklog: jest.fn(),
+      patStatus: jest.fn().mockResolvedValue({ connected: true, last4: "7890" }),
+    };
+    entries = { orphanedWorklogIds: jest.fn() };
+    store = {} as TimeStore;
+    // the value the (mocked) guard dialog closes with, set per test before
+    // guardedDelete calls dialog.open — read at that moment.
+    closeValue = null;
+    dialog = { open: jest.fn(() => ({ closed$: of(closeValue) })) };
+    await TestBed.configureTestingModule({
+      providers: [
+        JiraSyncService,
+        { provide: JiraService, useValue: jira },
+        { provide: EntriesService, useValue: entries },
+        {
+          provide: AppSettings,
+          useValue: { jiraMode: () => true, jiraBase: () => "https://x" },
+        },
+        { provide: TimeStore, useValue: store },
+        { provide: HlmDialogService, useValue: dialog },
+      ],
+    }).compileComponents();
+    svc = TestBed.inject(JiraSyncService);
+  });
+
+  it("deletes directly, no dialog, when there is no orphan", async () => {
+    entries.orphanedWorklogIds.mockResolvedValue([]);
+    const perform = jest.fn().mockResolvedValue(undefined);
+    await expect(svc.guardedDelete([1], perform)).resolves.toBe(true);
+    expect(dialog.open).not.toHaveBeenCalled();
+    expect(perform).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not delete when the user cancels the guard", async () => {
+    entries.orphanedWorklogIds.mockResolvedValue([
+      { issueKey: "K", worklogId: "w1" },
+    ]);
+    closeValue = null; // dialog closed = cancel
+    const perform = jest.fn().mockResolvedValue(undefined);
+    await expect(svc.guardedDelete([1], perform)).resolves.toBe(false);
+    expect(perform).not.toHaveBeenCalled();
+  });
+
+  it("deletes without a remote call on 'keep' (the explicit orphan)", async () => {
+    entries.orphanedWorklogIds.mockResolvedValue([
+      { issueKey: "K", worklogId: "w1" },
+    ]);
+    closeValue = { action: "keep" };
+    const perform = jest.fn().mockResolvedValue(undefined);
+    await expect(svc.guardedDelete([1], perform)).resolves.toBe(true);
+    expect(jira.deleteWorklog).not.toHaveBeenCalled();
+    expect(perform).toHaveBeenCalledTimes(1);
+  });
+
+  it("removes the worklog, then deletes, on 'remove'", async () => {
+    entries.orphanedWorklogIds.mockResolvedValue([
+      { issueKey: "K", worklogId: "w1" },
+    ]);
+    closeValue = { action: "remove" };
+    jira.deleteWorklog.mockResolvedValue(undefined);
+    const perform = jest.fn().mockResolvedValue(undefined);
+    await expect(svc.guardedDelete([1], perform)).resolves.toBe(true);
+    expect(jira.deleteWorklog).toHaveBeenCalledWith("https://x", "K", "w1");
+    expect(perform).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats a worklog 404 as already removed and still deletes", async () => {
+    entries.orphanedWorklogIds.mockResolvedValue([
+      { issueKey: "K", worklogId: "w1" },
+    ]);
+    closeValue = { action: "remove" };
+    jira.deleteWorklog.mockRejectedValue({
+      kind: "worklogNotFound",
+      message: "gone",
+    });
+    const perform = jest.fn().mockResolvedValue(undefined);
+    await expect(svc.guardedDelete([1], perform)).resolves.toBe(true);
+    expect(perform).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts the local delete on a non-404 failure", async () => {
+    entries.orphanedWorklogIds.mockResolvedValue([
+      { issueKey: "K", worklogId: "w1" },
+    ]);
+    closeValue = { action: "remove" };
+    jira.deleteWorklog.mockRejectedValue({ kind: "network", message: "no" });
+    const perform = jest.fn().mockResolvedValue(undefined);
+    await expect(svc.guardedDelete([1], perform)).resolves.toBe(false);
+    expect(perform).not.toHaveBeenCalled();
+  });
+
+  it("aborts the local delete on a mid-sequence non-404 (no partial orphan)", async () => {
+    entries.orphanedWorklogIds.mockResolvedValue([
+      { issueKey: "K", worklogId: "w1" },
+      { issueKey: "K", worklogId: "w2" },
+    ]);
+    closeValue = { action: "remove" };
+    // first worklog removes fine, the second fails non-404
+    jira.deleteWorklog
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce({ kind: "server", message: "boom" });
+    const perform = jest.fn().mockResolvedValue(undefined);
+    await expect(svc.guardedDelete([1, 2], perform)).resolves.toBe(false);
+    expect(perform).not.toHaveBeenCalled();
+    // the aborted run must not leave the busy toast hanging
+    expect(svc.jiraBusy().running).toBe(false);
+  });
+});
+
+/**
+ * openJiraSyncDay (ticket 03, updated): guard, then ONE dialog instance
+ * runs the session (preview → sending → results) and drives the rounds via
+ * sendDayUnits — the service only awaits the close. sendDayUnits is tested
+ * directly: best-effort per unit, results in units order. The re-send loop
+ * lives in the dialog (see its spec).
+ */
+describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
+  let jira: { addWorklog: jest.Mock; patStatus: jest.Mock };
+  let entries: { markGroupSynced: jest.Mock };
+  let store: { refresh: jest.Mock };
+  let dialog: { open: jest.Mock };
+  let closeQueue: unknown[];
+  let jiraModeOn: boolean;
+  let svc: JiraSyncService;
+
+  const entry = (id: number, jiraKey: string | null) => ({
+    id,
+    description: "",
+    startedAt: "2026-01-01T09:00:00",
+    duration: 1800,
+    projectId: null,
+    tagIds: [],
+    jiraKey,
+    jiraIssueKey: null,
+    jiraWorklogId: null,
+    jiraIssueId: null,
+    jiraSyncedAt: null,
+    updatedAt: null,
+  });
+  const group = (key: string, id: number, jiraKey: string | null) => ({
+    key,
+    description: `desc-${key}`,
+    projectId: null,
+    tagIds: [],
+    entries: [entry(id, jiraKey)],
+    totalSeconds: 1800,
+  });
+  const day = (groups: unknown[]) => ({
+    day: "2026-01-01",
+    groups,
+    totalSeconds: groups.length * 1800,
+  });
+  /** The context of the nth dialog open. */
+  const openContext = (n: number): any =>
+    (dialog.open.mock.calls[n][1] as { context: any }).context;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    jira = {
+      addWorklog: jest.fn().mockResolvedValue({ worklogId: "w", issueId: "i" }),
+      patStatus: jest.fn().mockResolvedValue({ connected: true, last4: "7890" }),
+    };
+    entries = { markGroupSynced: jest.fn().mockResolvedValue(undefined) };
+    store = { refresh: jest.fn().mockResolvedValue(undefined) };
+    closeQueue = [];
+    dialog = { open: jest.fn(() => ({ closed$: of(closeQueue.shift() ?? null) })) };
+    jiraModeOn = true;
+    await TestBed.configureTestingModule({
+      providers: [
+        JiraSyncService,
+        { provide: JiraService, useValue: jira },
+        { provide: EntriesService, useValue: entries },
+        {
+          provide: AppSettings,
+          useValue: { jiraMode: () => jiraModeOn, jiraBase: () => "https://x" },
+        },
+        { provide: TimeStore, useValue: store },
+        { provide: HlmDialogService, useValue: dialog },
+      ],
+    }).compileComponents();
+    svc = TestBed.inject(JiraSyncService);
+  });
+
+  it("fails the guard: failed-guard toast, no dialog, no send", async () => {
+    jiraModeOn = false;
+    await svc.openJiraSyncDay(day([group("a", 1, "PROJ-1")]));
+    expect(toast.error).toHaveBeenCalledWith(
+      "Connect Jira to log a worklog",
+      expect.anything(),
+    );
+    expect(dialog.open).not.toHaveBeenCalled();
+    expect(jira.addWorklog).not.toHaveBeenCalled();
+  });
+
+  it("opens one dialog with the day and its classification, resolves on close", async () => {
+    closeQueue = [null];
+    await svc.openJiraSyncDay(day([group("a", 1, "PROJ-1")]));
+    expect(dialog.open).toHaveBeenCalledTimes(1);
+    const ctx = openContext(0);
+    expect(ctx.day).toMatchObject({ day: "2026-01-01" });
+    expect(ctx.classification.loggable.map((g: any) => g.key)).toEqual(["a"]);
+    expect(jira.addWorklog).not.toHaveBeenCalled();
+    expect(entries.markGroupSynced).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("sendDayUnits: continues after a failure; failed unit stays unsynced", async () => {
+    const g1 = group("a", 1, "PROJ-1");
+    const g2 = group("b", 2, "PROJ-2");
+    const g3 = group("c", 3, "PROJ-3");
+    jira.addWorklog
+      .mockResolvedValueOnce({ worklogId: "w1", issueId: "i1" })
+      .mockRejectedValueOnce({ kind: "network", message: "no" })
+      .mockResolvedValueOnce({ worklogId: "w3", issueId: "i3" });
+    const results = await svc.sendDayUnits([g1, g2, g3]);
+    // sequential, one worklog per unit
+    expect(jira.addWorklog).toHaveBeenCalledTimes(3);
+    expect(jira.addWorklog).toHaveBeenCalledWith(
+      "https://x",
+      "PROJ-2",
+      expect.objectContaining({ timeSpentSeconds: 1800, comment: "desc-b" }),
+    );
+    // local sync state only for the successful units
+    expect(entries.markGroupSynced).toHaveBeenCalledTimes(2);
+    expect(entries.markGroupSynced).toHaveBeenCalledWith(
+      [1],
+      expect.objectContaining({ issueKey: "PROJ-1", worklogId: "w1" }),
+    );
+    expect(entries.markGroupSynced).toHaveBeenCalledWith(
+      [3],
+      expect.objectContaining({ issueKey: "PROJ-3", worklogId: "w3" }),
+    );
+    // results in units order, mapped error kind
+    expect(results.map((r) => [r.ok, r.error?.kind, r.group.key])).toEqual([
+      [true, undefined, "a"],
+      [false, "network", "b"],
+      [true, undefined, "c"],
+    ]);
+  });
+
+  it("sendDayUnits: maps non-Jira rejections to kind 'server' with the message", async () => {
+    const g1 = group("a", 1, "PROJ-1");
+    jira.addWorklog.mockRejectedValueOnce(new Error("boom"));
+    const results = await svc.sendDayUnits([g1]);
+    expect(results[0]).toMatchObject({
+      ok: false,
+      error: { kind: "server", message: "boom" },
+    });
+    expect(entries.markGroupSynced).not.toHaveBeenCalled();
+  });
+
+  it("sendDayUnits: empty list performs no API calls", async () => {
+    await expect(svc.sendDayUnits([])).resolves.toEqual([]);
+    expect(jira.addWorklog).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * jiraBusy (progress toast): every Jira API run drives the signal —
+ * day runs aggregate their units ("1 of 3"), single sends show their own
+ * unit, aborts reset the run.
+ */
+describe("JiraSyncService.jiraBusy (progress toast state)", () => {
+  let jira: {
+    addWorklog: jest.Mock;
+    updateWorklog: jest.Mock;
+    deleteWorklog: jest.Mock;
+    patStatus: jest.Mock;
+  };
+  let entries: Record<string, jest.Mock>;
+  let store: { refresh: jest.Mock };
+  let dialog: { open: jest.Mock };
+  let closeQueue: unknown[];
+  let svc: JiraSyncService;
+
+  const entry = (id: number, jiraKey: string | null) => ({
+    id,
+    description: "desc",
+    startedAt: "2026-01-01T09:00:00",
+    duration: 1800,
+    projectId: null,
+    tagIds: [],
+    jiraKey,
+    jiraIssueKey: null,
+    jiraWorklogId: null,
+    jiraIssueId: null,
+    jiraSyncedAt: null,
+    updatedAt: null,
+  });
+  const syncedEntry = entry(1, "PROJ-1") as Record<string, unknown>;
+  syncedEntry.jiraIssueKey = "PROJ-1";
+  syncedEntry.jiraWorklogId = "w1";
+  syncedEntry.jiraIssueId = "i1";
+  syncedEntry.jiraSyncedAt = "2026-01-01T10:00:00";
+  const group = (key: string, id: number, jiraKey: string | null) => ({
+    key,
+    description: `desc-${key}`,
+    projectId: null,
+    tagIds: [],
+    entries: [entry(id, jiraKey)],
+    totalSeconds: 1800,
+  });
+
+  /** A promise that the test releases by hand — gates an in-flight API call. */
+  const deferred = () => {
+    let release: () => void;
+    const p = new Promise<void>((r) => (release = r));
+    return { p, release: () => release!() };
+  };
+  /** Poll until the predicate holds (the run is driven by microtasks). */
+  const until = async (pred: () => boolean): Promise<void> => {
+    for (let i = 0; i < 200 && !pred(); i++) {
+      await new Promise((r) => setTimeout(r, 1));
+    }
+  };
+  const idle = {
+    running: false,
+    done: 0,
+    total: 0,
+    issueKey: null,
+    action: null,
+  };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    jira = {
+      addWorklog: jest.fn().mockResolvedValue({ worklogId: "w", issueId: "i" }),
+      updateWorklog: jest.fn().mockResolvedValue(undefined),
+      deleteWorklog: jest.fn().mockResolvedValue(undefined),
+      patStatus: jest.fn().mockResolvedValue({ connected: true, last4: "7890" }),
+    };
+    entries = {
+      markSynced: jest.fn().mockResolvedValue(undefined),
+      markGroupSynced: jest.fn().mockResolvedValue(undefined),
+      clearSync: jest.fn().mockResolvedValue(undefined),
+      clearGroupSync: jest.fn().mockResolvedValue(undefined),
+      orphanedWorklogIds: jest.fn().mockResolvedValue([]),
+    };
+    store = { refresh: jest.fn().mockResolvedValue(undefined) };
+    closeQueue = [];
+    dialog = {
+      open: jest.fn(() => ({ closed$: of(closeQueue.shift() ?? null) })),
+    };
+    await TestBed.configureTestingModule({
+      providers: [
+        JiraSyncService,
+        { provide: JiraService, useValue: jira },
+        { provide: EntriesService, useValue: entries },
+        {
+          provide: AppSettings,
+          useValue: { jiraMode: () => true, jiraBase: () => "https://x" },
+        },
+        { provide: TimeStore, useValue: store },
+        { provide: HlmDialogService, useValue: dialog },
+      ],
+    }).compileComponents();
+    svc = TestBed.inject(JiraSyncService);
+  });
+
+  it("aggregates a day run: total per unit, progress advances, ends idle", async () => {
+    const g1 = group("a", 1, "PROJ-1");
+    const g2 = group("b", 2, "PROJ-2");
+    const g3 = group("c", 3, "PROJ-3");
+    const gate = deferred();
+    jira.addWorklog.mockImplementationOnce(async () => {
+      await gate.p;
+      return { worklogId: "w1", issueId: "i1" };
+    });
+    const run = svc.sendDayUnits([g1, g2, g3]);
+    await until(() => svc.jiraBusy().running);
+    expect(svc.jiraBusy()).toEqual({
+      running: true,
+      done: 0,
+      total: 3,
+      issueKey: "PROJ-1",
+      action: "create",
+    });
+    gate.release();
+    await run;
+    expect(svc.jiraBusy()).toEqual(idle);
+  });
+
+  it("wraps a single-entry send: one unit, action create", async () => {
+    const gate = deferred();
+    jira.addWorklog.mockImplementationOnce(async () => {
+      await gate.p;
+      return { worklogId: "w", issueId: "i" };
+    });
+    const run = svc.send(entry(1, "PROJ-1"), {
+      issueKey: "PROJ-1",
+      comment: "x",
+    });
+    await until(() => svc.jiraBusy().running);
+    expect(svc.jiraBusy()).toEqual({
+      running: true,
+      done: 0,
+      total: 1,
+      issueKey: "PROJ-1",
+      action: "create",
+    });
+    gate.release();
+    await run;
+    expect(svc.jiraBusy()).toEqual(idle);
+  });
+
+  it("wraps a re-log update with action 'update'", async () => {
+    const gate = deferred();
+    jira.updateWorklog.mockImplementationOnce(async () => {
+      await gate.p;
+    });
+    closeQueue = [{ action: "update" }];
+    const run = svc.openRelog(syncedEntry as never);
+    await until(() => svc.jiraBusy().running);
+    expect(svc.jiraBusy()).toEqual({
+      running: true,
+      done: 0,
+      total: 1,
+      issueKey: "PROJ-1",
+      action: "update",
+    });
+    gate.release();
+    await run;
+    expect(svc.jiraBusy()).toEqual(idle);
+  });
+});

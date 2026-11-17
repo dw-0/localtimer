@@ -1,0 +1,36 @@
+<div class="flex min-w-0 flex-col gap-4">
+  <hlm-dialog-header>
+    <div hlmDialogTitle>Remove Jira worklog</div>
+    <p class="text-sm text-muted-foreground">
+      @if (count === 1) {
+        This entry has a worklog on
+        <span class="font-medium text-foreground">{{ keysLabel }}</span>
+        that would be left behind in Jira.
+      } @else {
+        These {{ count }} entries have a worklog on
+        <span class="font-medium text-foreground">{{ keysLabel }}</span>
+        that would be left behind in Jira.
+      }
+    </p>
+  </hlm-dialog-header>
+
+  @if (!connected) {
+    <div class="text-sm text-muted-foreground">
+      No Jira connection — the worklog cannot be removed and stays on
+      <span class="font-medium text-foreground">{{ keysLabel }}</span>.
+    </div>
+  }
+
+  <hlm-dialog-footer>
+    <button hlmBtn variant="ghost" size="sm" (click)="onCancel()">
+      Cancel
+    </button>
+    <div class="flex-1"></div>
+    <button hlmBtn variant="outline" size="sm" (click)="onKeep()">
+      Keep &amp; delete
+    </button>
+    @if (connected) {
+      <button hlmBtn size="sm" (click)="onRemove()">Remove &amp; delete</button>
+    }
+  </hlm-dialog-footer>
+</div>

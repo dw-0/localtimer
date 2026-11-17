@@ -483,16 +483,21 @@ export class EntryList {
   private async performDelete(): Promise<void> {
     const g = this.contextMenuGroup();
     if (g) {
-      await this.entries.deleteGroup(g.entries.map((e) => e.id));
+      const ids = g.entries.map((e) => e.id);
+      const ok = await this.jiraSync.guardedDelete(ids, () =>
+        this.entries.deleteGroup(ids),
+      );
       this.contextMenuGroup.set(null);
-      await this.store.refresh();
+      if (ok) await this.store.refresh();
       return;
     }
     const e = this.contextMenuEntry();
     if (!e) return;
-    await this.entries.remove(e.id);
+    const ok = await this.jiraSync.guardedDelete([e.id], () =>
+      this.entries.remove(e.id),
+    );
     this.contextMenuEntry.set(null);
-    await this.store.refresh();
+    if (ok) await this.store.refresh();
   }
 
   readonly days = computed(() =>
@@ -501,6 +506,8 @@ export class EntryList {
     groupedByDay(this.store.entries(), this.settings.jiraMode()),
   );
   readonly dayLabel = dayLabel;
+  /** The day action is only meaningful while the jira key is visible. */
+  readonly jiraMode = this.settings.jiraMode;
 
   /** Per-day summary, same 00:00:00 format. */
   dayTotalFmt(seconds: number): string {
@@ -527,6 +534,11 @@ export class EntryList {
     this.dialog.open(ProjectDayDialog, {
       context: { day, totals: projectTotalsForDay(day) },
     });
+  }
+
+  /** Log every loggable group of the day as one Jira worklog each. */
+  logDayToJira(day: DayGroup): void {
+    void this.jiraSync.openJiraSyncDay(day);
   }
 
   /** Only the row itself, not the nested buttons (keydown would bubble). */

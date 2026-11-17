@@ -30,6 +30,10 @@ import { HlmInput } from "@spartan-ng/helm/input";
 import { TimeStore } from "../../../data/time-store";
 import { isValidJiraKey } from "../../../data/jira-key";
 import {
+  JiraService,
+  type JiraKeyValidation,
+} from "../../../data/jira.service";
+import {
   GOAL_SECONDS,
   dayOf,
   durationHms,
@@ -94,6 +98,7 @@ export class TimerHeader {
   readonly store = inject(TimeStore);
   private readonly dialog = inject(HlmDialogService);
   private readonly settings = inject(AppSettings);
+  private readonly jira = inject(JiraService);
 
   /** Start-time editor overlaying the running clock. */
   @ViewChild("startInput") private startInput?: ElementRef<HTMLInputElement>;
@@ -124,8 +129,34 @@ export class TimerHeader {
   readonly keyInputClass = computed(
     () => twMerge(HLM_INPUT_CLASS, "h-10 w-32 text-base"),
   );
+  /** The on-blur identity-check result (ticket 05): the ticket's summary +
+   *  status, "not found", or a connection error. Cleared on any keystroke. */
+  readonly keyValidation = signal<JiraKeyValidation | null>(null);
+  private lastValidatedKey: string | null = null;
+
   onJiraKeyInput(v: string): void {
     this.timer.setJiraKey(v);
+    // a keystroke makes the resolved identity stale
+    this.keyValidation.set(null);
+    this.lastValidatedKey = null;
+  }
+
+  /** On blur, resolve the key against the instance (ticket 05): a no-op for an
+   *  empty key, and `issueValidation` stays silent when no PAT is connected.
+   *  Reuses the last result if the key is unchanged. */
+  onKeyBlur(): void {
+    const key = this.jiraKey();
+    if (key.trim() === "") return;
+    if (key === this.lastValidatedKey && this.keyValidation() !== null) return;
+    this.lastValidatedKey = key;
+    this.keyValidation.set({ state: "checking" });
+    void this.jira
+      .issueValidation(this.settings.jiraBase(), key)
+      .then((v) => {
+        // apply only if the key is still the one that was checked
+        if (this.jiraKey() === key) this.keyValidation.set(v);
+      })
+      .catch(() => this.keyValidation.set(null));
   }
 
   /** Picked key suggestion: applies the UPPERCASE key. Clicking a key row
@@ -268,6 +299,10 @@ export class TimerHeader {
   }
 
   stop(): void {
+    // Stopping empties the draft key (timer.stop()), so the on-blur identity
+    // check is dropped too — an empty key field shows no status.
+    this.keyValidation.set(null);
+    this.lastValidatedKey = null;
     void this.timer.stop();
   }
 

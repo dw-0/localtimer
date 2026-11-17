@@ -1,5 +1,6 @@
 import { Injectable } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
+import { normalizeJiraKey } from "./jira-key";
 
 /**
  * Jira REST connection (Phase 1). All HTTP runs in the Rust backend — the
@@ -31,6 +32,16 @@ export interface IssueSummary {
   issueType: string | null;
   status: string | null;
 }
+/**
+ * On-blur key identity-check result (ticket 05): shown under the key field so
+ * a typo onto an existing-but-wrong ticket is caught at the moment it is
+ * typed. `null` = nothing to show (empty/invalid key, or no PAT connected).
+ */
+export type JiraKeyValidation =
+  | { state: "checking" }
+  | { state: "ok"; summary: string; status: string }
+  | { state: "notfound" }
+  | { state: "error" };
 /** The worklog body the sync dialog sends (design §3). */
 export interface WorklogInput {
   /** Jira ISO shape, device local timezone: YYYY-MM-DDTHH:mm:ss.SSS±zzzz. */
@@ -44,6 +55,19 @@ export interface WorklogInput {
 export interface WorklogResult {
   worklogId: string;
   issueId: string;
+}
+
+/**
+ * Jira worklogs are stored in whole minutes: a sub-minute duration is
+ * rejected by the API (a generic "Unexpected response from Jira"). Floor it
+ * to one minute — the smallest Jira can represent — so a very short entry
+ * still syncs instead of failing.
+ */
+export const MIN_WORKLOG_SECONDS = 60;
+
+/** Floor a worklog duration to Jira's whole-minute minimum (design §6). */
+export function floorWorklogSeconds(timeSpentSeconds: number): number {
+  return Math.max(MIN_WORKLOG_SECONDS, timeSpentSeconds);
 }
 
 /** What `jira_pat_status` may reveal: state and at most the last four chars. */
@@ -127,6 +151,32 @@ export class JiraService {
     return invoke<IssueSummary>("jira_validate_issue", { base, key });
   }
   /**
+   * The on-blur key identity check (ticket 05): resolve the key and report
+   * what it is (summary + status). Silently returns `null` when there is
+   * nothing to show — an empty/invalid key, or no PAT connected — so the
+   * field is never nagged. A 404 (issue not found or no access) maps to
+   * `notfound`; any other failure to `error`.
+   */
+  async issueValidation(base: string, key: string): Promise<JiraKeyValidation | null> {
+    const k = normalizeJiraKey(key);
+    if (!k) return null;
+    const status = await this.patStatus();
+    if (!status.connected) return null;
+    try {
+      const issue = await this.validateIssue(base, k);
+      return {
+        state: "ok",
+        summary: issue.summary ?? "",
+        status: issue.status ?? "",
+      };
+    } catch (err) {
+      if (isJiraError(err) && err.kind === "issueNotFound") {
+        return { state: "notfound" };
+      }
+      return { state: "error" };
+    }
+  }
+  /**
    * POST /issue/{key}/worklog — the manual sync (ticket 03). Returns the
    * worklog + issue ids Jira assigns; the caller stores them on the entry.
    */
@@ -139,7 +189,7 @@ export class JiraService {
       base,
       key,
       started: worklog.started,
-      timeSpentSeconds: worklog.timeSpentSeconds,
+      timeSpentSeconds: floorWorklogSeconds(worklog.timeSpentSeconds),
       comment: worklog.comment,
     });
   }
@@ -160,7 +210,7 @@ export class JiraService {
       key,
       worklogId,
       started: worklog.started,
-      timeSpentSeconds: worklog.timeSpentSeconds,
+      timeSpentSeconds: floorWorklogSeconds(worklog.timeSpentSeconds),
       comment: worklog.comment,
     });
   }
