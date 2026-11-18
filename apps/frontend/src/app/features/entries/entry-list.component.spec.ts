@@ -773,6 +773,49 @@ describe("EntryList", () => {
     dialogButton("Cancel").click();
     await flush();
   });
+  it("mode on: the group edit dialog shows the shared Jira key and applies a new one to every entry", async () => {
+    settings.setJiraMode(true);
+    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, undefined, "TS-1");
+    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, undefined, "TS-1");
+    const fixture = await createList();
+    const dlg = await openGroupDialog(fixture);
+    fixture.detectChanges();
+    const keyInput = dialogInput("(optional)") as HTMLInputElement;
+    expect(keyInput.value).toBe("TS-1"); // the group's shared key seeds the field
+    keyInput.value = "ts-9";
+    keyInput.dispatchEvent(new Event("input"));
+    await flush();
+    dialogButton("Save").click();
+    await flush();
+    const rows = await exec.select<{ jira_key: string | null }>(
+      "SELECT jira_key FROM time_entries ORDER BY id",
+    );
+    expect(rows).toEqual([
+      { jira_key: "TS-9" },
+      { jira_key: "TS-9" },
+    ]);
+  });
+  it("mode off: the group edit dialog has no Jira key field and leaves stored keys untouched", async () => {
+    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, undefined, "TS-1");
+    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, undefined, "TS-1");
+    const fixture = await createList();
+    const dlg = await openGroupDialog(fixture);
+    fixture.detectChanges();
+    expect(dlg.querySelector('input[placeholder="(optional)"]')).toBeNull();
+    const descInput = dialogInput("(no description)") as HTMLInputElement;
+    descInput.value = "standup (edited)";
+    descInput.dispatchEvent(new Event("input"));
+    await flush();
+    dialogButton("Save").click();
+    await flush();
+    const rows = await exec.select<{ jira_key: string | null }>(
+      "SELECT jira_key FROM time_entries ORDER BY id",
+    );
+    expect(rows).toEqual([
+      { jira_key: "TS-1" },
+      { jira_key: "TS-1" },
+    ]);
+  });
 
   it("clicking the count box expands the group without opening the group dialog", async () => {
     await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work");

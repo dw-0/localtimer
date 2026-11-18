@@ -13,6 +13,7 @@ import { EntriesService } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
 import { reportFailure } from "../../shared/errors";
 import { ProjectPicker } from "../projects/project-picker.component";
+import { AppSettings } from "../settings/app-settings";
 import { TagPicker } from "../tags/tag-picker.component";
 import { JiraSyncService } from "./jira-sync.service";
 
@@ -47,6 +48,12 @@ export class EntryGroupEditDialog {
   private readonly entries = inject(EntriesService);
   private readonly store = inject(TimeStore);
   private readonly jiraSync = inject(JiraSyncService);
+  private readonly settings = inject(AppSettings);
+  /** The key field shows only in Jira mode, like the single-entry dialog.
+   *  A mode-on group always shares one key (it is part of the group
+   *  identity), so the first entry's key seeds the field. */
+  readonly jiraMode = this.settings.jiraMode;
+  readonly jiraKey = signal(this.ctx.group.entries[0].jiraKey ?? "");
 
   readonly desc = signal(this.ctx.group.description);
   readonly tagIds = signal<number[]>([...this.ctx.group.tagIds]);
@@ -65,6 +72,9 @@ export class EntryGroupEditDialog {
         description: this.desc(),
         projectId: this.projectId(),
         tagIds: this.tagIds(),
+        // mode off: no jiraKey patch, each entry keeps its stored key.
+        // invalid input: the service drops the key, the rest still saves.
+        ...(this.jiraMode() ? { jiraKey: this.jiraKey() } : {}),
       });
       await this.store.refresh();
     } catch (err) {

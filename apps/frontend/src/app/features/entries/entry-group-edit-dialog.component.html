@@ -15,6 +15,22 @@
       (input)="desc.set($any($event.target).value)" />
   </label>
 
+  @if (jiraMode()) {
+    <label class="flex flex-col gap-1.5 text-sm">
+      <span hlmLabel>Jira key</span>
+      <input
+        hlmInput
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="characters"
+        spellcheck="false"
+        class="h-9"
+        placeholder="(optional)"
+        [value]="jiraKey()"
+        (input)="jiraKey.set($any($event.target).value)" />
+    </label>
+  }
+
   <div class="flex flex-col gap-1.5 text-sm">
     <span hlmLabel>Project</span>
     <app-project-picker
