@@ -15,6 +15,7 @@ import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideCalendarRange,
   lucideFolders,
+  lucideInfo,
   lucideList,
   lucidePlay,
   lucidePlus,
@@ -66,6 +67,7 @@ export type TotalView = "day" | "week" | "month";
   providers: [
     provideIcons({
       lucideCalendarRange,
+      lucideInfo,
       lucideList,
       lucidePlay,
       lucideSquare,

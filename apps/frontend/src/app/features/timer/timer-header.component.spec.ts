@@ -6,6 +6,7 @@ import { EXECUTOR } from "../../../data/executor";
 import { TimeStore } from "../../../data/time-store";
 import { durationHms, toLocalInput, toLocalIso } from "../../core/time";
 import { AppSettings } from "../settings/app-settings";
+import { JiraService } from "../../../data/jira.service";
 import { Timer } from "./timer";
 import { TimerHeader } from "./timer-header.component";
 
@@ -1129,6 +1130,42 @@ describe("TimerHeader", () => {
     it("mode off: no key field while running", async () => {
       const { el } = await startRunning();
       expect(el.querySelector('input[aria-label="Jira key"]')).toBeNull();
+    });
+    it("mode on: the resolved ticket info shows on its own row under the inputs (no overlay), with an (i) icon and a structured hover tooltip", async () => {
+      jest
+        .spyOn(TestBed.inject(JiraService), "issueValidation")
+        .mockResolvedValue({
+          state: "ok",
+          summary: "Fix the bug",
+          status: "In Progress",
+        });
+      settings.setJiraMode(true);
+      const fixture = await createHeader();
+      const el = fixture.nativeElement as HTMLElement;
+      const input = keyInput(el);
+      input.value = "abc-12";
+      input.dispatchEvent(new Event("input"));
+      await flush();
+      input.dispatchEvent(new Event("blur"));
+      await flush();
+      fixture.detectChanges();
+      const group = el.querySelector("span.group") as HTMLElement | null;
+      expect(group).toBeTruthy();
+      const flat = group?.textContent?.replace(/\s+/g, " ") ?? "";
+      expect(flat).toContain("Fix the bug");
+      expect(flat).toContain("· In Progress");
+      expect(group?.querySelector("svg")).toBeTruthy(); // the (i) icon
+      // one unbreakable line: the text truncates instead of wrapping
+      expect(
+        group?.querySelector("span.min-w-0")?.className,
+      ).toContain("truncate");
+      const tooltip = group?.querySelector(
+        "span.pointer-events-none",
+      ) as HTMLElement | null;
+      expect(tooltip?.className).toContain("hidden"); // hidden until hover
+      expect(tooltip?.textContent).toContain("Status: In Progress");
+      // the old absolute overlay that covered the history is gone
+      expect(el.querySelector("div.absolute.z-40")).toBeNull();
     });
 
     it("mode on + running: the key field appears before the description; a valid key stops as UPPERCASE; the header has no `|` separator", async () => {
