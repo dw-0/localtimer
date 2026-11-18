@@ -1,4 +1,6 @@
-import { Component, inject, signal } from "@angular/core";
+import { Component, computed, inject, signal } from "@angular/core";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideInfo } from "@ng-icons/lucide";
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog";
 import { HlmButton } from "@spartan-ng/helm/button";
 import {
@@ -6,14 +8,24 @@ import {
   HlmDialogHeader,
   HlmDialogTitle,
 } from "@spartan-ng/helm/dialog";
-import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { EntryGroup } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
+import { isValidJiraKey } from "../../../data/jira-key";
+import {
+  JiraService,
+  type JiraKeyValidation,
+} from "../../../data/jira.service";
 import { TimeStore } from "../../../data/time-store";
 import { reportFailure } from "../../shared/errors";
+import {
+  DescriptionSuggestion,
+  HLM_INPUT_CLASS,
+} from "../../shared/description-suggestion.component";
+import { JiraKeySuggestion } from "../../shared/jira-key-suggestion.component";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { AppSettings } from "../settings/app-settings";
+import { type Suggestion } from "../timer/description-suggestions";
 import { TagPicker } from "../tags/tag-picker.component";
 import { JiraSyncService } from "./jira-sync.service";
 
@@ -30,15 +42,18 @@ export interface EntryGroupEditContext {
  */
 @Component({
   selector: "app-entry-group-edit-dialog",
+  providers: [provideIcons({ lucideInfo })],
   imports: [
     HlmButton,
     HlmDialogFooter,
     HlmDialogHeader,
     HlmDialogTitle,
-    HlmInput,
     HlmLabel,
     TagPicker,
     ProjectPicker,
+    NgIcon,
+    DescriptionSuggestion,
+    JiraKeySuggestion,
   ],
   templateUrl: "./entry-group-edit-dialog.component.html",
 })
@@ -49,6 +64,7 @@ export class EntryGroupEditDialog {
   private readonly store = inject(TimeStore);
   private readonly jiraSync = inject(JiraSyncService);
   private readonly settings = inject(AppSettings);
+  private readonly jira = inject(JiraService);
   /** The key field shows only in Jira mode, like the single-entry dialog.
    *  A mode-on group always shares one key (it is part of the group
    *  identity), so the first entry's key seeds the field. */
@@ -60,6 +76,60 @@ export class EntryGroupEditDialog {
   readonly projectId = signal<number | null>(this.ctx.group.projectId);
   readonly entryCount = this.ctx.group.entries.length;
   readonly confirming = signal(false);
+  /** Same field styling as the single-entry dialog. */
+  readonly descInputClass = HLM_INPUT_CLASS + " h-9";
+  readonly keyInputClass = HLM_INPUT_CLASS + " h-9";
+  /** Non-empty and invalid: highlight; on save the key is dropped. */
+  readonly jiraKeyInvalid = computed(
+    () => this.jiraKey() !== "" && !isValidJiraKey(this.jiraKey()),
+  );
+  /** The on-blur identity-check result (ticket 05): the ticket's summary +
+   *  status, "not found", or a connection error. Cleared on any keystroke. */
+  readonly keyValidation = signal<JiraKeyValidation | null>(null);
+  private lastValidatedKey: string | null = null;
+  onJiraKeyInput(v: string): void {
+    this.jiraKey.set(v);
+    // a keystroke makes the resolved identity stale
+    this.keyValidation.set(null);
+    this.lastValidatedKey = null;
+  }
+  /** On blur, resolve the key against the instance (ticket 05): a no-op for an
+   *  empty key, and `issueValidation` stays silent when no PAT is connected.
+   *  Reuses the last result if the key is unchanged. */
+  onJiraKeyBlur(): void {
+    const key = this.jiraKey();
+    if (key.trim() === "") return;
+    if (key === this.lastValidatedKey && this.keyValidation() !== null) return;
+    this.lastValidatedKey = key;
+    this.keyValidation.set({ state: "checking" });
+    void this.jira
+      .issueValidation(this.settings.jiraBase(), key)
+      .then((v) => {
+        // apply only if the key is still the one that was checked
+        if (this.jiraKey() === key) this.keyValidation.set(v);
+      })
+      .catch(() => this.keyValidation.set(null));
+  }
+  /** Enter with the list open applies the highlighted key. */
+  onJiraKeyEnter(key: string | null): void {
+    if (key !== null) this.jiraKey.set(key);
+  }
+  onDescInput(v: string): void {
+    this.desc.set(v);
+  }
+  /** Enter with the list open applies the highlighted suggestion. */
+  onDescEnter(s: Suggestion | null): void {
+    if (s) this.pickSuggestion(s);
+  }
+  /** Apply the picked suggestion to the group; its project and tags ride
+   *  along — a picked suggestion is the full truth: in Jira mode its key
+   *  (possibly empty) replaces the field, so a keyless pick clears the key. */
+  pickSuggestion(s: Suggestion): void {
+    this.desc.set(s.description);
+    this.projectId.set(s.projectId);
+    this.tagIds.set(s.tagIds);
+    if (this.jiraMode()) this.jiraKey.set(s.jiraKey ?? "");
+  }
 
   close(): void {
     this.ref.close();

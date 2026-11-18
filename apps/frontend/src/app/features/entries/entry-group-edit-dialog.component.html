@@ -3,32 +3,82 @@
     <div hlmDialogTitle>Editing {{ entryCount }} time entries</div>
   </hlm-dialog-header>
 
-  <label class="flex flex-col gap-1.5 text-sm">
-    <span hlmLabel>Description</span>
-    <input
-      hlmInput
-      autocomplete="off"
-      autocorrect="off"
-      class="h-9"
-      placeholder="(no description)"
-      [value]="desc()"
-      (input)="desc.set($any($event.target).value)" />
-  </label>
+  <div class="flex flex-col gap-1.5 text-sm">
+    <!-- eslint-disable @angular-eslint/template/label-has-associated-control -->
+    <!-- the input lives inside app-desc-suggestion, which this rule can't see -->
+    <label class="flex flex-col gap-1.5">
+      <span hlmLabel>Description</span>
+      <app-desc-suggestion
+        [text]="desc()"
+        (textChange)="onDescInput($event)"
+        [history]="store.suggestionHistory()"
+        [inputClass]="descInputClass"
+        [showJiraKey]="jiraMode()"
+        placeholder="(no description)"
+        (pick)="pickSuggestion($event)"
+        (enter)="onDescEnter($event)" />
+    </label>
+    <!-- eslint-enable @angular-eslint/template/label-has-associated-control -->
+  </div>
 
   @if (jiraMode()) {
-    <label class="flex flex-col gap-1.5 text-sm">
-      <span hlmLabel>Jira key</span>
-      <input
-        hlmInput
-        autocomplete="off"
-        autocorrect="off"
-        autocapitalize="characters"
-        spellcheck="false"
-        class="h-9"
-        placeholder="(optional)"
-        [value]="jiraKey()"
-        (input)="jiraKey.set($any($event.target).value)" />
-    </label>
+    <div class="flex flex-col gap-1.5 text-sm">
+      <!-- eslint-disable @angular-eslint/template/label-has-associated-control -->
+      <!-- the input lives inside app-jira-key-suggestion, which this rule can't see -->
+      <label class="flex flex-col gap-1.5">
+        <span hlmLabel>Jira key</span>
+        <app-jira-key-suggestion
+          [text]="jiraKey()"
+          (textChange)="onJiraKeyInput($event)"
+          [history]="store.suggestionHistory()"
+          [invalid]="jiraKeyInvalid()"
+          [inputClass]="keyInputClass"
+          ariaLabel="Jira key"
+          placeholder="(optional)"
+          (pick)="jiraKey.set($event)"
+          (enter)="onJiraKeyEnter($event)"
+          (inputBlur)="onJiraKeyBlur()" />
+      </label>
+      <!-- the resolved ticket info on its own line, so the check result
+           never overlays the project picker below -->
+      @if (keyValidation(); as v) {
+        <div class="flex items-center text-xs">
+          @switch (v.state) {
+            @case ("checking") {
+              <span class="text-muted-foreground">Checking…</span>
+            }
+            @case ("ok") {
+              <span
+                class="group relative flex min-w-0 cursor-default items-center gap-1.5 text-muted-foreground"
+                tabindex="0">
+                <ng-icon name="lucideInfo" class="size-3.5 shrink-0" />
+                <span class="min-w-0 truncate">
+                  {{ v.summary }}
+                  @if (v.status) {
+                    · {{ v.status }}
+                  }
+                </span>
+                <!-- structured tooltip: full summary + status, one per line -->
+                <span
+                  class="pointer-events-none absolute left-0 top-full z-50 mt-1 hidden max-w-xs break-words rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md group-hover:block group-focus:block">
+                  <span class="block break-words font-medium">{{ v.summary }}</span>
+                  @if (v.status) {
+                    <span class="mt-0.5 block text-muted-foreground">Status: {{ v.status }}</span>
+                  }
+                </span>
+              </span>
+            }
+            @case ("notfound") {
+              <span class="text-destructive">Issue not found or no access</span>
+            }
+            @case ("error") {
+              <span class="text-muted-foreground">No connection</span>
+            }
+          }
+        </div>
+      }
+      <!-- eslint-enable @angular-eslint/template/label-has-associated-control -->
+    </div>
   }
 
   <div class="flex flex-col gap-1.5 text-sm">

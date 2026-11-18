@@ -12,6 +12,7 @@ import { EntriesService, WINDOW_DAYS } from "../../../data/entries.service";
 import { EXECUTOR } from "../../../data/executor";
 import { TimeStore } from "../../../data/time-store";
 import { AppSettings } from "../settings/app-settings";
+import { JiraService } from "../../../data/jira.service";
 import { Timer } from "../timer/timer";
 import { endSeconds } from "./entry-edit-dialog.component";
 import { EntryList } from "./entry-list.component";
@@ -782,9 +783,23 @@ describe("EntryList", () => {
     fixture.detectChanges();
     const keyInput = dialogInput("(optional)") as HTMLInputElement;
     expect(keyInput.value).toBe("TS-1"); // the group's shared key seeds the field
+    jest
+      .spyOn(TestBed.inject(JiraService), "issueValidation")
+      .mockResolvedValue({
+        state: "ok",
+        summary: "Fix the bug",
+        status: "In Progress",
+      });
     keyInput.value = "ts-9";
     keyInput.dispatchEvent(new Event("input"));
     await flush();
+    keyInput.dispatchEvent(new Event("blur"));
+    await flush();
+    fixture.detectChanges();
+    // the identity check resolves onto the dialog's own info line
+    expect(dlg.querySelector("span.group")?.textContent).toContain(
+      "Fix the bug",
+    );
     dialogButton("Save").click();
     await flush();
     const rows = await exec.select<{ jira_key: string | null }>(
