@@ -72,6 +72,7 @@ export function dayLogErrorText(err: {
  */
 @Component({
   selector: "app-jira-day-log-dialog",
+  host: { class: "min-w-0" },
   imports: [
     HlmButton,
     HlmCheckbox,

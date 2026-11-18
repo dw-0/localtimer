@@ -42,6 +42,7 @@ export interface JiraSyncResult {
  */
 @Component({
   selector: "app-jira-sync-dialog",
+  host: { class: "min-w-0" },
   imports: [
     HlmButton,
     HlmDialogFooter,

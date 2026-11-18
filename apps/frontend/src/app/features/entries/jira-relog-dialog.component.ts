@@ -45,6 +45,7 @@ export interface JiraRelogResult {
  */
 @Component({
   selector: "app-jira-relog-dialog",
+  host: { class: "min-w-0" },
   imports: [
     HlmButton,
     HlmDialogFooter,

@@ -52,6 +52,7 @@ const CONFIG: Record<
  */
 @Component({
   selector: "app-reference-create-dialog",
+  host: { class: "min-w-0" },
   imports: [
     HlmButton,
     HlmDialogFooter,

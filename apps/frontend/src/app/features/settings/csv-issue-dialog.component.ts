@@ -24,6 +24,7 @@ export interface CsvIssueContext {
  */
 @Component({
   selector: "app-csv-issue-dialog",
+  host: { class: "min-w-0" },
   providers: [provideIcons({ lucideSparkles, lucideX })],
   imports: [
     HlmButton,

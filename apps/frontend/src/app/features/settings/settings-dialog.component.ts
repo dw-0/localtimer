@@ -82,6 +82,7 @@ function exportFileName(now = new Date()): string {
 
 @Component({
   selector: "app-settings-dialog",
+  host: { class: "min-w-0" },
   providers: [
     provideIcons({
       lucideCalendar,
@@ -111,7 +112,7 @@ function exportFileName(now = new Date()): string {
         <div hlmDialogTitle>Settings</div>
       </hlm-dialog-header>
 
-      <div class="grid grid-cols-[10rem_1px_1fr] gap-x-3">
+      <div class="grid grid-cols-[10rem_1px_minmax(0,1fr)] gap-x-3">
         <nav class="flex flex-col gap-1" aria-label="Settings sections">
           @for (sec of sections; track sec.key) {
             <button

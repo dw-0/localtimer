@@ -25,6 +25,7 @@ export interface ProjectDayDialogContext {
 
 @Component({
   selector: "app-project-day-dialog",
+  host: { class: "min-w-0" },
   imports: [
     HlmButton,
     HlmDialogFooter,

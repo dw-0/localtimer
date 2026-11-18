@@ -33,6 +33,7 @@ export interface JiraDeleteGuardResult {
  */
 @Component({
   selector: "app-jira-delete-guard-dialog",
+  host: { class: "min-w-0" },
   imports: [HlmButton, HlmDialogFooter, HlmDialogHeader, HlmDialogTitle],
   templateUrl: "./jira-delete-guard-dialog.component.html",
 })

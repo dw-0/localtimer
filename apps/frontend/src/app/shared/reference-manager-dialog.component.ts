@@ -67,6 +67,7 @@ const CONFIG: Record<
 
 @Component({
   selector: "app-reference-manager-dialog",
+  host: { class: "min-w-0" },
   providers: [
     provideIcons({ lucidePlus, lucideSearch, lucideCheck, lucideTrash2 }),
   ],
