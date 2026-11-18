@@ -521,12 +521,18 @@ export class EntryList {
   openEdit(e: TimeEntry): void {
     this.dialog.open(EntryEditDialog, {
       context: { entry: e },
+      contentClass: "sm:w-[36rem] sm:max-w-[36rem]",
     });
   }
 
   openEditGroup(g: EntryGroup): void {
     this.dialog.open(EntryGroupEditDialog, {
       context: { group: g },
+      // the default sm:max-w-sm (24rem) felt cramped once the description
+      // became a textarea; 36rem = 1.5x. Explicit width like the other
+      // widened dialogs: the shrink-to-fit container ignores w-full, so
+      // max-w alone wouldn't grow the panel.
+      contentClass: "sm:w-[36rem] sm:max-w-[36rem]",
     });
   }
 

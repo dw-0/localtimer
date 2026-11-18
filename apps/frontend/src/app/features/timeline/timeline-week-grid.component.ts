@@ -219,6 +219,9 @@ export class TimelineWeekGrid {
   }
 
   openEdit(entry: TimeEntry): void {
-    this.dialog.open(EntryEditDialog, { context: { entry } });
+    this.dialog.open(EntryEditDialog, {
+      context: { entry },
+      contentClass: "sm:w-[36rem] sm:max-w-[36rem]",
+    });
   }
 }

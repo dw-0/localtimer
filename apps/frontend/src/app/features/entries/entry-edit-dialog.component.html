@@ -24,6 +24,7 @@
         (textChange)="onDescInput($event)"
         [history]="store.suggestionHistory()"
         [inputClass]="descInputClass"
+        [multiline]="true"
         [showJiraKey]="jiraMode()"
         placeholder="(no description)"
         (pick)="pickSuggestion($event)"

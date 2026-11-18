@@ -243,6 +243,7 @@ export class TimerHeader {
   openNewEntry(): void {
     this.dialog.open(EntryEditDialog, {
       context: { day: dayOf(new Date()) },
+      contentClass: "sm:w-[36rem] sm:max-w-[36rem]",
     });
   }
 

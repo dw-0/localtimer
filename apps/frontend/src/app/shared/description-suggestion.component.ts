@@ -43,19 +43,37 @@ export const HLM_INPUT_CLASS =
   imports: [ProjectBadge, TagChip],
   template: `
     <div class="relative min-w-0">
-      <input
-        #input
-        autocomplete="off"
-        autocorrect="off"
-        [class]="inputClass()"
-        [placeholder]="placeholder()"
-        [attr.aria-label]="ariaLabel() || null"
-        [value]="text()"
-        (input)="onInput($event)"
-        (focus)="onFocus()"
-        (blur)="onBlur()"
-        (keydown)="onKeydown($event)"
-        (click)="onInputClick($event)" />
+      @if (multiline()) {
+        <!-- textarea: Enter inserts a newline (no enter emit), arrows still
+             navigate the open suggestion list -->
+        <textarea
+          #input
+          rows="3"
+          [class]="fieldClass()"
+          [placeholder]="placeholder()"
+          [attr.aria-label]="ariaLabel() || null"
+          [value]="text()"
+          (input)="onInput($event)"
+          (focus)="onFocus()"
+          (blur)="onBlur()"
+          (keydown)="onKeydown($event)"
+          (click)="onInputClick($event)">
+        </textarea>
+      } @else {
+        <input
+          #input
+          autocomplete="off"
+          autocorrect="off"
+          [class]="fieldClass()"
+          [placeholder]="placeholder()"
+          [attr.aria-label]="ariaLabel() || null"
+          [value]="text()"
+          (input)="onInput($event)"
+          (focus)="onFocus()"
+          (blur)="onBlur()"
+          (keydown)="onKeydown($event)"
+          (click)="onInputClick($event)" />
+      }
       @if (showSuggestions()) {
         <ul
           role="listbox"
@@ -105,7 +123,9 @@ export const HLM_INPUT_CLASS =
 export class DescriptionSuggestion {
   readonly store = inject(TimeStore);
   private readonly inputRef =
-    viewChild.required<ElementRef<HTMLInputElement>>("input");
+    viewChild.required<ElementRef<HTMLInputElement | HTMLTextAreaElement>>(
+      "input",
+    );
 
   /** Live text; the host binds it to its own state. */
   readonly text = model<string>("");
@@ -114,6 +134,21 @@ export class DescriptionSuggestion {
   readonly ariaLabel = input("");
   /** Full styling for the plain <input>; no hidden base classes. */
   readonly inputClass = input("");
+  /** Dialogs only: render a textarea; Enter inserts a newline. */
+  readonly multiline = input(false);
+  /** The host's class list, with the fixed `h-*` swapped for an auto-growing
+   *  box when multiline (class order in the stylesheet, not the attribute,
+   *  decides the winner, so the height can't be overridden by appending). */
+  readonly fieldClass = computed(() => {
+    const base = this.inputClass();
+    if (!this.multiline()) return base;
+    // bare h-8/h-9 tokens only: the (?<![\w:-]) lookbehind spares file:h-6,
+    // min-h-24 etc. The class order in the stylesheet, not the attribute,
+    // decides the winner, so the height can't be overridden by appending.
+    return (
+      base.replace(/(?<![\w:-])h-[\d.]+/g, "") + " min-h-24 resize-y"
+    ).trim();
+  });
   /** Jira mode on: a suggestion's key shows next to the project badge / tag chips. */
   readonly showJiraKey = input(false);
   /** Inline row editors swallow the click so the row-level handler never fires. */
@@ -177,7 +212,8 @@ export class DescriptionSuggestion {
     } else if (e.key === "Escape") {
       if (this.showSuggestions()) this.closeList();
       else this.escape.emit();
-    } else if (e.key === "Enter") {
+    } else if (e.key === "Enter" && !this.multiline()) {
+      // multiline: let the textarea insert the newline
       this.enter.emit(
         this.showSuggestions()
           ? this.suggestions()[this.activeSuggestion()]

@@ -1692,7 +1692,7 @@ describe("EntryList", () => {
     expect(
       (
         dlg.querySelector(
-          'input[placeholder="(no description)"]',
+          'input[placeholder="(no description)"], textarea[placeholder="(no description)"]',
         ) as HTMLInputElement
       ).value,
     ).toBe("focus");

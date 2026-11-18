@@ -36,6 +36,7 @@ function entry(
       (textChange)="text.set($event)"
       [history]="history()"
       [showJiraKey]="showJiraKey()"
+      [multiline]="multiline()"
       ariaLabel="Edit description"
       inputClass="w-full"
       [stopClick]="stopClick()"
@@ -52,6 +53,7 @@ class Host {
   readonly history = signal<TimeEntry[]>([]);
   readonly stopClick = signal(false);
   readonly showJiraKey = signal(false);
+  readonly multiline = signal(false);
   picks: unknown[] = [];
   enters: unknown[] = [];
   escapes = 0;
@@ -189,6 +191,42 @@ describe("DescriptionSuggestion", () => {
     expect(document.activeElement).toBe(input);
     expect(input.selectionStart).toBe(0);
     expect(input.selectionEnd).toBe(2);
+  });
+
+  describe("multiline (dialog textarea)", () => {
+    let area: HTMLTextAreaElement;
+    beforeEach(() => {
+      host.multiline.set(true);
+      host.text.set("");
+      fixture.detectChanges();
+      area = root.querySelector("textarea") as HTMLTextAreaElement;
+    });
+
+    it("renders a textarea, not an input, without the fixed height", () => {
+      expect(root.querySelector("input")).toBeNull();
+      expect(area.classList).toContain("min-h-24");
+      expect(area.classList).toContain("resize-y");
+      for (const c of area.classList) {
+        expect(c).not.toMatch(/^h-[\d.]+$/);
+      }
+    });
+
+    it("Enter inserts a newline: no enter emit, text keeps the \n", () => {
+      area.dispatchEvent(new Event("focus"));
+      area.value = "line one\nline two";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      fixture.detectChanges();
+      area.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      fixture.detectChanges();
+      expect(host.enters).toEqual([]);
+      expect(host.text()).toBe("line one\nline two");
+    });
   });
   describe("jira key display (jira mode)", () => {
     beforeEach(() => {

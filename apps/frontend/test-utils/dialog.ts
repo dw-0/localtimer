@@ -32,10 +32,16 @@ export function dialogButton(label: string): HTMLButtonElement {
   return btn;
 }
 
-export function dialogInput(placeholder: string): HTMLInputElement {
-  const el = dialogRoot().querySelector(`input[placeholder="${placeholder}"]`);
+/** Dialog text field by placeholder — an input or the dialog's
+ *  description textarea (multiline mode). */
+export function dialogInput(
+  placeholder: string,
+): HTMLInputElement | HTMLTextAreaElement {
+  const el = dialogRoot().querySelector(
+    `input[placeholder="${placeholder}"], textarea[placeholder="${placeholder}"]`,
+  );
   if (!el) throw new Error(`dialog input "${placeholder}" not found`);
-  return el as HTMLInputElement;
+  return el as HTMLInputElement | HTMLTextAreaElement;
 }
 
 /** Retries `fn` (which may throw) until it succeeds, or times out. */
