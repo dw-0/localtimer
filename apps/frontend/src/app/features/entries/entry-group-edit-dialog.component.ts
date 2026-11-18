@@ -61,7 +61,7 @@ export class EntryGroupEditDialog {
   private readonly ref = inject(BrnDialogRef<void>);
   readonly ctx = injectBrnDialogContext<EntryGroupEditContext>();
   private readonly entries = inject(EntriesService);
-  private readonly store = inject(TimeStore);
+  readonly store = inject(TimeStore);
   private readonly jiraSync = inject(JiraSyncService);
   private readonly settings = inject(AppSettings);
   private readonly jira = inject(JiraService);
