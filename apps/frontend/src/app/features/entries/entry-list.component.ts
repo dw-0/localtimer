@@ -215,13 +215,14 @@ export class EntryList {
     this.list().nativeElement.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  /** New tracking run with this entry's exact description/project/tags. */
+  /** New tracking run with this entry's exact description/project/tags/key. */
   restart(
     description: string,
     tagIds: number[],
     projectId: number | null,
+    jiraKey: string | null,
   ): void {
-    this.timer.start(description, tagIds, projectId);
+    this.timer.start(description, tagIds, projectId, jiraKey ?? "");
   }
 
   /** Right-click on an entry row: remember which entry the shared menu acts on. */

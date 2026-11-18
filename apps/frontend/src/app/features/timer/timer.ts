@@ -103,9 +103,9 @@ export class Timer {
       // stop() resolves only after the old entry is written and the session
       // row cleared; the new start() must land after that, or its session
       // upsert would be wiped by the stale clear(). The row's details take
-      // over, so the restarted run begins without a key (as before).
+      // over — including the Jira key.
       void this.stop().then(() =>
-        this.start(description, tagIds, projectId, ""),
+        this.start(description, tagIds, projectId, jiraKey),
       );
       return;
     }

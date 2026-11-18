@@ -393,7 +393,8 @@
                         [attr.aria-label]="'Start timer with entry details'"
                         (click)="
                           $event.stopPropagation();
-                          restart(g.description, g.tagIds, g.projectId)
+                          restart(g.description, g.tagIds, g.projectId,
+                            g.entries[0].jiraKey)
                         ">
                         <ng-icon name="lucidePlay" class="size-5" />
                       </button>
@@ -443,7 +444,8 @@
                               [attr.aria-label]="'Start timer with entry details'"
                               (click)="
                                 $event.stopPropagation();
-                                restart(e.description, e.tagIds, e.projectId)
+                                restart(e.description, e.tagIds,
+                                  e.projectId, e.jiraKey)
                               ">
                               <ng-icon name="lucidePlay" class="size-5" />
                             </button>
@@ -495,7 +497,8 @@
                       [attr.aria-label]="'Start timer with entry details'"
                       (click)="
                         $event.stopPropagation();
-                        restart(g.description, g.tagIds, g.projectId)
+                        restart(g.description, g.tagIds, g.projectId,
+                          g.entries[0].jiraKey)
                       ">
                       <ng-icon name="lucidePlay" class="size-5" />
                     </button>

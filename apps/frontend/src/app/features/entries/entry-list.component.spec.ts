@@ -2149,6 +2149,9 @@ describe("EntryList", () => {
       1800,
       "ACME",
     );
+    await exec.execute("UPDATE time_entries SET jira_key = 'ACME-42' WHERE id = ?", [
+      entryId,
+    ]);
     await exec.execute(
       "INSERT OR IGNORE INTO tags (label, color) VALUES ('deep', '#3b82f6')",
     );
@@ -2175,6 +2178,7 @@ describe("EntryList", () => {
     expect(r?.description).toBe("replay me");
     expect(r?.projectId).not.toBe(null);
     expect(r?.tagIds).toEqual([tag[0].id]);
+    expect(r?.jiraKey).toBe("ACME-42");
   });
 
   it("renders tag chips with the persisted tag color", async () => {
