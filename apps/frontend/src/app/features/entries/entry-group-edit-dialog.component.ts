@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideInfo } from "@ng-icons/lucide";
+import { lucideInfo, lucideTicket } from "@ng-icons/lucide";
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog";
 import { HlmButton } from "@spartan-ng/helm/button";
 import {
@@ -9,7 +9,7 @@ import {
   HlmDialogTitle,
 } from "@spartan-ng/helm/dialog";
 import { HlmLabel } from "@spartan-ng/helm/label";
-import { EntryGroup } from "../../../data/domain";
+import { EntryGroup, groupRepresentative, jiraSynced } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { isValidJiraKey } from "../../../data/jira-key";
 import {
@@ -46,7 +46,7 @@ export interface EntryGroupEditContext {
   // item and would otherwise keep its min-content width (the nowrap ticket
   // text) and push the whole dialog wider than the panel.
   host: { class: "min-w-0" },
-  providers: [provideIcons({ lucideInfo })],
+  providers: [provideIcons({ lucideInfo, lucideTicket })],
   imports: [
     HlmButton,
     HlmDialogFooter,
@@ -74,6 +74,17 @@ export class EntryGroupEditDialog {
    *  identity), so the first entry's key seeds the field. */
   readonly jiraMode = this.settings.jiraMode;
   readonly jiraKey = signal(this.ctx.group.entries[0].jiraKey ?? "");
+  /** "Log to Jira" for an unsynced group, "Re-log to Jira" for a synced one —
+   *  the group shares one sync state across all its entries (ticket 03/04). */
+  readonly logToJiraLabel = computed(
+    () =>
+      jiraSynced(groupRepresentative(this.ctx.group))
+        ? "Re-log to Jira"
+        : "Log to Jira",
+  );
+  logToJira(): void {
+    void this.jiraSync.openJiraSyncGroup(this.ctx.group);
+  }
 
   readonly desc = signal(this.ctx.group.description);
   readonly tagIds = signal<number[]>([...this.ctx.group.tagIds]);

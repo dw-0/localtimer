@@ -39,18 +39,32 @@
       <!-- the input lives inside app-jira-key-suggestion, which this rule can't see -->
       <label class="flex min-w-0 flex-col gap-1.5">
         <span hlmLabel>Jira key</span>
-        <app-jira-key-suggestion
-          [text]="jiraKey()"
-          (textChange)="onJiraKeyInput($event)"
-          [history]="store.suggestionHistory()"
-          [invalid]="jiraKeyInvalid()"
-          [disabled]="keyLocked()"
-          [inputClass]="keyInputClass"
-          ariaLabel="Jira key"
-          placeholder="(optional)"
-          (pick)="jiraKey.set($event)"
-          (enter)="onJiraKeyEnter($event)"
-          (inputBlur)="onJiraKeyBlur()" />
+        <div class="flex min-w-0 gap-2">
+          <app-jira-key-suggestion
+            class="flex-2 min-w-0"
+            [text]="jiraKey()"
+            (textChange)="onJiraKeyInput($event)"
+            [history]="store.suggestionHistory()"
+            [invalid]="jiraKeyInvalid()"
+            [disabled]="keyLocked()"
+            [inputClass]="keyInputClass"
+            ariaLabel="Jira key"
+            placeholder="(optional)"
+            (pick)="jiraKey.set($event)"
+            (enter)="onJiraKeyEnter($event)"
+            (inputBlur)="onJiraKeyBlur()" />
+          @if (isEdit) {
+            <button
+              hlmBtn
+              variant="ghost"
+              size="sm"
+              class="h-9 flex-1 whitespace-nowrap"
+              (click)="logToJira()">
+              <ng-icon name="lucideTicket" />
+              {{ logToJiraLabel() }}
+            </button>
+          }
+        </div>
       </label>
       <!-- the resolved ticket info on its own line, so the check result
            never overlays the project picker below -->
@@ -225,10 +239,6 @@
           class="text-destructive"
           (click)="confirming.set(true)">
           Delete
-        </button>
-        <button hlmBtn variant="ghost" size="sm" (click)="logToJira()">
-          <ng-icon name="lucideTicket" />
-          {{ logToJiraLabel() }}
         </button>
         <div class="flex-1"></div>
         <button hlmBtn variant="outline" size="sm" (click)="close()">
