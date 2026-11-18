@@ -37,7 +37,9 @@ import {
   dayOf,
   durationHms,
   fromLocalInput,
+  monthOf,
   toLocalInput,
+  weekOf,
 } from "../../core/time";
 import {
   DescriptionSuggestion,
@@ -194,14 +196,26 @@ export class TimerHeader {
         : "Month",
   );
   readonly totalSeconds = computed(() => {
-    switch (this.totalView()) {
-      case "day":
-        return this.store.dayTotal();
-      case "week":
-        return this.store.weekTotal();
-      case "month":
-        return this.store.monthTotal();
-    }
+    const view = this.totalView();
+    const base =
+      view === "day"
+        ? this.store.dayTotal()
+        : view === "week"
+          ? this.store.weekTotal()
+          : this.store.monthTotal();
+    // A run counts into the period its start sits in (the stored entries'
+    // convention); its elapsed seconds make the total live while running.
+    const r = this.timer.running();
+    if (!r) return base;
+    const live = Math.floor(this.timer.elapsed() / 1000);
+    const started = new Date(r.startedAt);
+    const inView =
+      view === "day"
+        ? dayOf(started) === dayOf(new Date())
+        : view === "week"
+          ? weekOf(started) === weekOf(new Date())
+          : monthOf(started) === monthOf(new Date());
+    return base + (inView ? live : 0);
   });
   readonly totalText = computed(() => this.fmtHms(this.totalSeconds() * 1000));
 

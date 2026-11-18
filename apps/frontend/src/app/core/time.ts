@@ -84,6 +84,18 @@ export function dayOf(v: string | Date): string {
   return `${v.getFullYear()}-${pad2(v.getMonth() + 1)}-${pad2(v.getDate())}`;
 }
 
+/** The local Monday YYYY-MM-DD containing v — key of the Mon–Sun week. */
+export function weekOf(v: string | number | Date): string {
+  const d = new Date(v);
+  const monday = new Date(d);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  return dayOf(monday);
+}
+/** The local "YYYY-MM" containing v — key of the calendar month. */
+export function monthOf(v: string | number | Date): string {
+  const d = new Date(v);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+}
 /** A local YYYY-MM-DD day shifted by whole days (calendar-safe). */
 export function dayShift(day: string, delta: number): string {
   const [yy, mm, dd] = day.split("-").map(Number);

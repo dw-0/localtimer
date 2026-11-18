@@ -7,7 +7,7 @@ import { TimeStore } from "../../../data/time-store";
 import { durationHms, toLocalInput, toLocalIso } from "../../core/time";
 import { AppSettings } from "../settings/app-settings";
 import { JiraService } from "../../../data/jira.service";
-import { Timer } from "./timer";
+import { TIMER_CLOCK, Timer } from "./timer";
 import { TimerHeader } from "./timer-header.component";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -32,6 +32,9 @@ function stubMedia(dark = false): void {
 
 let exec: NodeSqliteExecutor;
 let store: TimeStore;
+/** When set, TIMER_CLOCK is frozen on this value (live-total test). */
+let fakeNow: number | null = null;
+const controllableClock = () => fakeNow ?? Date.now();
 
 async function seedTaggedEntry(tagLabel: string): Promise<void> {
   await exec.execute(
@@ -145,10 +148,14 @@ describe("TimerHeader", () => {
 
   beforeEach(async () => {
     stubMedia();
+    fakeNow = null;
     exec = new NodeSqliteExecutor();
     await TestBed.configureTestingModule({
       imports: [TimerHeader],
-      providers: [{ provide: EXECUTOR, useValue: exec }],
+      providers: [
+        { provide: EXECUTOR, useValue: exec },
+        { provide: TIMER_CLOCK, useValue: controllableClock },
+      ],
     }).compileComponents();
     store = TestBed.inject(TimeStore);
     settings = TestBed.inject(AppSettings);
@@ -966,6 +973,42 @@ describe("TimerHeader", () => {
     btn.click();
     fixture.detectChanges();
     expect(label()).toBe(`Day total: ${durationHms(dayS)}`);
+  });
+
+  it("live-updates the total while a run is active and does not double-count on stop", async () => {
+    fakeNow = Date.now();
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('today', ?, 3600)",
+      [toLocalIso(new Date())],
+    );
+
+    const fixture = await createHeader();
+    const el = fixture.nativeElement as HTMLElement;
+    const btn = [...el.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("total:"),
+    ) as HTMLElement;
+    const label = () => btn.textContent?.replace(/\s+/g, " ").trim();
+    const timer = TestBed.inject(Timer);
+
+    expect(label()).toBe(`Day total: ${durationHms(3600)}`);
+
+    timer.start("live");
+    fakeNow += 90_000;
+    timer.tick();
+    fixture.detectChanges();
+    expect(label()).toBe(`Day total: ${durationHms(3600 + 90)}`);
+
+    btn.click(); // → week: the run started today, so it is live there too
+    fixture.detectChanges();
+    expect(label()).toBe(`Week total: ${durationHms(3600 + 90)}`);
+    btn.click();
+    btn.click(); // → day again
+
+    await timer.stop();
+    await flush();
+    fixture.detectChanges();
+    // the run is persisted and live is 0: the total stays continuous
+    expect(label()).toBe(`Day total: ${durationHms(3600 + 90)}`);
   });
 
   it("New entry opens the add dialog seeded with today's append point; Add stays disabled until an end time or duration is set", async () => {

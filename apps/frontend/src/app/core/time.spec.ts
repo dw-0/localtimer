@@ -9,6 +9,8 @@ import {
   durationHms,
   pad2,
   toLocalIso,
+  weekOf,
+  monthOf,
 } from "./time";
 
 describe("durationHms", () => {
@@ -84,6 +86,22 @@ describe("dayOf", () => {
     expect(dayOf(toLocalIso(new Date(2026, 0, 15, 10, 30, 45)))).toBe(
       "2026-01-15",
     );
+  });
+});
+
+describe("weekOf / monthOf", () => {
+  it("keys Mon–Sun weeks by the Monday, accepting Date and epoch ms", () => {
+    // 2026-10-01 is a Thursday; its week starts Monday 2026-09-28
+    expect(weekOf(new Date(2026, 9, 1))).toBe("2026-09-28");
+    expect(weekOf(new Date(2026, 9, 1).getTime())).toBe("2026-09-28");
+    expect(weekOf(new Date(2026, 9, 5))).toBe("2026-10-05"); // Monday itself
+    expect(weekOf(new Date(2026, 9, 11))).toBe("2026-10-05"); // Sunday stays in the week
+    expect(weekOf(new Date(2026, 9, 12))).toBe("2026-10-12"); // next Monday
+  });
+
+  it("keys calendar months by YYYY-MM", () => {
+    expect(monthOf(new Date(2026, 0, 1))).toBe("2026-01");
+    expect(monthOf(new Date(2026, 11, 31))).toBe("2026-12");
   });
 });
 
