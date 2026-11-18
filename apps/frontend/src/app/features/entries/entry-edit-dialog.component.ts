@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideCalendar, lucideTicket } from "@ng-icons/lucide";
+import { lucideCalendar, lucideInfo, lucideTicket } from "@ng-icons/lucide";
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmCalendar } from "@spartan-ng/helm/calendar";
@@ -53,7 +53,7 @@ export interface EntryEditContext {
 
 @Component({
   selector: "app-entry-edit-dialog",
-  providers: [provideIcons({ lucideCalendar, lucideTicket })],
+  providers: [provideIcons({ lucideCalendar, lucideInfo, lucideTicket })],
   imports: [
     HlmButton,
     HlmCalendar,
