@@ -1,4 +1,4 @@
-<div class="flex flex-col gap-4">
+<div class="flex min-w-0 flex-col gap-4">
   <hlm-dialog-header>
     <div hlmDialogTitle>Editing {{ entryCount }} time entries</div>
   </hlm-dialog-header>
@@ -42,7 +42,7 @@
       <!-- the resolved ticket info on its own line, so the check result
            never overlays the project picker below -->
       @if (keyValidation(); as v) {
-        <div class="flex items-center text-xs">
+        <div class="flex min-w-0 items-center text-xs">
           @switch (v.state) {
             @case ("checking") {
               <span class="text-muted-foreground">Checking…</span>

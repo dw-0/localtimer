@@ -53,6 +53,10 @@ export interface EntryEditContext {
 
 @Component({
   selector: "app-entry-edit-dialog",
+  // hlm-dialog-content is a grid container: the component host is the grid
+  // item and would otherwise keep its min-content width (the nowrap ticket
+  // text) and push the whole dialog wider than the panel.
+  host: { class: "min-w-0" },
   providers: [provideIcons({ lucideCalendar, lucideInfo, lucideTicket })],
   imports: [
     HlmButton,
