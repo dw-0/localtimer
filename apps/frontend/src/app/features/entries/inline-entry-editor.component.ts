@@ -138,6 +138,16 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
               >|</span
             >
           }
+          @if (jiraMode() && !subjectKey()) {
+            <span
+              class="shrink-0 rounded px-0.5 text-muted-foreground hover:bg-muted-foreground/20 focus-visible:outline-1"
+              tabindex="0"
+              [attr.aria-label]="'Add Jira key'"
+              (click)="startKeyEdit(); $event.stopPropagation()"
+              (keydown.enter)="startKeyEdit(); $event.stopPropagation()">
+              + Add ticket
+            </span>
+          }
           <span
             class="min-w-0 truncate rounded px-0.5 hover:bg-muted-foreground/20 focus-visible:outline-1"
             tabindex="0"

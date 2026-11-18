@@ -2688,6 +2688,90 @@ describe("EntryList", () => {
       expect(rows).toEqual([{ description: "focus", jira_key: null }]);
     });
 
+    it("inline: '+ Add ticket' suggests existing keys while typing, same as the header input", async () => {
+      settings.setJiraMode(true);
+      await seedEntry(
+        exec,
+        "deploy",
+        isoAt(0, "08:00"),
+        1800,
+        undefined,
+        "TPROJ-7",
+      );
+      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, undefined, null);
+
+      const fixture = await createList();
+      const el = fixture.nativeElement as HTMLElement;
+      const row = [...el.querySelectorAll("[data-entry-row]")].find((r) =>
+        r.textContent?.includes("focus"),
+      ) as HTMLElement;
+      (row.querySelector('[aria-label="Add Jira key"]') as HTMLElement).click();
+      await flush();
+      fixture.detectChanges();
+
+      const key = el.querySelector(
+        'input[aria-label="Jira key"]',
+      ) as HTMLInputElement;
+      key.value = "tpr"; // substring of TPROJ-7
+      key.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+      const options = [
+        ...el.querySelectorAll("ul[role='listbox'] li[role='option']"),
+      ].map((o) => o.textContent?.trim());
+      expect(options).toEqual(["TPROJ-7"]);
+
+      // Enter commits the highlighted suggestion
+      key.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      await flush();
+      fixture.detectChanges();
+      const rows = await exec.select<{
+        description: string;
+        jira_key: string | null;
+      }>("SELECT description, jira_key FROM time_entries");
+      expect(rows).toContainEqual({
+        description: "focus",
+        jira_key: "TPROJ-7",
+      });
+    });
+
+    it("inline: a keyless row shows '+ Add ticket' (mode on only); clicking it opens the key editor and a typed key persists", async () => {
+      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600, undefined, null);
+
+      const fixture = await createList();
+      const el = fixture.nativeElement as HTMLElement;
+      // mode off: no affordance at all
+      expect(el.querySelector('[aria-label="Add Jira key"]')).toBeNull();
+
+      settings.setJiraMode(true);
+      fixture.detectChanges();
+      const add = el.querySelector(
+        '[aria-label="Add Jira key"]',
+      ) as HTMLElement;
+      expect(add.textContent?.trim()).toBe("+ Add ticket");
+
+      (add as HTMLElement).click();
+      await flush();
+      fixture.detectChanges();
+      const key = el.querySelector(
+        'input[aria-label="Jira key"]',
+      ) as HTMLInputElement;
+      expect(key).toBeTruthy();
+      expect(key.value).toBe("");
+
+      key.value = "abc-9";
+      key.dispatchEvent(new Event("input"));
+      key.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      await flush();
+      fixture.detectChanges();
+      expect(await exec.select("SELECT jira_key FROM time_entries")).toEqual([
+        { jira_key: "ABC-9" },
+      ]);
+      // the display now shows the key span, the affordance is gone
+      expect(el.querySelector('[aria-label="Edit Jira key"]')).toBeTruthy();
+      expect(el.querySelector('[aria-label="Add Jira key"]')).toBeNull();
+    });
+
     it("inline: the key editor suggests existing keys; ArrowDown + Enter commits the highlighted one UPPERCASE", async () => {
       settings.setJiraMode(true);
       await seedEntry(
