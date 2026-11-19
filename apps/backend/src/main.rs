@@ -105,6 +105,19 @@ async fn jira_validate_issue(
 ) -> Result<localtimer::jira::IssueSummary, localtimer::jira::JiraError> {
     localtimer::jira::validate_issue(&app.config().identifier, &base, &key).await
 }
+// GET /rest/api/2/search for the issues assigned to the connected user
+// (jql = assignee = currentUser() ORDER BY updated DESC, maxResults capped
+// at 100 server-side). Fresh on every call — the frontend caches.
+#[tauri::command]
+async fn jira_search_issues(
+    app: AppHandle,
+    base: String,
+    start_at: u32,
+    max_results: u32,
+) -> Result<localtimer::jira::SearchPage, localtimer::jira::JiraError> {
+    localtimer::jira::search_issues(&app.config().identifier, &base, start_at, max_results).await
+}
+
 // POST /rest/api/2/issue/{key}/worklog — the manual sync (ticket 03). The
 // frontend reformats the entry's start to the device local-timezone ISO shape
 // and passes the duration in seconds (its domain unit). The returned worklog
@@ -352,8 +365,8 @@ fn main() {
         )
         .invoke_handler(tauri::generate_handler![
             db_name, db_transaction, jira_save_pat, jira_pat_status, jira_delete_pat,
-            jira_test_connection, jira_validate_issue, jira_add_worklog, jira_update_worklog,
-            jira_delete_worklog, jira_get_avatar
+            jira_test_connection, jira_validate_issue, jira_search_issues,
+            jira_add_worklog, jira_update_worklog, jira_delete_worklog, jira_get_avatar
         ])
         .setup(|app| {
             create_main_window(app.handle())?;

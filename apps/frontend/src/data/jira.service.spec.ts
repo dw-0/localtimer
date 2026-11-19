@@ -7,6 +7,8 @@ import {
   JiraErrorKind,
   JiraService,
   JiraUser,
+  SearchIssue,
+  SearchPage,
   floorWorklogSeconds,
   isJiraError,
 } from "./jira.service";
@@ -83,6 +85,50 @@ describe("JiraService (command mapping)", () => {
       base: "https://x/jira",
       key: "TPROJ-6023",
     });
+  });
+
+  it("searchIssues wraps jira_search_issues with base, startAt, and maxResults", async () => {
+    const issue: SearchIssue = {
+      key: "TPROJ-6023",
+      summary: "Scan migration rollout",
+      status: "To Do",
+      created: "2026-02-10T08:00:00.000+0100",
+      updated: "2026-02-10T09:00:00.000+0100",
+      issueType: "Task",
+      projectKey: "TPROJ",
+      projectName: "Timer Project",
+    };
+    const page: SearchPage = {
+      total: 2,
+      startAt: 0,
+      maxResults: 100,
+      issues: [issue],
+    };
+    mockInvoke.mockResolvedValue(page);
+    await expect(
+      service.searchIssues("https://x/jira", 0, 100),
+    ).resolves.toEqual(page);
+    expect(mockInvoke).toHaveBeenCalledWith("jira_search_issues", {
+      base: "https://x/jira",
+      startAt: 0,
+      maxResults: 100,
+    });
+  });
+
+  it("searchIssues resolves a zero page for an empty result", async () => {
+    const empty: SearchPage = { total: 0, startAt: 0, maxResults: 100, issues: [] };
+    mockInvoke.mockResolvedValue(empty);
+    await expect(service.searchIssues("https://x/jira", 0, 100)).resolves.toEqual(
+      empty,
+    );
+  });
+
+  it("searchIssues rethrows the structured Jira error (e.g. PAT 401)", async () => {
+    const err = jiraError("invalidPat");
+    mockInvoke.mockRejectedValue(err);
+    await expect(
+      service.searchIssues("https://x/jira", 0, 100),
+    ).rejects.toEqual(err);
   });
 
   it("addWorklog wraps jira_add_worklog with base, key, and the worklog fields", async () => {

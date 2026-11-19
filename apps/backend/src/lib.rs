@@ -256,6 +256,32 @@ pub mod jira {
         pub issue_type: Option<String>,
         pub status: Option<String>,
     }
+
+    /// One assigned issue from `jira_search_issues` (GET `/search`): raw
+    /// ISO timestamps, the UI formats.
+    #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+    #[serde(rename_all = "camelCase")]
+    pub struct SearchIssue {
+        pub key: String,
+        pub summary: Option<String>,
+        pub status: Option<String>,
+        pub created: Option<String>,
+        pub updated: Option<String>,
+        pub issue_type: Option<String>,
+        pub project_key: Option<String>,
+        pub project_name: Option<String>,
+    }
+
+    /// One page of `/search` results; `total` is Jira's grand total
+    /// (page count = `ceil(total / maxResults)`).
+    #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+    #[serde(rename_all = "camelCase")]
+    pub struct SearchPage {
+        pub total: u64,
+        pub start_at: u32,
+        pub max_results: u32,
+        pub issues: Vec<SearchIssue>,
+    }
     /// Result of the worklog POST (`jira_add_worklog`): the ids Jira returns
     /// on the created worklog. Both are stored on the local entry — the
     /// worklog id + issue key drive the re-log / remove endpoints (ticket 04).
@@ -388,10 +414,6 @@ pub mod jira {
             issuetype: Option<Named>,
             status: Option<Named>,
         }
-        #[derive(Deserialize)]
-        struct Named {
-            name: Option<String>,
-        }
         let i: Issue =
             serde_json::from_value(value.clone()).map_err(|_| JiraError::new(JiraErrorKind::Server))?;
         let fields = i.fields.unwrap_or(Fields {
@@ -426,6 +448,135 @@ pub mod jira {
         let url = format!("{base}/rest/api/{API_VERSION}/issue/{key}");
         let value = get_json(client(), &url, &pat, Endpoint::Issue).await?;
         parse_issue(&value)
+    }
+
+    /// A Jira resource carrying `{id, name}` (status, issueType, ...).
+    #[derive(Deserialize)]
+    struct Named {
+        name: Option<String>,
+    }
+
+    /// The "assigned to me" JQL, newest-updated first. Built in Rust so the
+    /// frontend never assembles JQL; a server 400 would be our bug.
+    pub const JQL_ASSIGNED: &str = "assignee = currentUser() ORDER BY updated DESC";
+
+    /// The fields the suggestions need — nothing else is requested.
+    const SEARCH_FIELDS: &str = "created,updated,summary,status,issuetype,project";
+
+    /// The server-side cap for `maxResults` on `/search` (Cloud and DC); we
+    /// clamp before sending instead of trusting the server.
+    pub const MAX_SEARCH_RESULTS: u32 = 100;
+
+    /// Clamp a requested page size into `[1, MAX_SEARCH_RESULTS]` (pure).
+    pub fn cap_max_results(max_results: u32) -> u32 {
+        max_results.clamp(1, MAX_SEARCH_RESULTS)
+    }
+
+    /// Percent-encode the characters JQL needs in a query string
+    /// (space, `=`); JQL's parentheses are legal in queries (pure).
+    pub fn encode_query(value: &str) -> String {
+        let mut out = String::with_capacity(value.len());
+        for c in value.chars() {
+            match c {
+                ' ' => out.push_str("%20"),
+                '=' => out.push_str("%3D"),
+                _ => out.push(c),
+            }
+        }
+        out
+    }
+
+    /// Full `/search` URL for the assigned-issues page (pure — testable
+    /// without network).
+    pub fn search_url(base: &str, start_at: u32, max_results: u32) -> String {
+        format!(
+            "{base}/rest/api/{API_VERSION}/search?jql={}&fields={}&startAt={start_at}&maxResults={max_results}",
+            encode_query(JQL_ASSIGNED),
+            SEARCH_FIELDS,
+        )
+    }
+
+    /// Parse one `/search` page (pure — testable without network). v3 can
+    /// report `total: -1` (unknown) — clamp negatives to 0.
+    pub fn parse_search_page(value: &serde_json::Value) -> Result<SearchPage, JiraError> {
+        #[derive(Deserialize)]
+        struct RawPage {
+            #[serde(rename = "startAt")]
+            start_at: Option<u64>,
+            #[serde(rename = "maxResults")]
+            max_results: Option<u64>,
+            total: Option<i64>,
+            issues: Option<Vec<RawIssue>>,
+        }
+        #[derive(Deserialize)]
+        struct RawIssue {
+            key: String,
+            fields: Option<RawFields>,
+        }
+        #[derive(Deserialize)]
+        struct RawFields {
+            summary: Option<String>,
+            issuetype: Option<Named>,
+            status: Option<Named>,
+            created: Option<String>,
+            updated: Option<String>,
+            project: Option<RawProject>,
+        }
+        #[derive(Deserialize)]
+        struct RawProject {
+            key: Option<String>,
+            name: Option<String>,
+        }
+        let page: RawPage =
+            serde_json::from_value(value.clone()).map_err(|_| JiraError::new(JiraErrorKind::Server))?;
+        let issues = page
+            .issues
+            .unwrap_or_default()
+            .into_iter()
+            .map(|i| {
+                let fields = i.fields.unwrap_or(RawFields {
+                    summary: None,
+                    issuetype: None,
+                    status: None,
+                    created: None,
+                    updated: None,
+                    project: None,
+                });
+                SearchIssue {
+                    key: i.key,
+                    summary: fields.summary,
+                    status: fields.status.and_then(|n| n.name),
+                    created: fields.created,
+                    updated: fields.updated,
+                    issue_type: fields.issuetype.and_then(|n| n.name),
+                    project_key: fields.project.as_ref().and_then(|p| p.key.clone()),
+                    project_name: fields.project.as_ref().and_then(|p| p.name.clone()),
+                }
+            })
+            .collect();
+        Ok(SearchPage {
+            total: page.total.unwrap_or(0).max(0) as u64,
+            start_at: page.start_at.unwrap_or(0) as u32,
+            max_results: page.max_results.unwrap_or(MAX_SEARCH_RESULTS as u64) as u32,
+            issues,
+        })
+    }
+
+    /// `jira_search_issues`: GET `/search` for the issues assigned to the
+    /// connected user, newest-updated first. Fresh on every call (no cache
+    /// here — caching is the frontend's job). Empty result = 200 with
+    /// `issues: []`, `total: 0`. PAT read from the keychain in Rust.
+    pub async fn search_issues(
+        service: &str,
+        base: &str,
+        start_at: u32,
+        max_results: u32,
+    ) -> Result<SearchPage, JiraError> {
+        let base = normalize_base(base)?;
+        let pat = read_pat(service)?;
+        let url = search_url(&base, start_at, cap_max_results(max_results));
+        let value = get_json(client(), &url, &pat, Endpoint::Connection).await?;
+        parse_search_page(&value)
     }
     /// POST with Bearer PAT; `Ok(value)` on 2xx, `Err(JiraError)` mapped from
     /// the status code otherwise. Never inspects or reports the body of a
@@ -1035,6 +1186,116 @@ pub mod jira {
             );
             // No avatar on the profile → no candidates at all.
             assert_eq!(avatar_candidates(&serde_json::json!({"name": "U"}), Some(&list)), Vec::<String>::new());
+        }
+
+        #[test]
+        fn search_url_encodes_the_jql_and_joins_the_fields() {
+            let url = search_url(
+                "https://jira.example.com",
+                0,
+                100,
+            );
+            assert_eq!(
+                url,
+                "https://jira.example.com/rest/api/2/search?jql=assignee%20%3D%20currentUser()%20ORDER%20BY%20updated%20DESC&fields=created,updated,summary,status,issuetype,project&startAt=0&maxResults=100"
+            );
+            let url = search_url("https://jira.example.com", 100, 50);
+            assert!(url.ends_with("startAt=100&maxResults=50"));
+        }
+
+        #[test]
+        fn cap_max_results_clamps_to_the_server_limit() {
+            assert_eq!(cap_max_results(0), 1);
+            assert_eq!(cap_max_results(50), 50);
+            assert_eq!(cap_max_results(100), 100);
+            assert_eq!(cap_max_results(500), 100);
+        }
+
+        #[test]
+        fn encodes_the_characters_jql_needs() {
+            assert_eq!(encode_query(JQL_ASSIGNED), "assignee%20%3D%20currentUser()%20ORDER%20BY%20updated%20DESC");
+        }
+
+        #[test]
+        fn parses_a_search_page_from_the_live_instance_shape() {
+            let value: serde_json::Value = serde_json::from_str(
+                r#"{
+                    "startAt": 0,
+                    "maxResults": 100,
+                    "total": 2,
+                    "issues": [
+                        {
+                            "id": "20004",
+                            "key": "TPROJ-6023",
+                            "fields": {
+                                "summary": "Scan migration rollout",
+                                "issuetype": {"id": "10002", "name": "Task"},
+                                "status": {"id": "1", "name": "To Do"},
+                                "created": "2026-02-10T08:00:00.000+0100",
+                                "updated": "2026-02-10T09:00:00.000+0100",
+                                "project": {"id": 10000, "key": "TPROJ", "name": "Timer Project"}
+                            }
+                        },
+                        {
+                            "id": "20005",
+                            "key": "TPROJ-6024",
+                            "fields": {"summary": "Nothing else"}
+                        }
+                    ]
+                }"#,
+            )
+            .unwrap();
+            let page = parse_search_page(&value).unwrap();
+            assert_eq!(page.total, 2);
+            assert_eq!(page.start_at, 0);
+            assert_eq!(page.max_results, 100);
+            assert_eq!(page.issues.len(), 2);
+            let first = &page.issues[0];
+            assert_eq!(first.key, "TPROJ-6023");
+            assert_eq!(first.summary.as_deref(), Some("Scan migration rollout"));
+            assert_eq!(first.status.as_deref(), Some("To Do"));
+            assert_eq!(first.issue_type.as_deref(), Some("Task"));
+            assert_eq!(first.created.as_deref(), Some("2026-02-10T08:00:00.000+0100"));
+            assert_eq!(first.updated.as_deref(), Some("2026-02-10T09:00:00.000+0100"));
+            assert_eq!(first.project_key.as_deref(), Some("TPROJ"));
+            assert_eq!(first.project_name.as_deref(), Some("Timer Project"));
+            // Sparse fields stay null — the UI must tolerate that.
+            let second = &page.issues[1];
+            assert_eq!(second.key, "TPROJ-6024");
+            assert_eq!(second.status, None);
+            assert_eq!(second.created, None);
+            assert_eq!(second.project_key, None);
+        }
+
+        #[test]
+        fn an_empty_search_result_is_a_zero_page() {
+            let value: serde_json::Value =
+                serde_json::json!({"startAt": 0, "maxResults": 100, "total": 0, "issues": []});
+            let page = parse_search_page(&value).unwrap();
+            assert_eq!(page.total, 0);
+            assert!(page.issues.is_empty());
+        }
+
+        #[test]
+        fn a_negative_total_is_clamped_to_zero() {
+            // API v3 may report total: -1 (unknown); we must not surface it.
+            let value: serde_json::Value =
+                serde_json::json!({"startAt": 0, "maxResults": 50, "total": -1, "issues": []});
+            let page = parse_search_page(&value).unwrap();
+            assert_eq!(page.total, 0);
+            assert_eq!(page.max_results, 50);
+        }
+
+        #[test]
+        fn an_unparseable_search_response_maps_to_a_server_error() {
+            let v: serde_json::Value = serde_json::json!({"noIssuesHere": true});
+            // issues defaults to empty, so a bare object is a zero page —
+            // the error case is a structurally wrong response.
+            let page = parse_search_page(&v).unwrap();
+            assert_eq!(page.total, 0);
+            assert!(page.issues.is_empty());
+            let v: serde_json::Value = serde_json::json!("just a string");
+            assert_eq!(parse_search_page(&v).unwrap_err().kind, JiraErrorKind::Server);
         }
     }
 }

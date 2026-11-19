@@ -43,6 +43,28 @@ export type JiraKeyValidation =
   | { state: "ok"; summary: string; status: string }
   | { state: "notfound" }
   | { state: "error" };
+/**
+ * One assigned issue from GET /rest/api/2/search (the "assigned to me"
+ * suggestions). Raw ISO timestamps — the UI formats.
+ */
+export interface SearchIssue {
+  key: string;
+  summary: string | null;
+  status: string | null;
+  created: string | null;
+  updated: string | null;
+  issueType: string | null;
+  projectKey: string | null;
+  projectName: string | null;
+}
+
+/** One page of search results; `total` is Jira's grand total. */
+export interface SearchPage {
+  total: number;
+  startAt: number;
+  maxResults: number;
+  issues: SearchIssue[];
+}
 /** The worklog body the sync dialog sends (design §3). */
 export interface WorklogInput {
   /** Jira ISO shape, device local timezone: YYYY-MM-DDTHH:mm:ss.SSS±zzzz. */
@@ -143,6 +165,20 @@ export class JiraService {
    */
   testConnection(base: string): Promise<JiraUser> {
     return invoke<JiraUser>("jira_test_connection", { base });
+  }
+
+  /**
+   * GET /search for the issues assigned to the connected user, newest
+   * updated first. Fresh on every call (no backend cache). `maxResults`
+   * is clamped to 100 in Rust — the server's per-page cap. An empty
+   * result resolves to a zero page (`total: 0`, `issues: []`).
+   */
+  searchIssues(
+    base: string,
+    startAt: number,
+    maxResults: number,
+  ): Promise<SearchPage> {
+    return invoke<SearchPage>("jira_search_issues", { base, startAt, maxResults });
   }
 
   /**
