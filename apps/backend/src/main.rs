@@ -359,6 +359,12 @@ fn main() {
                             sql: include_str!("../../../migrations/0008_jira_issues.sql"),
                             kind: tauri_plugin_sql::MigrationKind::Up,
                         },
+                        tauri_plugin_sql::Migration {
+                            version: 9,
+                            description: "snapshot cache of the user's assigned jira issues (assigned flag, no eviction)",
+                            sql: include_str!("../../../migrations/0009_jira_assigned_issues.sql"),
+                            kind: tauri_plugin_sql::MigrationKind::Up,
+                        },
                     ],
                 )
                 .build(),

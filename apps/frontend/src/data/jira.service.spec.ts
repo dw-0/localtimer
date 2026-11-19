@@ -9,6 +9,7 @@ import {
   JiraUser,
   SearchIssue,
   SearchPage,
+  assignedSnapshotStatements,
   floorWorklogSeconds,
   isJiraError,
 } from "./jira.service";
@@ -29,6 +30,20 @@ jest.mock("@tauri-apps/api/core", () => ({
 }));
 
 const mockInvoke = invoke as jest.Mock;
+
+/**
+ * Jira mode is the persistence gate (ticket 02); the settings table is the
+ * truth the service reads, so the specs set it there.
+ */
+async function setJiraMode(
+  exec: NodeSqliteExecutor,
+  enabled: boolean,
+): Promise<void> {
+  await exec.execute(
+    "INSERT INTO settings (key, value) VALUES ('jiraMode', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    [enabled ? "1" : "0"],
+  );
+}
 
 const USER: JiraUser = {
   name: "jdoe",
@@ -435,6 +450,7 @@ describe("JiraService issueValidation (ticket 05)", () => {
   });
 
   it("persists the resolved identity on success (jira_issues upsert)", async () => {
+    await setJiraMode(exec, true); // the persistence gate requires Jira mode
     connected({
       key: "TPROJ-1234",
       summary: "Login kaputt",
@@ -461,6 +477,7 @@ describe("JiraService issueValidation (ticket 05)", () => {
   });
 
   it("cachedIssue returns the persisted identity for a known key", async () => {
+    await setJiraMode(exec, true); // the persistence gate requires Jira mode
     await exec.execute(
       "INSERT INTO jira_issues (issue_key, summary, status, fetched_at) VALUES (?, ?, ?, ?)",
       ["TPROJ-7", "Cached summary", "Done", "2026-01-01T00:00:00.000Z"],
@@ -475,5 +492,192 @@ describe("JiraService issueValidation (ticket 05)", () => {
   it("cachedIssue returns null for an unknown or empty key", async () => {
     await expect(service.cachedIssue("TPROJ-404")).resolves.toBeNull();
     await expect(service.cachedIssue("")).resolves.toBeNull();
+  });
+});
+
+describe("JiraService assigned issues (ticket 02)", () => {
+  let service: JiraService;
+  let exec: NodeSqliteExecutor;
+
+  beforeEach(async () => {
+    mockInvoke.mockReset();
+    ({ service, exec } = await jiraService());
+  });
+
+  const seed = (key: string, updated: string | null, assigned = 1) =>
+    exec.execute(
+      "INSERT INTO jira_assigned_issues (issue_key, summary, status, project_key, updated, fetched_at, assigned) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [key, `Summary ${key}`, "To Do", null, updated, "2026-01-01T00:00:00.000Z", assigned],
+    );
+
+  const issue = (key: string, updated: string | null): SearchIssue => ({
+    key,
+    summary: `Fresh ${key}`,
+    status: "Done",
+    created: null,
+    updated,
+    issueType: null,
+    projectKey: "TPROJ",
+    projectName: null,
+  });
+
+  it("a complete fetch upserts the seen keys and clears the absent ones", async () => {
+    await setJiraMode(exec, true);
+    await seed("TPROJ-1", "2026-01-01T00:00:00.000Z");
+    await seed("TPROJ-2", "2026-01-02T00:00:00.000Z");
+    await seed("TPROJ-3", "2026-01-03T00:00:00.000Z");
+    mockInvoke.mockResolvedValue({
+      total: 2,
+      startAt: 0,
+      maxResults: 100,
+      issues: [issue("TPROJ-1", "2026-02-01T00:00:00.000Z"), issue("TPROJ-2", "2026-02-02T00:00:00.000Z")],
+    });
+    await service.refreshAssignedIssues("https://x");
+    const rows = await exec.select<{ issue_key: string; assigned: number; summary: string; status: string; updated: string | null }>(
+      "SELECT issue_key, assigned, summary, status, updated FROM jira_assigned_issues ORDER BY issue_key",
+    );
+    expect(rows).toEqual([
+      { issue_key: "TPROJ-1", assigned: 1, summary: "Fresh TPROJ-1", status: "Done", updated: "2026-02-01T00:00:00.000Z" },
+      { issue_key: "TPROJ-2", assigned: 1, summary: "Fresh TPROJ-2", status: "Done", updated: "2026-02-02T00:00:00.000Z" },
+      // no longer assigned: flag cleared, but the row is never evicted
+      { issue_key: "TPROJ-3", assigned: 0, summary: "Summary TPROJ-3", status: "To Do", updated: "2026-01-03T00:00:00.000Z" },
+    ]);
+  });
+
+  it("a partial fetch (fetched < total) never touches the absent keys", async () => {
+    await setJiraMode(exec, true);
+    await seed("TPROJ-1", "2026-01-01T00:00:00.000Z");
+    await seed("TPROJ-2", "2026-01-02T00:00:00.000Z");
+    // The writer's partial branch (defensive: Jira drifts mid-fetch) — the
+    // refresh loop itself always pages to the total.
+    await exec.transaction(
+      assignedSnapshotStatements([issue("TPROJ-1", "2026-02-01T00:00:00.000Z")], false, "2026-02-01T00:00:00.000Z"),
+    );
+    const rows = await exec.select<{ issue_key: string; assigned: number }>(
+      "SELECT issue_key, assigned FROM jira_assigned_issues ORDER BY issue_key",
+    );
+    expect(rows).toEqual([
+      { issue_key: "TPROJ-1", assigned: 1 },
+      { issue_key: "TPROJ-2", assigned: 1 }, // untouched, not evicted
+    ]);
+  });
+
+  it("a complete but empty fetch clears every key (nothing assigned anymore)", async () => {
+    await setJiraMode(exec, true);
+    await seed("TPROJ-1", "2026-01-01T00:00:00.000Z");
+    await seed("TPROJ-2", "2026-01-02T00:00:00.000Z");
+    mockInvoke.mockResolvedValue({ total: 0, startAt: 0, maxResults: 100, issues: [] });
+    await expect(service.refreshAssignedIssues("https://x")).resolves.toEqual([]);
+    expect(mockInvoke).toHaveBeenCalledTimes(1); // no second page for an empty result
+    const rows = await exec.select<{ issue_key: string; assigned: number }>(
+      "SELECT issue_key, assigned FROM jira_assigned_issues ORDER BY issue_key",
+    );
+    expect(rows).toEqual([
+      { issue_key: "TPROJ-1", assigned: 0 },
+      { issue_key: "TPROJ-2", assigned: 0 },
+    ]);
+  });
+
+  it("fetches every page until the total is covered", async () => {
+    await setJiraMode(exec, true);
+    const all = Array.from({ length: 150 }, (_, i) => issue(`TPROJ-${i + 1}`, "2026-01-01T00:00:00.000Z"));
+    const pages: SearchPage[] = [
+      { total: 150, startAt: 0, maxResults: 100, issues: all.slice(0, 100) },
+      { total: 150, startAt: 100, maxResults: 100, issues: all.slice(100) },
+    ];
+    let i = 0;
+    mockInvoke.mockImplementation((cmd: string) =>
+      cmd === "jira_search_issues" ? Promise.resolve(pages[i++]) : Promise.resolve(undefined),
+    );
+    await expect(service.refreshAssignedIssues("https://x")).resolves.toEqual(all);
+    expect(mockInvoke).toHaveBeenNthCalledWith(1, "jira_search_issues", { base: "https://x", startAt: 0, maxResults: 100 });
+    expect(mockInvoke).toHaveBeenNthCalledWith(2, "jira_search_issues", { base: "https://x", startAt: 100, maxResults: 100 });
+    const count = await exec.select<{ n: number }>("SELECT COUNT(*) AS n FROM jira_assigned_issues WHERE assigned = 1");
+    expect(count[0].n).toBe(150);
+  });
+
+  it("loadAssignedIssues: assigned only, updated DESC, top 5 by default", async () => {
+    await setJiraMode(exec, true);
+    for (let n = 1; n <= 6; n++) {
+      await seed(`TPROJ-${n}`, `2026-01-0${n}T00:00:00.000Z`);
+    }
+    await seed("TPROJ-0", "2026-01-10T00:00:00.000Z", 0); // not assigned: invisible
+    const rows = await service.loadAssignedIssues();
+    expect(rows.map((r) => r.issueKey)).toEqual(["TPROJ-6", "TPROJ-5", "TPROJ-4", "TPROJ-3", "TPROJ-2"]);
+    expect(rows[0]).toEqual({
+      issueKey: "TPROJ-6",
+      summary: "Summary TPROJ-6",
+      status: "To Do",
+      projectKey: null,
+      updated: "2026-01-06T00:00:00.000Z",
+      fetchedAt: "2026-01-01T00:00:00.000Z",
+    });
+  });
+
+  it("gate: mode off — no read, no write, the data stays put", async () => {
+    await setJiraMode(exec, false);
+    await seed("TPROJ-1", "2026-01-01T00:00:00.000Z");
+    expect(await service.loadAssignedIssues()).toEqual([]);
+    expect(await service.refreshAssignedIssues("https://x")).toEqual([]);
+    expect(mockInvoke).not.toHaveBeenCalled(); // no Jira round-trip
+    const rows = await exec.select<{ assigned: number }>("SELECT assigned FROM jira_assigned_issues WHERE issue_key = 'TPROJ-1'");
+    expect(rows).toEqual([{ assigned: 1 }]); // not cleared, not evicted
+    await expect(service.cachedIssue("TPROJ-1")).resolves.toBeNull(); // reads gated too
+  });
+
+  it("gate: issueValidation does not write jira_issues when mode is off", async () => {
+    await setJiraMode(exec, false);
+    mockInvoke.mockImplementation((cmd: string) =>
+      cmd === "jira_pat_status"
+        ? Promise.resolve({ connected: true, last4: "7890" })
+        : Promise.resolve({ key: "TPROJ-9", summary: "S", issueType: null, status: "To Do" }),
+    );
+    await expect(service.issueValidation("https://x", "TPROJ-9")).resolves.toEqual({
+      state: "ok",
+      summary: "S",
+      status: "To Do",
+    });
+    await new Promise((r) => setTimeout(r, 0)); // the (gated) write is fire-and-forget
+    const rows = await exec.select<unknown>("SELECT issue_key FROM jira_issues");
+    expect(rows).toEqual([]);
+  });
+
+  it("stale-while-revalidate: the cache resolves first, the fresh fetch in parallel", async () => {
+    await setJiraMode(exec, true);
+    await seed("TPROJ-1", "2026-01-01T00:00:00.000Z");
+    let resolveFetch!: (page: SearchPage) => void;
+    mockInvoke.mockImplementation((cmd: string) =>
+      cmd === "jira_search_issues"
+        ? new Promise<SearchPage>((res) => {
+            resolveFetch = res;
+          })
+        : Promise.resolve(undefined),
+    );
+    const swr = service.swrAssignedIssues("https://x");
+    // stale: the cached head-list, available while the fetch is still in flight
+    const stale = await swr.stale;
+    expect(stale).toEqual([
+      { issueKey: "TPROJ-1", summary: "Summary TPROJ-1", status: "To Do", projectKey: null, updated: "2026-01-01T00:00:00.000Z", fetchedAt: "2026-01-01T00:00:00.000Z" },
+    ]);
+    await expect(Promise.race([swr.revalidate, Promise.resolve("pending")])).resolves.toBe("pending");
+    const fresh = issue("TPROJ-1", "2026-02-01T00:00:00.000Z");
+    resolveFetch({ total: 1, startAt: 0, maxResults: 100, issues: [fresh] });
+    await expect(swr.revalidate).resolves.toEqual([fresh]);
+    expect(await service.loadAssignedIssues()).toEqual([
+      { issueKey: "TPROJ-1", summary: "Fresh TPROJ-1", status: "Done", projectKey: "TPROJ", updated: "2026-02-01T00:00:00.000Z", fetchedAt: expect.any(String) },
+    ]);
+  });
+
+  it("stale-while-revalidate: a failed fetch leaves the cache standing", async () => {
+    await setJiraMode(exec, true);
+    await seed("TPROJ-1", "2026-01-01T00:00:00.000Z");
+    mockInvoke.mockRejectedValue(jiraError("network"));
+    const swr = service.swrAssignedIssues("https://x");
+    await expect(swr.stale).resolves.toEqual([
+      { issueKey: "TPROJ-1", summary: "Summary TPROJ-1", status: "To Do", projectKey: null, updated: "2026-01-01T00:00:00.000Z", fetchedAt: "2026-01-01T00:00:00.000Z" },
+    ]);
+    await expect(swr.revalidate).rejects.toEqual(jiraError("network"));
+    const rows = await service.loadAssignedIssues(); // offline: cache intact
+    expect(rows.map((r) => r.issueKey)).toEqual(["TPROJ-1"]);
   });
 });

@@ -1,7 +1,8 @@
 import { Injectable, inject } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
-import { EXECUTOR } from "./executor";
+import { type BatchStatement, EXECUTOR } from "./executor";
 import { normalizeJiraKey } from "./jira-key";
+import { SettingsService } from "./settings.service";
 
 /**
  * Jira REST connection (Phase 1). All HTTP runs in the Rust backend — the
@@ -64,6 +65,68 @@ export interface SearchPage {
   startAt: number;
   maxResults: number;
   issues: SearchIssue[];
+}
+/** One row of `jira_assigned_issues` — the snapshot cache of assigned issues. */
+export interface AssignedIssue {
+  issueKey: string;
+  summary: string;
+  status: string;
+  projectKey: string | null;
+  /** Jira ISO timestamp, or null when Jira had none. */
+  updated: string | null;
+  fetchedAt: string;
+}
+/**
+ * The one writer SQL for `jira_assigned_issues` (ticket 02): a statement
+ * batch that upserts the seen keys with `assigned = 1` (+ fresh
+ * summary/status/project/updated/fetched_at), and — only when `complete`
+ * (the fetch covered the whole result, fetched_count >= total) — clears
+ * `assigned = 0` for the keys that fell out of it. A partial fetch never
+ * touches absent keys (no eviction); a complete-but-empty fetch clears
+ * everything (the user has nothing assigned anymore).
+ */
+export function assignedSnapshotStatements(
+  issues: SearchIssue[],
+  complete: boolean,
+  fetchedAt: string,
+): BatchStatement[] {
+  const statements: BatchStatement[] = [];
+  if (issues.length > 0) {
+    const values = issues.map(() => "(?, ?, ?, ?, ?, ?, 1)").join(", ");
+    const params = issues.flatMap((i) => [
+      i.key,
+      i.summary ?? "",
+      i.status ?? "",
+      i.projectKey,
+      i.updated,
+      fetchedAt,
+    ]);
+    statements.push({
+      sql: `INSERT INTO jira_assigned_issues (issue_key, summary, status, project_key, updated, fetched_at, assigned)
+             VALUES ${values}
+             ON CONFLICT(issue_key) DO UPDATE SET
+               summary = excluded.summary,
+               status = excluded.status,
+               project_key = excluded.project_key,
+               updated = excluded.updated,
+               fetched_at = excluded.fetched_at,
+               assigned = 1`,
+      params,
+    });
+  }
+  if (complete) {
+    if (issues.length === 0) {
+      statements.push({ sql: "UPDATE jira_assigned_issues SET assigned = 0" });
+    } else {
+      const notIn = issues.map(() => "?").join(", ");
+      statements.push({
+        sql: `UPDATE jira_assigned_issues SET assigned = 0
+              WHERE issue_key NOT IN (${notIn})`,
+        params: issues.map((i) => i.key),
+      });
+    }
+  }
+  return statements;
 }
 /** The worklog body the sync dialog sends (design §3). */
 export interface WorklogInput {
@@ -146,6 +209,17 @@ export function isJiraError(err: unknown): err is JiraError {
 @Injectable({ providedIn: "root" })
 export class JiraService {
   private readonly exec = inject(EXECUTOR);
+  private readonly settings = inject(SettingsService);
+
+  /**
+   * The Jira persistence gate (ticket 02): the active Jira mode is the
+   * mandatory precondition for every read/write of the Jira storage
+   * (`jira_issues` as well as `jira_assigned_issues`). Mode off ⇒ the
+   * tables stay untouched — data remains, nothing is cleared.
+   */
+  private async persistenceEnabled(): Promise<boolean> {
+    return (await this.settings.get("jiraMode")) === "1";
+  }
   /** Connection state of the keychain PAT; never the token itself. */
   patStatus(): Promise<PatStatus> {
     return invoke<PatStatus>("jira_pat_status");
@@ -182,6 +256,92 @@ export class JiraService {
   }
 
   /**
+   * Cache read of the assigned snapshot: the issues currently flagged
+   * `assigned = 1`, most recent `updated` first, top `limit` (default 5 —
+   * the header head-list). Gated on the active Jira mode (persistence
+   * gate): mode off ⇒ [] without touching the table (the data stays put
+   * for the next mode-on).
+   */
+  async loadAssignedIssues(limit = 5): Promise<AssignedIssue[]> {
+    if (!(await this.persistenceEnabled())) return [];
+    const rows = await this.exec.select<{
+      issue_key: string;
+      summary: string;
+      status: string;
+      project_key: string | null;
+      updated: string | null;
+      fetched_at: string;
+    }>(
+      "SELECT issue_key, summary, status, project_key, updated, fetched_at FROM jira_assigned_issues WHERE assigned = 1 ORDER BY updated DESC LIMIT ?",
+      [limit],
+    );
+    return rows.map((r) => ({
+      issueKey: r.issue_key,
+      summary: r.summary,
+      status: r.status,
+      projectKey: r.project_key,
+      updated: r.updated,
+      fetchedAt: r.fetched_at,
+    }));
+  }
+
+  /**
+   * The one fetch+persist path — the "more…" dialog load and the header
+   * refresh share it (one writer for the table and the dialog): fetches
+   * every page of the assigned search (100 per page, the server's cap),
+   * upserts the seen keys with `assigned = 1`, and — only when the fetch
+   * covered the whole result (fetched >= total) — clears `assigned = 0`
+   * for the keys that fell out; a partial fetch never touches absent keys
+   * (no eviction). Resolves with the freshly fetched issues (the live
+   * fields for the dialog); a failed fetch rejects, leaving the cache
+   * untouched.
+   */
+  async refreshAssignedIssues(base: string): Promise<SearchIssue[]> {
+    if (!(await this.persistenceEnabled())) return [];
+    const issues: SearchIssue[] = [];
+    let total = 0;
+    let startAt = 0;
+    for (;;) {
+      const page = await this.searchIssues(base, startAt, 100);
+      total = page.total;
+      issues.push(...page.issues);
+      if (page.issues.length === 0 || issues.length >= total) break;
+      startAt = issues.length;
+    }
+    await this.persistAssignedSnapshot(issues, issues.length >= total);
+    return issues;
+  }
+
+  /**
+   * Stale-while-revalidate over the assigned snapshot (the Jira key field
+   * focus): `stale` resolves with the cached head-list (assigned = 1,
+   * updated DESC, top 5) — display it immediately; `revalidate` runs the
+   * full fetch in parallel (bind the subtle busy signal to it) and
+   * resolves with the freshly fetched issues. On failure the cache stays
+   * put and `revalidate` rejects, so the UI can show its error state.
+   */
+  swrAssignedIssues(base: string): {
+    stale: Promise<AssignedIssue[]>;
+    revalidate: Promise<SearchIssue[]>;
+  } {
+    return {
+      stale: this.loadAssignedIssues(),
+      revalidate: this.refreshAssignedIssues(base),
+    };
+  }
+
+  /** The shared writer: one atomic statement batch (see
+   *  assignedSnapshotStatements for the flag semantics). */
+  private async persistAssignedSnapshot(
+    issues: SearchIssue[],
+    complete: boolean,
+  ): Promise<void> {
+    await this.exec.transaction(
+      assignedSnapshotStatements(issues, complete, new Date().toISOString()),
+    );
+  }
+
+  /**
    * GET /issue/{key} — 200 = accessible (sub-tasks included). Used by the
    * sync dialog to show the resolved summary/status before sending.
    */
@@ -207,23 +367,25 @@ export class JiraService {
       const issue = await this.validateIssue(base, k);
       // Persist the identity for instant display (dialog open, new run from
       // an existing entry) — best effort: a failed write must not break the
-      // check itself.
-      this.exec
-        .execute(
-          `INSERT INTO jira_issues (issue_key, summary, status, fetched_at)
-           VALUES (?, ?, ?, ?)
-           ON CONFLICT(issue_key) DO UPDATE SET
-             summary = excluded.summary,
-             status = excluded.status,
-             fetched_at = excluded.fetched_at`,
-          [
-            k,
-            issue.summary ?? "",
-            issue.status ?? "",
-            new Date().toISOString(),
-          ],
-        )
-        .catch(() => undefined);
+      // check itself. Gated on the active Jira mode (persistence gate).
+      if (await this.persistenceEnabled()) {
+        this.exec
+          .execute(
+            `INSERT INTO jira_issues (issue_key, summary, status, fetched_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(issue_key) DO UPDATE SET
+               summary = excluded.summary,
+               status = excluded.status,
+               fetched_at = excluded.fetched_at`,
+            [
+              k,
+              issue.summary ?? "",
+              issue.status ?? "",
+              new Date().toISOString(),
+            ],
+          )
+          .catch(() => undefined);
+      }
       return {
         state: "ok",
         summary: issue.summary ?? "",
@@ -239,11 +401,13 @@ export class JiraService {
   /**
    * The persisted identity from a previous blur check (or `null`): lets a
    * dialog show the ticket's summary + status immediately, before any Jira
-   * round-trip. Never writes.
+   * round-trip. Never writes. Gated on the active Jira mode (persistence
+   * gate): mode off ⇒ null without touching the table.
    */
   async cachedIssue(key: string): Promise<JiraKeyValidation | null> {
     const k = normalizeJiraKey(key);
     if (!k) return null;
+    if (!(await this.persistenceEnabled())) return null;
     const rows = await this.exec.select<{ summary: string; status: string }>(
       "SELECT summary, status FROM jira_issues WHERE issue_key = ?",
       [k],
