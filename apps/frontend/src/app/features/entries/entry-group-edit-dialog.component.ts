@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from "@angular/core";
+import { Component, computed, effect, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideInfo, lucideTicket } from "@ng-icons/lucide";
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog";
@@ -9,7 +9,11 @@ import {
   HlmDialogTitle,
 } from "@spartan-ng/helm/dialog";
 import { HlmLabel } from "@spartan-ng/helm/label";
-import { EntryGroup, groupRepresentative, jiraSynced } from "../../../data/domain";
+import {
+  EntryGroup,
+  groupRepresentative,
+  jiraSynced,
+} from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { isValidJiraKey } from "../../../data/jira-key";
 import {
@@ -17,16 +21,16 @@ import {
   type JiraKeyValidation,
 } from "../../../data/jira.service";
 import { TimeStore } from "../../../data/time-store";
-import { reportFailure } from "../../shared/errors";
 import {
   DescriptionSuggestion,
   HLM_INPUT_CLASS,
 } from "../../shared/description-suggestion.component";
+import { reportFailure } from "../../shared/errors";
 import { JiraKeySuggestion } from "../../shared/jira-key-suggestion.component";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { AppSettings } from "../settings/app-settings";
-import { type Suggestion } from "../timer/description-suggestions";
 import { TagPicker } from "../tags/tag-picker.component";
+import { type Suggestion } from "../timer/description-suggestions";
 import { JiraSyncService } from "./jira-sync.service";
 
 /** What the opener (group row in the entry list) passes to the dialog. */
@@ -76,11 +80,10 @@ export class EntryGroupEditDialog {
   readonly jiraKey = signal(this.ctx.group.entries[0].jiraKey ?? "");
   /** "Log to Jira" for an unsynced group, "Re-log to Jira" for a synced one —
    *  the group shares one sync state across all its entries (ticket 03/04). */
-  readonly logToJiraLabel = computed(
-    () =>
-      jiraSynced(groupRepresentative(this.ctx.group))
-        ? "Re-log to Jira"
-        : "Log to Jira",
+  readonly logToJiraLabel = computed(() =>
+    jiraSynced(groupRepresentative(this.ctx.group))
+      ? "Re-log to Jira"
+      : "Log to Jira",
   );
   logToJira(): void {
     void this.jiraSync.openJiraSyncGroup(this.ctx.group);
@@ -102,6 +105,25 @@ export class EntryGroupEditDialog {
    *  status, "not found", or a connection error. Cleared on any keystroke. */
   readonly keyValidation = signal<JiraKeyValidation | null>(null);
   private lastValidatedKey: string | null = null;
+
+  constructor() {
+    // Persisted identity: when the dialog opens with a key (and on any key
+    // change), show the summary + status captured by the last blur check
+    // immediately — the blur check still refreshes it against the instance.
+    // Only fills the empty state, never overwrites a live check.
+    effect(() => {
+      const key = this.jiraKey();
+      if (key.trim() === "" || !isValidJiraKey(key)) return;
+      void this.jira
+        .cachedIssue(key)
+        .then((v) => {
+          if (v !== null && this.keyValidation() === null)
+            this.keyValidation.set(v);
+        })
+        .catch(() => undefined);
+    });
+  }
+
   onJiraKeyInput(v: string): void {
     this.jiraKey.set(v);
     // a keystroke makes the resolved identity stale

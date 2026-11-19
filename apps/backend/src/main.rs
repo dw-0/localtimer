@@ -340,6 +340,12 @@ fn main() {
                             sql: include_str!("../../../migrations/0007_entry_updated_at.sql"),
                             kind: tauri_plugin_sql::MigrationKind::Up,
                         },
+                        tauri_plugin_sql::Migration {
+                            version: 8,
+                            description: "persisted jira issue identity (summary + status) from the on-blur check",
+                            sql: include_str!("../../../migrations/0008_jira_issues.sql"),
+                            kind: tauri_plugin_sql::MigrationKind::Up,
+                        },
                     ],
                 )
                 .build(),

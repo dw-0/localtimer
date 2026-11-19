@@ -4,6 +4,7 @@ import {
   ViewChild,
   afterNextRender,
   computed,
+  effect,
   inject,
   input,
   output,
@@ -111,6 +112,21 @@ export class TimerHeader {
   constructor() {
     afterNextRender(() => {
       this.startInput?.nativeElement.focus();
+    });
+    // Persisted identity: when the key is set (dialog open, new run from an
+    // existing entry), show the summary + status captured by the last blur
+    // check immediately — the blur check still refreshes it against the
+    // instance. Only fills the empty state, never overwrites a live check.
+    effect(() => {
+      const key = this.jiraKey();
+      if (key.trim() === "" || !isValidJiraKey(key)) return;
+      void this.jira
+        .cachedIssue(key)
+        .then((v) => {
+          if (v !== null && this.keyValidation() === null)
+            this.keyValidation.set(v);
+        })
+        .catch(() => undefined);
     });
   }
 

@@ -1,4 +1,7 @@
+import { TestBed } from "@angular/core/testing";
 import { invoke } from "@tauri-apps/api/core";
+import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
+import { EXECUTOR } from "./executor";
 import {
   JiraError,
   JiraErrorKind,
@@ -7,6 +10,17 @@ import {
   floorWorklogSeconds,
   isJiraError,
 } from "./jira.service";
+
+async function jiraService(): Promise<{
+  service: JiraService;
+  exec: NodeSqliteExecutor;
+}> {
+  const exec = new NodeSqliteExecutor();
+  await TestBed.configureTestingModule({
+    providers: [{ provide: EXECUTOR, useValue: exec }],
+  }).compileComponents();
+  return { service: TestBed.inject(JiraService), exec };
+}
 
 jest.mock("@tauri-apps/api/core", () => ({
   invoke: jest.fn(),
@@ -29,9 +43,9 @@ function jiraError(kind: JiraErrorKind): JiraError {
 describe("JiraService (command mapping)", () => {
   let service: JiraService;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     mockInvoke.mockReset();
-    service = new JiraService();
+    service = (await jiraService()).service;
   });
 
   it("patStatus wraps jira_pat_status", async () => {
@@ -220,9 +234,9 @@ describe("JiraService (command mapping)", () => {
 describe("JiraService (connect orchestration)", () => {
   let service: JiraService;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     mockInvoke.mockReset();
-    service = new JiraService();
+    service = (await jiraService()).service;
   });
 
   it("stores the PAT, tests it, and keeps it on success", async () => {
@@ -299,10 +313,11 @@ describe("isJiraError", () => {
 
 describe("JiraService issueValidation (ticket 05)", () => {
   let service: JiraService;
+  let exec: NodeSqliteExecutor;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     mockInvoke.mockReset();
-    service = new JiraService();
+    ({ service, exec } = await jiraService());
   });
 
   const connected = (res: unknown) =>
@@ -371,5 +386,48 @@ describe("JiraService issueValidation (ticket 05)", () => {
     await expect(
       service.issueValidation("https://x", "TPROJ-9"),
     ).resolves.toEqual({ state: "error" });
+  });
+
+  it("persists the resolved identity on success (jira_issues upsert)", async () => {
+    connected({
+      key: "TPROJ-1234",
+      summary: "Login kaputt",
+      issueType: "Bug",
+      status: "In Progress",
+    });
+    await service.issueValidation("https://x", "tproj-1234");
+    await new Promise((r) => setTimeout(r, 0)); // the upsert is fire-and-forget
+    const rows = await exec.select<{
+      issue_key: string;
+      summary: string;
+      status: string;
+    }>(
+      "SELECT issue_key, summary, status FROM jira_issues WHERE issue_key = ?",
+      ["TPROJ-1234"],
+    );
+    expect(rows).toEqual([
+      {
+        issue_key: "TPROJ-1234",
+        summary: "Login kaputt",
+        status: "In Progress",
+      },
+    ]);
+  });
+
+  it("cachedIssue returns the persisted identity for a known key", async () => {
+    await exec.execute(
+      "INSERT INTO jira_issues (issue_key, summary, status, fetched_at) VALUES (?, ?, ?, ?)",
+      ["TPROJ-7", "Cached summary", "Done", "2026-01-01T00:00:00.000Z"],
+    );
+    await expect(service.cachedIssue("tproj-7")).resolves.toEqual({
+      state: "ok",
+      summary: "Cached summary",
+      status: "Done",
+    });
+  });
+
+  it("cachedIssue returns null for an unknown or empty key", async () => {
+    await expect(service.cachedIssue("TPROJ-404")).resolves.toBeNull();
+    await expect(service.cachedIssue("")).resolves.toBeNull();
   });
 });

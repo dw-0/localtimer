@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from "@angular/core";
+import { Component, computed, effect, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideCalendar, lucideInfo, lucideTicket } from "@ng-icons/lucide";
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog";
@@ -132,6 +132,24 @@ export class EntryEditDialog {
    *  status, "not found", or a connection error. Cleared on any keystroke. */
   readonly keyValidation = signal<JiraKeyValidation | null>(null);
   private lastValidatedKey: string | null = null;
+
+  constructor() {
+    // Persisted identity: when the dialog opens with a key (and on any key
+    // change), show the summary + status captured by the last blur check
+    // immediately — the blur check still refreshes it against the instance.
+    // Only fills the empty state, never overwrites a live check.
+    effect(() => {
+      const key = this.jiraKey();
+      if (key.trim() === "" || !isValidJiraKey(key)) return;
+      void this.jira
+        .cachedIssue(key)
+        .then((v) => {
+          if (v !== null && this.keyValidation() === null)
+            this.keyValidation.set(v);
+        })
+        .catch(() => undefined);
+    });
+  }
 
   onJiraKeyInput(v: string): void {
     this.jiraKey.set(v);

@@ -1,5 +1,6 @@
-import { Injectable } from "@angular/core";
+import { Injectable, inject } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
+import { EXECUTOR } from "./executor";
 import { normalizeJiraKey } from "./jira-key";
 
 /**
@@ -122,6 +123,7 @@ export function isJiraError(err: unknown): err is JiraError {
 
 @Injectable({ providedIn: "root" })
 export class JiraService {
+  private readonly exec = inject(EXECUTOR);
   /** Connection state of the keychain PAT; never the token itself. */
   patStatus(): Promise<PatStatus> {
     return invoke<PatStatus>("jira_pat_status");
@@ -167,6 +169,25 @@ export class JiraService {
     if (!status.connected) return null;
     try {
       const issue = await this.validateIssue(base, k);
+      // Persist the identity for instant display (dialog open, new run from
+      // an existing entry) — best effort: a failed write must not break the
+      // check itself.
+      this.exec
+        .execute(
+          `INSERT INTO jira_issues (issue_key, summary, status, fetched_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(issue_key) DO UPDATE SET
+             summary = excluded.summary,
+             status = excluded.status,
+             fetched_at = excluded.fetched_at`,
+          [
+            k,
+            issue.summary ?? "",
+            issue.status ?? "",
+            new Date().toISOString(),
+          ],
+        )
+        .catch(() => undefined);
       return {
         state: "ok",
         summary: issue.summary ?? "",
@@ -178,6 +199,23 @@ export class JiraService {
       }
       return { state: "error" };
     }
+  }
+  /**
+   * The persisted identity from a previous blur check (or `null`): lets a
+   * dialog show the ticket's summary + status immediately, before any Jira
+   * round-trip. Never writes.
+   */
+  async cachedIssue(key: string): Promise<JiraKeyValidation | null> {
+    const k = normalizeJiraKey(key);
+    if (!k) return null;
+    const rows = await this.exec.select<{ summary: string; status: string }>(
+      "SELECT summary, status FROM jira_issues WHERE issue_key = ?",
+      [k],
+    );
+    const row = rows[0];
+    return row
+      ? { state: "ok", summary: row.summary, status: row.status }
+      : null;
   }
   /**
    * POST /issue/{key}/worklog — the manual sync (ticket 03). Returns the

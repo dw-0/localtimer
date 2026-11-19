@@ -33,6 +33,9 @@ fn apply_migrations(conn: &Connection, up_to: u8) {
         include_str!("../../../migrations/0003_unique_lower_references.sql"),
         include_str!("../../../migrations/0004_stop_idempotency.sql"),
         include_str!("../../../migrations/0005_jira_key.sql"),
+        include_str!("../../../migrations/0006_jira_sync.sql"),
+        include_str!("../../../migrations/0007_entry_updated_at.sql"),
+        include_str!("../../../migrations/0008_jira_issues.sql"),
     ]
     .iter()
     .enumerate()
