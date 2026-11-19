@@ -23,6 +23,7 @@ import {
   lucideSettings,
   lucideSquare,
   lucideTags,
+  lucideTicket,
   lucideX,
 } from "@ng-icons/lucide";
 import { HlmButton } from "@spartan-ng/helm/button";
@@ -56,6 +57,7 @@ import { ProjectPicker } from "../projects/project-picker.component";
 import { AppSettings } from "../settings/app-settings";
 import { SettingsDialog } from "../settings/settings-dialog.component";
 import { TagPicker } from "../tags/tag-picker.component";
+import { JiraAssignedDialog } from "./jira-assigned-dialog.component";
 import { type Suggestion } from "./description-suggestions";
 import { Timer } from "./timer";
 
@@ -79,6 +81,7 @@ export type TotalView = "day" | "week" | "month";
       lucideSettings,
       lucideFolders,
       lucideX,
+      lucideTicket,
     }),
   ],
   imports: [
@@ -266,6 +269,13 @@ export class TimerHeader {
   openSettings(): void {
     this.dialog.open(SettingsDialog, {
       contentClass: "sm:w-[32.5rem] sm:max-w-[32.5rem]",
+    });
+  }
+
+  /** Jira mode: the "more…" dialog for all assigned issues. */
+  openAssignedTickets(): void {
+    this.dialog.open(JiraAssignedDialog, {
+      contentClass: "sm:w-[42rem] sm:max-w-[42rem]",
     });
   }
 

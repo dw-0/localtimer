@@ -36,6 +36,18 @@
           Overview
         }
       </button>
+      <!-- Jira mode: the "more…" dialog for all assigned issues -->
+      @if (jiraMode()) {
+        <button
+          hlmBtn
+          variant="ghost"
+          size="sm"
+          [attr.aria-label]="'Assigned Jira tickets'"
+          (click)="openAssignedTickets()">
+          <ng-icon name="lucideTicket" />
+          Tickets
+        </button>
+      }
     </div>
     <div class="flex items-center gap-1">
       <button hlmBtn variant="ghost" size="sm" (click)="openNewEntry()">

@@ -1,0 +1,142 @@
+<div class="flex min-w-0 flex-col gap-3">
+  <hlm-dialog-header>
+    <div hlmDialogTitle>Assigned tickets</div>
+    <p class="text-sm text-muted-foreground">
+      Everything assigned to you in Jira — pick a row to log time against it.
+    </p>
+  </hlm-dialog-header>
+
+  @if (noPat()) {
+    <div class="flex flex-col items-center gap-3 py-6">
+      <p class="text-sm text-muted-foreground">
+        No Jira personal access token is connected.
+      </p>
+      <button hlmBtn size="sm" (click)="openSettings()">Jira verbinden</button>
+    </div>
+  } @else if (error(); as err) {
+    <div
+      role="alert"
+      class="rounded-md border border-destructive/40 bg-destructive/10 p-3">
+      <p class="text-sm text-destructive">{{ err }}</p>
+      <button
+        hlmBtn
+        variant="outline"
+        size="sm"
+        class="mt-2"
+        (click)="load()">
+        Erneut versuchen
+      </button>
+    </div>
+  } @else if (busy()) {
+    <div
+      class="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
+      <span
+        class="size-4 shrink-0 animate-spin rounded-full border-2 border-primary border-t-transparent"></span>
+      Loading…
+    </div>
+  } @else {
+    @if (rows().length === 0) {
+      <p class="py-6 text-center text-sm text-muted-foreground">
+        @if (issues().length === 0) {
+          Keine zugewiesenen Tickets.
+        } @else {
+          Keine Treffer für "{{ query() }}".
+        }
+      </p>
+    } @else {
+      <input
+        hlmInput
+        class="h-8 min-w-0"
+        placeholder="Filter…"
+        aria-label="Filter tickets"
+        [value]="query()"
+        (input)="onQueryInput($any($event.target).value)" />
+      <div class="max-h-96 min-w-0 overflow-y-auto rounded-md border border-border">
+        <table class="w-full text-sm">
+          <thead class="sticky top-0 z-10 bg-background">
+            <tr>
+              @for (c of columns; track c.col) {
+                <th
+                  scope="col"
+                  class="border-b border-border px-2 py-1.5 text-left font-medium"
+                  [attr.aria-sort]="
+                    sortColumn() === c.col
+                      ? sortDirection() === 'asc'
+                        ? 'ascending'
+                        : 'descending'
+                      : 'none'
+                  ">
+                  <button
+                    type="button"
+                    class="inline-flex cursor-pointer items-center gap-1 text-muted-foreground hover:text-foreground"
+                    [attr.aria-label]="'Sort by ' + c.label"
+                    (click)="toggleSort(c.col)">
+                    {{ c.label }}
+                    @if (sortColumn() === c.col) {
+                      <ng-icon
+                        [name]="
+                          sortDirection() === 'asc'
+                            ? 'lucideArrowUp'
+                            : 'lucideArrowDown'
+                        "
+                        class="size-3.5 shrink-0" />
+                    }
+                  </button>
+                </th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rows(); track row.key) {
+              <tr
+                class="cursor-pointer border-b border-border/60 last:border-b-0 hover:bg-muted"
+                (click)="pick(row)">
+                <td class="whitespace-nowrap px-2 py-1.5">
+                  <button
+                    type="button"
+                    class="cursor-pointer font-medium underline-offset-2 hover:underline"
+                    [attr.aria-label]="'Select ' + row.key"
+                    (click)="$event.stopPropagation(); pick(row)">
+                    {{ row.key }}
+                  </button>
+                </td>
+                <td class="max-w-60 truncate px-2 py-1.5">{{ row.summary }}</td>
+                <td class="whitespace-nowrap px-2 py-1.5">{{ row.status }}</td>
+                <td class="whitespace-nowrap px-2 py-1.5">
+                  {{ row.projectName ?? row.projectKey }}
+                </td>
+                <td class="whitespace-nowrap px-2 py-1.5">{{ row.issueType }}</td>
+                <td class="whitespace-nowrap px-2 py-1.5">
+                  {{ updatedLabel(row) }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+
+  @if (!noPat()) {
+    <hlm-dialog-footer>
+      <button
+        hlmBtn
+        variant="ghost"
+        size="sm"
+        [disabled]="busy()"
+        (click)="load()">
+        @if (busy()) {
+          <span
+            class="size-3.5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent"></span>
+        } @else {
+          <ng-icon name="lucideRefreshCw" />
+        }
+        Refresh
+      </button>
+      <div class="flex-1"></div>
+      <button hlmBtn variant="ghost" size="sm" (click)="onClose()">
+        Close
+      </button>
+    </hlm-dialog-footer>
+  }
+</div>
