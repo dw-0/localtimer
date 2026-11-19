@@ -20,7 +20,7 @@ import {
 } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
 import {
-  isJiraError,
+  describeJiraLoadError,
   JiraService,
   type SearchIssue,
 } from "../../../data/jira.service";
@@ -168,7 +168,11 @@ export class JiraAssignedDialog {
         this.busy.set(false);
       })
       .catch((err: unknown) => {
-        this.error.set(isJiraError(err) ? err.message : "Unknown error");
+        // Raw rejection in the banner + console — e.g. a stale binary
+        // rejects with "Command jira_search_issues not found", which is
+        // not a JiraError and must be visible for debugging.
+        console.error("assigned issues load failed:", err);
+        this.error.set(describeJiraLoadError(err));
         this.busy.set(false);
       });
   }

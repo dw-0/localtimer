@@ -206,6 +206,26 @@ export function isJiraError(err: unknown): err is JiraError {
   );
 }
 
+/** Displayable text for a rejected Jira load: the token-free message for a
+ *  structured `JiraError`, otherwise the raw rejection text (a stale backend
+ *  binary rejects with a plain string like "Command jira_search_issues not
+ *  found" — that must stay visible instead of "Unknown error"). */
+export function describeJiraLoadError(err: unknown): string {
+  if (isJiraError(err)) return err.message;
+  if (typeof err === "string") return err;
+  if (err instanceof Error) return err.message;
+  if (typeof err === "object" && err !== null) {
+    const message = (err as { message?: unknown }).message;
+    if (typeof message === "string" && message !== "") return message;
+    try {
+      return JSON.stringify(err);
+    } catch {
+      return String(err);
+    }
+  }
+  return String(err);
+}
+
 @Injectable({ providedIn: "root" })
 export class JiraService {
   private readonly exec = inject(EXECUTOR);

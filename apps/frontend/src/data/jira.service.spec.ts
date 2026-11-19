@@ -12,6 +12,7 @@ import {
   assignedSnapshotStatements,
   floorWorklogSeconds,
   isJiraError,
+  describeJiraLoadError,
 } from "./jira.service";
 
 async function jiraService(): Promise<{
@@ -369,6 +370,32 @@ describe("isJiraError", () => {
     expect(isJiraError(undefined)).toBe(false);
     expect(isJiraError({ kind: "bogus", message: "x" })).toBe(false);
     expect(isJiraError(new Error("keychain save failed"))).toBe(false);
+  });
+});
+
+describe("describeJiraLoadError", () => {
+  it("prefers the token-free message of a structured Jira error", () => {
+    expect(
+      describeJiraLoadError({
+        kind: "invalidPat",
+        message: "Invalid or expired PAT",
+      }),
+    ).toBe("Invalid or expired PAT");
+  });
+
+  it("keeps raw rejection text visible (stale binary, DB errors)", () => {
+    expect(
+      describeJiraLoadError("Command jira_search_issues not found"),
+    ).toBe("Command jira_search_issues not found");
+    expect(
+      describeJiraLoadError(new Error("no such table: jira_assigned_issues")),
+    ).toBe("no such table: jira_assigned_issues");
+  });
+
+  it("falls back to the message property or a JSON dump", () => {
+    expect(describeJiraLoadError({ message: "boom" })).toBe("boom");
+    expect(describeJiraLoadError({ code: 42 })).toBe('{"code":42}');
+    expect(describeJiraLoadError(undefined)).toBe("undefined");
   });
 });
 
