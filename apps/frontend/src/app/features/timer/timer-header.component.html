@@ -80,12 +80,18 @@
           [text]="jiraKey()"
           (textChange)="onJiraKeyInput($event)"
           [history]="history()"
+          [limit]="5"
           [invalid]="jiraKeyInvalid()"
           [inputClass]="keyInputClass()"
           ariaLabel="Jira key"
           placeholder="Ticket"
+          [assignedRows]="assignedRows()"
+          [assignedStatus]="assignedStatus()"
+          [assignedBusy]="assignedBusy()"
           (pick)="onKeyPick($event)"
           (enter)="onKeyEnter($event)"
+          (inputFocus)="onKeyFocus()"
+          (actionSelected)="onAssignedAction()"
           (inputBlur)="onKeyBlur()" />
       </div>
     }

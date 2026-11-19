@@ -19,10 +19,11 @@ function entry(description: string, jiraKey: string | null): TimeEntry {
 }
 
 describe("keySuggestions", () => {
-  it("empty query suggests nothing", () => {
+  it("an empty query suggests the newest keys up to the limit", () => {
     const entries = [entry("a", "ABC-1"), entry("b", "DEF-2")];
-    expect(keySuggestions("", entries)).toEqual([]);
-    expect(keySuggestions("   ", entries)).toEqual([]);
+    expect(keySuggestions("", entries)).toEqual(["ABC-1", "DEF-2"]);
+    expect(keySuggestions("   ", entries)).toEqual(["ABC-1", "DEF-2"]);
+    expect(keySuggestions("", entries, 1)).toEqual(["ABC-1"]);
   });
 
   it("matches the typed text case-insensitively as a substring", () => {
@@ -63,5 +64,12 @@ describe("keySuggestions", () => {
     expect(keySuggestions("prj", many)).toEqual(
       Array.from({ length: 10 }, (_, i) => `PRJ-${i + 1}`), // newest first
     );
+    expect(keySuggestions("prj", many, 5)).toEqual([
+      "PRJ-1",
+      "PRJ-2",
+      "PRJ-3",
+      "PRJ-4",
+      "PRJ-5",
+    ]); // a smaller limit caps the section (the header uses 5)
   });
 });

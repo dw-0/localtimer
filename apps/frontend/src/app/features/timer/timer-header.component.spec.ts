@@ -1156,6 +1156,20 @@ describe("TimerHeader", () => {
   // --- Jira key: the optional field before the description (mode-gated) ----
 
   describe("Jira key", () => {
+    /** Deterministic Jira connection for the split-list tests (ticket 04):
+     *  PAT connected, empty cache, a successful empty revalidate. */
+    beforeEach(() => {
+      const jira = TestBed.inject(JiraService);
+      jest.spyOn(jira, "patStatus").mockResolvedValue({
+        connected: true,
+        last4: null,
+      });
+      jest.spyOn(jira, "swrAssignedIssues").mockReturnValue({
+        stale: Promise.resolve([]),
+        revalidate: Promise.resolve([]),
+      });
+    });
+
     async function startRunning() {
       const fixture = await createHeader();
       const el = fixture.nativeElement as HTMLElement;
@@ -1508,6 +1522,122 @@ describe("TimerHeader", () => {
         jira_key: null,
         description: "team sync",
       });
+    });
+    it("focus opens the split suggestion: history keys above, cached assigned rows `KEY — Summary` below the separator (mode on)", async () => {
+      settings.setJiraMode(true);
+      await exec.execute(
+        "INSERT INTO time_entries (description, started_at, duration, jira_key) VALUES ('deep work', '2026-10-01T09:00:00+02:00', 60, 'ABC-7')",
+      );
+      await exec.execute(
+        "INSERT INTO jira_assigned_issues (issue_key, summary, status, project_key, updated, fetched_at, assigned) VALUES ('JIR-1', 'Fix the leak', 'To Do', 'JIR', '2026-10-01T08:00:00+00:00', '2026-10-01T08:00:00+00:00', 1), ('JIR-2', 'Write docs', 'In Progress', 'JIR', '2026-10-01T07:00:00+00:00', '2026-10-01T08:00:00+00:00', 1)",
+      );
+      const fixture = await createHeader();
+      const el = fixture.nativeElement as HTMLElement;
+      keyInput(el).dispatchEvent(new Event("focus"));
+      await flush();
+      await flush(); // stale read + revalidate + cache reload
+      fixture.detectChanges();
+      const list = el.querySelector("ul[role='listbox']") as HTMLElement;
+      expect(
+        [...list.querySelectorAll("li[role='option']")].map(
+          (o) => o.textContent?.trim(),
+        ),
+      ).toEqual([
+        "ABC-7",
+        "JIR-1 — Fix the leak",
+        "JIR-2 — Write docs",
+        "more…",
+      ]);
+      expect(list.querySelector("li[aria-hidden='true']")).toBeTruthy(); // separator
+    });
+    it("picking an assigned row starts the run with the key only — no summary prefill (mode on)", async () => {
+      settings.setJiraMode(true);
+      await exec.execute(
+        "INSERT INTO jira_assigned_issues (issue_key, summary, status, project_key, updated, fetched_at, assigned) VALUES ('JIR-1', 'Fix the leak', 'To Do', 'JIR', '2026-10-01T08:00:00+00:00', '2026-10-01T08:00:00+00:00', 1)",
+      );
+      const fixture = await createHeader();
+      const el = fixture.nativeElement as HTMLElement;
+      keyInput(el).dispatchEvent(new Event("focus"));
+      await flush();
+      await flush();
+      fixture.detectChanges();
+      const row = [...el.querySelectorAll("ul[role='listbox'] li[role='option'] button")].find(
+        (b) => b.textContent?.includes("JIR-1"),
+      ) as HTMLElement;
+      row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await flush();
+      fixture.detectChanges();
+      expect(keyInput(el).value).toBe("JIR-1"); // the key rides onto the run
+      const desc = el.querySelector(
+        'input[placeholder="no description ..."]',
+      ) as HTMLInputElement;
+      expect(desc.value).toBe(""); // no summary prefill
+      expect(el.querySelector('button[aria-label="Stop"]')).toBeTruthy(); // started
+      clickButton(el, "Stop");
+      await flush();
+      const rows = await exec.select<{
+        jira_key: string | null;
+        description: string;
+      }>("SELECT jira_key, description FROM time_entries");
+      expect(rows).toEqual([{ jira_key: "JIR-1", description: "" }]);
+    });
+    it("nothing assigned: 'Nichts zugewiesen' and the more… row is hidden (mode on)", async () => {
+      settings.setJiraMode(true);
+      const fixture = await createHeader();
+      const el = fixture.nativeElement as HTMLElement;
+      keyInput(el).dispatchEvent(new Event("focus"));
+      await flush();
+      await flush();
+      fixture.detectChanges();
+      const list = el.querySelector("ul[role='listbox']") as HTMLElement;
+      expect(list.textContent).toContain("Nichts zugewiesen");
+      expect(list.querySelectorAll("li[role='option']")).toHaveLength(0); // no action row
+    });
+    it("fetch failed without cache rows: 'Laden fehlgeschlagen', more… stays reachable (mode on)", async () => {
+      settings.setJiraMode(true);
+      jest
+        .spyOn(TestBed.inject(JiraService), "swrAssignedIssues")
+        .mockReturnValue({
+          stale: Promise.resolve([]),
+          revalidate: Promise.reject(new Error("boom")),
+        });
+      const fixture = await createHeader();
+      const el = fixture.nativeElement as HTMLElement;
+      keyInput(el).dispatchEvent(new Event("focus"));
+      await flush();
+      await flush();
+      fixture.detectChanges();
+      const list = el.querySelector("ul[role='listbox']") as HTMLElement;
+      expect(list.textContent).toContain("Laden fehlgeschlagen");
+      expect(
+        [...list.querySelectorAll("li[role='option']")].map(
+          (o) => o.textContent?.trim(),
+        ),
+      ).toEqual(["more…"]); // still opens the dialog with retry
+    });
+    it("no PAT: the assigned section is the single 'Jira verbinden' row; clicking it opens the Jira settings (mode on)", async () => {
+      jest
+        .spyOn(TestBed.inject(JiraService), "patStatus")
+        .mockResolvedValue({ connected: false, last4: null });
+      settings.setJiraMode(true);
+      const fixture = await createHeader();
+      const el = fixture.nativeElement as HTMLElement;
+      keyInput(el).dispatchEvent(new Event("focus"));
+      await flush();
+      fixture.detectChanges();
+      const list = el.querySelector("ul[role='listbox']") as HTMLElement;
+      expect(
+        [...list.querySelectorAll("li[role='option']")].map(
+          (o) => o.textContent?.trim(),
+        ),
+      ).toEqual(["Jira verbinden"]); // no history entries, no more…
+      const cta = [...list.querySelectorAll("li[role='option'] button")].find(
+        (b) => b.textContent?.trim() === "Jira verbinden",
+      ) as HTMLElement;
+      cta.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await flush();
+      fixture.detectChanges();
+      expect(dialogRoot()).toBeTruthy(); // the settings dialog opened
     });
   });
 });

@@ -32,6 +32,7 @@ import { HlmInput } from "@spartan-ng/helm/input";
 import { isValidJiraKey } from "../../../data/jira-key";
 import {
   JiraService,
+  type AssignedIssue,
   type JiraKeyValidation,
 } from "../../../data/jira.service";
 import { TimeStore } from "../../../data/time-store";
@@ -47,7 +48,10 @@ import {
   DescriptionSuggestion,
   HLM_INPUT_CLASS,
 } from "../../shared/description-suggestion.component";
-import { JiraKeySuggestion } from "../../shared/jira-key-suggestion.component";
+import {
+  JiraKeySuggestion,
+  type AssignedListStatus,
+} from "../../shared/jira-key-suggestion.component";
 import {
   REFERENCE_MANAGER_DESCRIPTION_ID,
   ReferenceManagerDialog,
@@ -66,6 +70,10 @@ export type AppView = "ledger" | "overview";
 
 /** The total period the header's dot button cycles through. */
 export type TotalView = "day" | "week" | "month";
+/** One row of the assigned section: key + the cached summary. */
+function assignedRow(i: AssignedIssue): { key: string; label?: string } {
+  return { key: i.issueKey, label: i.summary };
+}
 
 @Component({
   selector: "app-timer-header",
@@ -179,12 +187,16 @@ export class TimerHeader {
       .catch(() => this.keyValidation.set(null));
   }
 
-  /** Picked key suggestion: applies the UPPERCASE key. Clicking a key row
-   *  does not start the run — the user is choosing a key, not a
-   *  description; Enter does. */
+  /** Picked key row (history or assigned, ticket 04): applies the
+   *  UPPERCASE key — and starts the run when idle. No summary prefill: the
+   *  pick is the key, the description stays as typed. */
   onKeyPick(key: string): void {
     this.timer.setJiraKey(key);
     this.descSuggestion?.closeList();
+    if (!this.timer.running()) {
+      this.timer.start();
+      this.descSuggestion?.focus();
+    }
   }
 
   /** Enter in the key input: the highlighted suggestion rides onto the run
@@ -277,6 +289,68 @@ export class TimerHeader {
     this.dialog.open(JiraAssignedDialog, {
       contentClass: "sm:w-[42rem] sm:max-w-[42rem]",
     });
+  }
+  /**
+   * The assigned section's state machine (ticket 04): stale-while-
+   * revalidate on focus of the key field — cache rows show immediately,
+   * the fresh fetch runs in parallel behind the subtle busy signal. One
+   * status row without rows: Lade… / Nichts zugewiesen / Laden
+   * fehlgeschlagen; no PAT → the single row "Jira verbinden".
+   */
+  readonly assignedRows = signal<{ key: string; label?: string }[]>([]);
+  readonly assignedStatus = signal<AssignedListStatus>(null);
+  readonly assignedBusy = signal(false);
+  /** Bumped per focus — a stale in-flight SWR drops its writes. */
+  private swrToken = 0;
+  onKeyFocus(): void {
+    const token = ++this.swrToken;
+    const current = () => token === this.swrToken;
+    void this.jira
+      .patStatus()
+      .then((s) => {
+        if (!current()) return;
+        if (!s.connected) {
+          this.assignedStatus.set("nopat");
+          return;
+        }
+        const { stale, revalidate } = this.jira.swrAssignedIssues(
+          this.settings.jiraBase(),
+        );
+        stale
+          .then((rows) => {
+            if (!current()) return;
+            this.assignedRows.set(rows.map(assignedRow));
+            this.assignedStatus.set(rows.length > 0 ? "ok" : "loading");
+          })
+          .catch(() => undefined);
+        this.assignedBusy.set(true);
+        revalidate
+          .then(() => this.jira.loadAssignedIssues())
+          .then((rows) => {
+            if (!current()) return;
+            this.assignedRows.set(rows.map(assignedRow));
+            this.assignedStatus.set(rows.length > 0 ? "ok" : "empty");
+          })
+          .catch(() => {
+            if (!current()) return;
+            // cache rows stay on an error — the failure is passive then
+            this.assignedStatus.set(
+              this.assignedRows().length > 0 ? "ok" : "error",
+            );
+          })
+          .finally(() => {
+            if (current()) this.assignedBusy.set(false);
+          });
+      })
+      .catch(() => {
+        if (current()) this.assignedStatus.set("nopat");
+      });
+  }
+  /** The assigned section's action row: "more…" opens the dialog,
+   *  "Jira verbinden" (no PAT) the settings. */
+  onAssignedAction(): void {
+    if (this.assignedStatus() === "nopat") this.openSettings();
+    else this.openAssignedTickets();
   }
 
   /** Opens the shared entry dialog in add mode, appending after today's last entry. */
