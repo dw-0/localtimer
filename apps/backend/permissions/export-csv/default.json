@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "permission": [
+    {
+      "identifier": "export-csv",
+      "description": "Writes the CSV export to the destination the user picks in the native save dialog. The dialog and the write happen inside one Rust command, so the webview itself gets no filesystem access.",
+      "commands": { "allow": ["export_csv"] }
+    }
+  ]
+}

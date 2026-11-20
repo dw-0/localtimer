@@ -578,17 +578,15 @@ export class SettingsDialog {
 
   private async nativeExport(text: string): Promise<void> {
     const name = exportFileName();
-    const { save } = await import("@tauri-apps/plugin-dialog");
-    const { writeTextFile } = await import("@tauri-apps/plugin-fs");
     const lastDir = localStorage.getItem(LAST_EXPORT_DIR_KEY);
-    const path = await save({
-      defaultPath: lastDir ? `${lastDir}/${name}` : name,
-    });
+    const path = await this.csv.nativeSave(
+      text,
+      lastDir ? `${lastDir}/${name}` : name,
+    );
     if (!path) {
       toast.info("Export cancelled");
       return;
     }
-    await writeTextFile(path, text);
     // Forward slashes: rfd accepts them on Windows too.
     const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
     if (cut > 0) {

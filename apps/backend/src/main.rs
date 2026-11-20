@@ -5,7 +5,13 @@ use tauri::{
     image::Image,
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Manager, RunEvent, Theme, WebviewUrl, WebviewWindowBuilder,
+    AppHandle,
+    Manager,
+    RunEvent,
+    Theme,
+    WebviewUrl,
+    WebviewWindowBuilder,
+    Window,
     WindowEvent,
 };
 
@@ -26,6 +32,66 @@ fn sql_database() -> &'static str {
 fn db_name() -> String {
     sql_database().to_string()
 }
+
+// CSV export: the user picks the destination in a native save dialog and
+// the file is written within the same command. The webview holds no
+// filesystem permission, so a compromised script cannot bypass the dialog
+#[tauri::command]
+async fn export_csv(
+    window: Window,
+    content: String,
+    default_path: Option<String>,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let mut builder = window.dialog().file();
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        builder = builder.set_parent(&window);
+    }
+    if let Some(requested) = &default_path {
+        // Mirror the dialog plugin's own IPC default-path handling.
+        let path = std::path::PathBuf::from(
+            std::path::Path::new(requested)
+                .components()
+                .collect::<std::path::PathBuf>(),
+        );
+        if path.is_file() || !path.exists() {
+            if let (Some(parent), Some(file_name)) =
+                (path.parent(), path.file_name())
+            {
+                if parent.components().count() > 0 {
+                    builder = builder.set_directory(parent);
+                }
+                builder = builder.set_file_name(file_name.to_string_lossy());
+            } else {
+                builder = builder.set_directory(&path);
+            }
+        } else {
+            builder = builder.set_directory(&path);
+        }
+    }
+
+    let path = tauri::async_runtime::spawn_blocking(
+        move || -> Result<Option<String>, String> {
+            let path = match builder
+                .blocking_save_file()
+                .and_then(|file_path| file_path.into_path().ok())
+            {
+                | Some(p) => p,
+                | None => return Ok(None),
+            };
+            std::fs::write(&path, &content).map_err(|e| {
+                format!("failed to write {}: {e}", path.display())
+            })?;
+            Ok(Some(path.to_string_lossy().into_owned()))
+        },
+    )
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(path)
+}
+
 // Executes every statement on one connection, atomically: the plugin-sql
 // surface (select/execute) routes each command to an arbitrary pooled
 // connection, so multi-statement writes can neither stay on one connection
@@ -48,14 +114,15 @@ async fn db_transaction(
     app: AppHandle,
     statements: Vec<(String, Vec<serde_json::Value>)>,
 ) -> tauri::Result<()> {
-    let name = sql_database()
-        .split_once(':')
-        .map(|(_, n)| n)
-        .ok_or_else(|| {
-            tauri::Error::Io(std::io::Error::other(
-                "db name must be a 'sqlite:<file>' url",
-            ))
-        })?;
+    let name =
+        sql_database()
+            .split_once(':')
+            .map(|(_, n)| n)
+            .ok_or_else(|| {
+                tauri::Error::Io(std::io::Error::other(
+                    "db name must be a 'sqlite:<file>' url",
+                ))
+            })?;
     let mut path = app.path().app_config_dir()?;
     path.push(name);
     localtimer::db::run_transaction(&path, &statements)
@@ -74,7 +141,9 @@ fn jira_save_pat(app: AppHandle, pat: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn jira_pat_status(app: AppHandle) -> Result<localtimer::jira::PatStatus, String> {
+fn jira_pat_status(
+    app: AppHandle,
+) -> Result<localtimer::jira::PatStatus, String> {
     let service = app.config().identifier.clone();
     localtimer::jira::pat_status(&service)
 }
@@ -103,7 +172,8 @@ async fn jira_validate_issue(
     base: String,
     key: String,
 ) -> Result<localtimer::jira::IssueSummary, localtimer::jira::JiraError> {
-    localtimer::jira::validate_issue(&app.config().identifier, &base, &key).await
+    localtimer::jira::validate_issue(&app.config().identifier, &base, &key)
+        .await
 }
 // GET /rest/api/2/search for the issues assigned to the connected user
 // (jql = assignee = currentUser() ORDER BY updated DESC, maxResults capped
@@ -115,7 +185,13 @@ async fn jira_search_issues(
     start_at: u32,
     max_results: u32,
 ) -> Result<localtimer::jira::SearchPage, localtimer::jira::JiraError> {
-    localtimer::jira::search_issues(&app.config().identifier, &base, start_at, max_results).await
+    localtimer::jira::search_issues(
+        &app.config().identifier,
+        &base,
+        start_at,
+        max_results,
+    )
+    .await
 }
 
 // POST /rest/api/2/issue/{key}/worklog — the manual sync (ticket 03). The
@@ -177,7 +253,13 @@ async fn jira_delete_worklog(
     key: String,
     worklog_id: String,
 ) -> Result<(), localtimer::jira::JiraError> {
-    localtimer::jira::delete_worklog(&app.config().identifier, &base, &key, &worklog_id).await
+    localtimer::jira::delete_worklog(
+        &app.config().identifier,
+        &base,
+        &key,
+        &worklog_id,
+    )
+    .await
 }
 
 // The connected user's avatar as a data URL. Fetched in Rust with the Bearer
@@ -215,7 +297,9 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
     let handle = window.clone();
     window.on_window_event(move |event| {
         match event {
-            WindowEvent::CloseRequested { api, .. } => {
+            | WindowEvent::CloseRequested {
+                api, ..
+            } => {
                 api.prevent_close();
                 if cfg!(target_os = "macos") {
                     // macOS: hide — re-showing a hidden window is safe, and the
@@ -230,11 +314,11 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
                         eprintln!("failed to destroy window: {e}");
                     }
                 }
-            }
-            WindowEvent::ThemeChanged(theme) => {
+            },
+            | WindowEvent::ThemeChanged(theme) => {
                 update_tray_icon(handle.app_handle(), *theme)
-            }
-            _ => {},
+            },
+            | _ => {},
         }
     });
     Ok(())
@@ -245,13 +329,14 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
 // baked-in startup icon would otherwise go stale until the next launch.
 fn update_tray_icon(app: &AppHandle, theme: Theme) {
     let is_dark = theme == Theme::Dark;
-    let icon = match Image::from_bytes(localtimer::tray::tray_icon_bytes(is_dark)) {
-        Ok(icon) => icon,
-        Err(e) => {
-            eprintln!("failed to decode tray icon: {e}");
-            return;
-        }
-    };
+    let icon =
+        match Image::from_bytes(localtimer::tray::tray_icon_bytes(is_dark)) {
+            | Ok(icon) => icon,
+            | Err(e) => {
+                eprintln!("failed to decode tray icon: {e}");
+                return;
+            },
+        };
     if let Some(tray) = app.tray_by_id("default") {
         if let Err(e) = tray.set_icon(Some(icon)) {
             eprintln!("failed to update tray icon: {e}");
@@ -303,7 +388,6 @@ fn main() {
         // build shares, so a dev launch would exit while the production app
         // runs. That would defeat the whole point of the dev database.
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(
             tauri_plugin_sql::Builder::new()
@@ -370,7 +454,8 @@ fn main() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
-            db_name, db_transaction, jira_save_pat, jira_pat_status, jira_delete_pat,
+            db_name, db_transaction, export_csv, jira_save_pat, jira_pat_status,
+            jira_delete_pat,
             jira_test_connection, jira_validate_issue, jira_search_issues,
             jira_add_worklog, jira_update_worklog, jira_delete_worklog, jira_get_avatar
         ])
@@ -402,18 +487,22 @@ fn main() {
         // Dock click with no visible window (we hid it on close)
         // → show/focus it, restoring standard macOS dock semantics.
         #[cfg(target_os = "macos")]
-        RunEvent::Reopen { .. } => {
+        | RunEvent::Reopen {
+            ..
+        } => {
             if let Err(e) = create_main_window(_app) {
                 eprintln!("failed to reopen window: {e}");
             }
-        }
-        RunEvent::ExitRequested { api, code, .. }
-            if code.is_none() =>
-        {
+        },
+        | RunEvent::ExitRequested {
+            api,
+            code,
+            ..
+        } if code.is_none() => {
             // Implicit exit (last window destroyed) must not kill the app —
             // it lives in the tray; only programmatic app.exit() quits.
             api.prevent_exit();
-        }
-        _ => {},
+        },
+        | _ => {},
     });
 }

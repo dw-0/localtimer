@@ -1,4 +1,5 @@
 import { Injectable, inject } from "@angular/core";
+import { invoke } from "@tauri-apps/api/core";
 import { toLocalIso } from "../app/core/time";
 import {
   CsvFormat,
@@ -107,6 +108,13 @@ export class CsvService {
         e.jiraKey ?? "",
       ]);
     return serializeCsv([OURS_COLUMNS, ...body]);
+  }
+
+  async nativeSave(text: string, defaultPath: string): Promise<string | null> {
+    return invoke<string | null>("export_csv", {
+      content: text,
+      defaultPath,
+    });
   }
 
   /**

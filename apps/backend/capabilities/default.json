@@ -10,11 +10,7 @@
     "db-name",
     "db-transaction",
     "jira",
-    "dialog:allow-save",
-    "shell:allow-open",
-    {
-      "identifier": "fs:allow-write-text-file",
-      "allow": [{ "path": "**" }]
-    }
+    "export-csv",
+    "shell:allow-open"
   ]
 }

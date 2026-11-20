@@ -1,6 +1,5 @@
 import { TestBed } from "@angular/core/testing";
-import { save } from "@tauri-apps/plugin-dialog";
-import { writeTextFile } from "@tauri-apps/plugin-fs";
+import { invoke } from "@tauri-apps/api/core";
 import {
   buttonIn,
   dialogRoot,
@@ -16,10 +15,7 @@ import { Timer } from "../timer/timer";
 import { TimerHeader } from "../timer/timer-header.component";
 import { AppSettings } from "./app-settings";
 
-jest.mock("@tauri-apps/plugin-dialog", () => ({ save: jest.fn() }));
-jest.mock("@tauri-apps/plugin-fs", () => ({
-  writeTextFile: jest.fn(),
-}));
+jest.mock("@tauri-apps/api/core", () => ({ invoke: jest.fn() }));
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -812,9 +808,9 @@ describe("SettingsDialog (from the header)", () => {
   it("in Tauri, export opens a save dialog, writes the CSV, and remembers the directory", async () => {
     (window as Record<string, unknown>).__TAURI_INTERNALS__ = {};
     localStorage.setItem("localtimer.lastExportDir", "/exports");
-    (save as jest.Mock).mockImplementation(
-      ({ defaultPath }: { defaultPath: string }) =>
-        Promise.resolve(defaultPath),
+    (invoke as jest.Mock).mockImplementation(
+      (_cmd: string, args: { defaultPath: string }) =>
+        Promise.resolve(args.defaultPath),
     );
 
     await exec.execute(
@@ -828,25 +824,23 @@ describe("SettingsDialog (from the header)", () => {
     exportBtnFrom(dialog).click();
 
     const t0 = Date.now();
-    while ((writeTextFile as jest.Mock).mock.calls.length === 0) {
+    while ((invoke as jest.Mock).mock.calls.length === 0) {
       if (Date.now() - t0 > 2000) {
-        throw new Error("writeTextFile never called");
+        throw new Error("export_csv never invoked");
       }
       await flush();
     }
     fixture.detectChanges();
 
-    const defaultPath = (save as jest.Mock).mock.calls[0][0]
-      .defaultPath as string;
-    expect(defaultPath).toMatch(
+    const [cmd, args] = (invoke as jest.Mock).mock.calls[0] as [
+      string,
+      { content: string; defaultPath: string },
+    ];
+    expect(cmd).toBe("export_csv");
+    expect(args.defaultPath).toMatch(
       /^\/exports\/localtimer-\d{4}-\d{2}-\d{2}-\d{6}\.csv$/,
     );
-    const [writtenPath, text] = (writeTextFile as jest.Mock).mock.calls[0] as [
-      string,
-      string,
-    ];
-    expect(writtenPath).toBe(defaultPath);
-    expect(parseCsv(text).rows[0].join(",")).toBe(
+    expect(parseCsv(args.content).rows[0].join(",")).toBe(
       "id,description,project,start,end,duration,tags,jira_key",
     );
     expect(localStorage.getItem("localtimer.lastExportDir")).toBe("/exports");
