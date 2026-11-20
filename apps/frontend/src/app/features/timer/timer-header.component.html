@@ -79,7 +79,7 @@
           #keySuggestion
           [text]="jiraKey()"
           (textChange)="onJiraKeyInput($event)"
-          [history]="history()"
+          [history]="keyHistory()"
           [limit]="5"
           [invalid]="jiraKeyInvalid()"
           [inputClass]="keyInputClass()"

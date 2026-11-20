@@ -119,6 +119,25 @@ export class EntriesService {
     return rows.map(rowToEntry);
   }
 
+  /**
+   * Newest entry per non-empty Jira key, most recent first — key
+   * autocomplete must survive shared/empty descriptions, so it dedupes
+   * by key, not by (description, project) like suggestionHistory.
+   */
+  async keyHistory(): Promise<TimeEntry[]> {
+    const rows = await this.exec.select<EntryRow>(
+      `SELECT e.id, e.description, e.started_at, e.duration, e.project_id, e.jira_key,
+              COALESCE((SELECT group_concat(t.tag_id) FROM entry_tags t WHERE t.entry_id = e.id), '') AS tag_ids
+       FROM time_entries e
+       WHERE e.id IN (SELECT MAX(id) FROM time_entries
+                      WHERE jira_key IS NOT NULL AND jira_key != ''
+                      GROUP BY jira_key)
+       ORDER BY e.started_at DESC, e.id DESC
+       LIMIT 1000`,
+    );
+    return rows.map(rowToEntry);
+  }
+
   async create(input: {
     description: string;
     startedAt: string;

@@ -585,6 +585,38 @@ describe("EntriesService windowed loading", () => {
     const hist = await entries.suggestionHistory();
     expect(hist.map((e) => e.description)).toEqual(["recent", "ancient"]);
   });
+
+  it("keyHistory returns the newest entry per key and survives keyless entries in the same group", async () => {
+    // all share description ''/project null: suggestionHistory would reduce
+    // them to the single newest (keyless) entry and lose both keys
+    await entries.create({
+      description: "",
+      startedAt: at("2026-11-13", "09:00"),
+      duration: 60,
+      jiraKey: "TSCAN-6023",
+    });
+    await entries.create({
+      description: "",
+      startedAt: at("2026-11-18", "08:00"),
+      duration: 60,
+      jiraKey: "TSCAN-5148",
+    });
+    await entries.create({
+      description: "",
+      startedAt: at("2026-11-18", "14:00"),
+      duration: 60,
+    });
+
+    expect((await entries.keyHistory()).map((e) => e.jiraKey)).toEqual([
+      "TSCAN-5148",
+      "TSCAN-6023",
+    ]);
+    // the (description, project) view still loses the keys — regression guard
+    // for why the key section must not reuse suggestionHistory
+    expect((await entries.suggestionHistory()).map((e) => e.jiraKey)).toEqual([
+      null,
+    ]);
+  });
 });
 
 describe("EntriesService jira key", () => {

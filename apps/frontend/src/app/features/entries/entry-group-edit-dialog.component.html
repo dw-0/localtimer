@@ -33,7 +33,7 @@
             class="flex-2 min-w-0"
             [text]="jiraKey()"
             (textChange)="onJiraKeyInput($event)"
-            [history]="store.suggestionHistory()"
+            [history]="store.keyHistory()"
             [invalid]="jiraKeyInvalid()"
             [inputClass]="keyInputClass"
             ariaLabel="Jira key"

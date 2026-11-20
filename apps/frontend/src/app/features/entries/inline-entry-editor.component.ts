@@ -92,7 +92,7 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
           #keySuggestion
           [text]="keyText()"
           (textChange)="onKeyText($event)"
-          [history]="store.suggestionHistory()"
+          [history]="store.keyHistory()"
           [invalid]="keyInvalid()"
           inputClass="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
           ariaLabel="Jira key"

@@ -155,7 +155,7 @@ export class TimerHeader {
   );
   /** hlm base look merged with the header's narrow, tall key field. */
   readonly keyInputClass = computed(() =>
-    twMerge(HLM_INPUT_CLASS, "h-10 w-32 text-base"),
+    twMerge(HLM_INPUT_CLASS, "h-10 w-44 text-base"),
   );
   /** The on-blur identity-check result (ticket 05): the ticket's summary +
    *  status, "not found", or a connection error. Cleared on any keystroke. */
@@ -214,6 +214,8 @@ export class TimerHeader {
   readonly fmtHms = (ms: number) => durationHms(Math.round(ms / 1000));
 
   readonly history = this.store.suggestionHistory;
+  /** Key-autocomplete source: deduped by jira_key, so keys survive shared descriptions. */
+  readonly keyHistory = this.store.keyHistory;
 
   // --- the day / week / month total ----------------------------------------
 
