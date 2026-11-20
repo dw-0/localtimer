@@ -2,7 +2,7 @@
   "name": "localtimer",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "pnpm@11.20.0",
+  "packageManager": "pnpm@12.21.0",
   "scripts": {
     "lint": "nx run-many -t lint",
     "test": "nx run-many -t test",
