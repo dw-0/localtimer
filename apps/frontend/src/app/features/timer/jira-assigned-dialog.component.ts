@@ -39,13 +39,13 @@ type SortColumn =
 
 type SortDirection = "asc" | "desc";
 
-const COLUMNS: readonly { col: SortColumn; label: string }[] = [
-  { col: "key", label: "Key" },
-  { col: "summary", label: "Summary" },
-  { col: "status", label: "Status" },
-  { col: "project", label: "Project" },
-  { col: "issueType", label: "IssueType" },
-  { col: "updated", label: "Updated" },
+const COLUMNS: readonly { col: SortColumn; label: string; width: string }[] = [
+  { col: "project", label: "Project", width: "w-28" },
+  { col: "key", label: "Key", width: "w-32" },
+  { col: "issueType", label: "Type", width: "w-36" },
+  { col: "status", label: "Status", width: "w-[120px]" },
+  { col: "summary", label: "Summary", width: "" },
+  { col: "updated", label: "Updated", width: "w-36" },
 ];
 
 /** The displayed string of one issue per column — filter and sort both run
@@ -70,7 +70,13 @@ function columnValue(issue: SearchIssue, col: SortColumn): string {
 /** Device-local rendering of the `updated` timestamp (templates cannot
  *  call `new Date`, so the component exposes this). */
 function updatedLabel(issue: SearchIssue): string {
-  return issue.updated ? new Date(issue.updated).toLocaleString() : "";
+  if (!issue.updated) return "";
+  const d = new Date(issue.updated);
+  // "dd.mm.yyyy hh:mm" — fixed shape so values line up; seconds dropped.
+  return `${d.toLocaleDateString("de-DE")} ${d.toLocaleTimeString("de-DE", {
+    hour: "2-digit",
+    minute: "2-digit",
+  })}`;
 }
 
 /**
@@ -110,6 +116,12 @@ export class JiraAssignedDialog {
   readonly query = signal("");
   readonly sortColumn = signal<SortColumn>("updated");
   readonly sortDirection = signal<SortDirection>("desc");
+
+  /** Shared cursor-following tooltip (one floating element, above the cursor). */
+  readonly tooltipText = signal("");
+  readonly tooltipVisible = signal(false);
+  readonly tooltipX = signal(0);
+  readonly tooltipY = signal(0);
 
   readonly columns = COLUMNS;
 
@@ -212,5 +224,27 @@ export class JiraAssignedDialog {
 
   onClose(): void {
     this.ref.close(null);
+  }
+
+  /** Show + place the tooltip just above the cursor. */
+  showTooltip(event: MouseEvent, text: string | null): void {
+    this.tooltipText.set(text ?? "");
+    this.placeTooltip(event);
+    this.tooltipVisible.set(true);
+  }
+
+  /** Keep the tooltip glued to the cursor as it moves. */
+  moveTooltip(event: MouseEvent): void {
+    this.placeTooltip(event);
+  }
+
+  hideTooltip(): void {
+    this.tooltipVisible.set(false);
+  }
+
+  private placeTooltip(event: MouseEvent): void {
+    this.tooltipX.set(event.clientX);
+    // Element uses translateY(-100%) -> its bottom sits 8px above the cursor.
+    this.tooltipY.set(event.clientY - 8);
   }
 }

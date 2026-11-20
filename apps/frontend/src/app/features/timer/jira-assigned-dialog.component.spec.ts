@@ -145,11 +145,11 @@ describe("JiraAssignedDialog", () => {
       (b) => (b as HTMLButtonElement).textContent?.trim(),
     );
     expect(headers).toEqual([
-      "Key",
-      "Summary",
-      "Status",
       "Project",
-      "IssueType",
+      "Key",
+      "Type",
+      "Status",
+      "Summary",
       "Updated",
     ]);
     // created is not a column

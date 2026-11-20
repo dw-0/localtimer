@@ -289,7 +289,9 @@ export class TimerHeader {
   /** Jira mode: the "more…" dialog for all assigned issues. */
   openAssignedTickets(): void {
     this.dialog.open(JiraAssignedDialog, {
-      contentClass: "sm:w-[42rem] sm:max-w-[42rem]",
+      // `vw` (not `%`): the CDK panel is content-sized, so a `%` width
+      // resolves circularly against it. `vw` is viewport-relative = 80% of the app.
+      contentClass: "sm:w-[80vw] sm:max-w-[80vw]",
     });
   }
   /**
