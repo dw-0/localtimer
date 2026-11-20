@@ -77,7 +77,7 @@ export type AssignedListStatus =
       @if (showSuggestions()) {
         <ul
           role="listbox"
-          class="absolute top-full left-0 z-50 mt-1 max-h-72 w-full overflow-auto rounded-md border bg-popover text-popover-foreground shadow-md"
+          class="absolute top-full left-0 z-50 mt-1 max-h-72 w-full min-w-80 max-w-[80vw] overflow-auto rounded-md border bg-popover text-popover-foreground shadow-md"
           [attr.aria-busy]="assignedBusy() ? 'true' : null">
           @for (k of suggestions(); let i = $index; track k) {
             <li
