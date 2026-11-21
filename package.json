@@ -42,7 +42,7 @@
     "rxjs": "~7.8.0",
     "sonner": "^2.0.8",
     "tailwind-merge": "3.7.1",
-    "tslib": "^2.3.0"
+    "tslib": "2.9.1"
   },
   "devDependencies": {
     "@angular-devkit/core": "22.3.0",
@@ -70,7 +70,7 @@
     "@types/node": "^22.20.1",
     "@typescript-eslint/utils": "8.73.0",
     "angular-eslint": "22.8.0",
-    "autoprefixer": "^10.4.0",
+    "autoprefixer": "10.7.0",
     "eslint": "^9.8.0",
     "eslint-config-prettier": "^10.0.0",
     "jest": "30.5.2",
@@ -79,7 +79,7 @@
     "jest-preset-angular": "17.0.3",
     "jsonc-eslint-parser": "^2.1.0",
     "nx": "24.0.6",
-    "postcss": "^8.4.5",
+    "postcss": "8.5.33",
     "prettier": "3.10.1",
     "prettier-plugin-organize-imports": "^4.3.0",
     "prettier-plugin-tailwindcss": "^0.8.1",
