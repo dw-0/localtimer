@@ -21,9 +21,7 @@ const check = (page: Page, name: string) =>
 /** Boots the app against the seeded shim and waits for ledger data to render. */
 async function boot(page: Page) {
   await page.goto("/");
-  await page
-    .locator("div[data-entry-row]", { hasText: "standup" })
-    .waitFor();
+  await page.locator("div[data-entry-row]", { hasText: "standup" }).waitFor();
 }
 
 const standupRow = (page: Page) =>
@@ -111,7 +109,8 @@ test.describe("entry right-click menu: project and tags", () => {
     await expect(dialog(page)).toBeVisible();
     await expect(dialog(page)).toContainText("Edit");
     await expect(
-      dialog(page).locator('input[placeholder="(no description)"]'),
+      // the description is a textarea in the edit dialog (multiline)
+      dialog(page).locator('textarea[placeholder="(no description)"]'),
     ).toHaveValue("standup");
   });
   test("picking a project assigns it to the entry and closes the menu", async ({
@@ -286,7 +285,8 @@ test.describe("group row right-click menu", () => {
     await expect(dialog(page)).toBeVisible();
     await expect(dialog(page)).toContainText("Editing 2 time entries");
     await expect(
-      dialog(page).locator('input[placeholder="(no description)"]'),
+      // the description is a textarea in the edit dialog (multiline)
+      dialog(page).locator('textarea[placeholder="(no description)"]'),
     ).toHaveValue("focus");
   });
 
