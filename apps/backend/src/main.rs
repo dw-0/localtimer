@@ -51,11 +51,9 @@ async fn export_csv(
     }
     if let Some(requested) = &default_path {
         // Mirror the dialog plugin's own IPC default-path handling.
-        let path = std::path::PathBuf::from(
-            std::path::Path::new(requested)
-                .components()
-                .collect::<std::path::PathBuf>(),
-        );
+        let path = std::path::Path::new(requested)
+            .components()
+            .collect::<std::path::PathBuf>();
         if path.is_file() || !path.exists() {
             if let (Some(parent), Some(file_name)) =
                 (path.parent(), path.file_name())
