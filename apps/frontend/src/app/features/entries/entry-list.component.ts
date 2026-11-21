@@ -30,6 +30,7 @@ import { BrnPopover } from "@spartan-ng/brain/popover";
 import { HlmContextMenuImports } from "@spartan-ng/helm/context-menu";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmDropdownMenuImports } from "@spartan-ng/helm/dropdown-menu";
+import { HlmDropdownMenuItemKeepOpen } from "./menu-item-keep-open.directive";
 import {
   HlmEmpty,
   HlmEmptyContent,
@@ -148,6 +149,7 @@ export interface RefTarget {
     InlineEntryEditor,
     HlmContextMenuImports,
     HlmDropdownMenuImports,
+    HlmDropdownMenuItemKeepOpen,
     HlmEmpty,
     HlmEmptyContent,
     HlmEmptyDescription,

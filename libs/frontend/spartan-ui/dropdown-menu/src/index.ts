@@ -3,7 +3,6 @@ import { HlmDropdownMenuCheckbox } from './lib/hlm-dropdown-menu-checkbox';
 import { HlmDropdownMenuCheckboxIndicator } from './lib/hlm-dropdown-menu-checkbox-indicator';
 import { HlmDropdownMenuGroup } from './lib/hlm-dropdown-menu-group';
 import { HlmDropdownMenuItem } from './lib/hlm-dropdown-menu-item';
-import { HlmDropdownMenuItemKeepOpen } from './lib/hlm-dropdown-menu-item-keep-open';
 import { HlmDropdownMenuItemSubIndicator } from './lib/hlm-dropdown-menu-item-sub-indicator';
 import { HlmDropdownMenuLabel } from './lib/hlm-dropdown-menu-label';
 import { HlmDropdownMenuRadio } from './lib/hlm-dropdown-menu-radio';
@@ -21,7 +20,6 @@ export * from './lib/hlm-dropdown-menu-checkbox-indicator';
 export * from './lib/hlm-dropdown-menu-focus-on-hover';
 export * from './lib/hlm-dropdown-menu-group';
 export * from './lib/hlm-dropdown-menu-item';
-export * from './lib/hlm-dropdown-menu-item-keep-open';
 export * from './lib/hlm-dropdown-menu-item-sub-indicator';
 export * from './lib/hlm-dropdown-menu-label';
 export * from './lib/hlm-dropdown-menu-radio';
@@ -39,7 +37,6 @@ export const HlmDropdownMenuImports = [
 	HlmDropdownMenuCheckboxIndicator,
 	HlmDropdownMenuGroup,
 	HlmDropdownMenuItem,
-	HlmDropdownMenuItemKeepOpen,
 	HlmDropdownMenuItemSubIndicator,
 	HlmDropdownMenuLabel,
 	HlmDropdownMenuRadio,

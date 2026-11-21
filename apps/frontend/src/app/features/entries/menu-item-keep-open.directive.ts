@@ -1,8 +1,9 @@
+/* eslint-disable @angular-eslint/directive-selector -- selectors mirror the Helm components they style */
 import { type BooleanInput } from '@angular/cdk/coercion';
 import { CdkMenuItem } from '@angular/cdk/menu';
 import { HOST_TAG_NAME, Directive, booleanAttribute, inject, input } from '@angular/core';
 import { classes } from '@spartan-ng/helm/utils';
-import { HlmDropdownMenuFocusOnHover } from './hlm-dropdown-menu-focus-on-hover';
+import { HlmDropdownMenuFocusOnHover } from '@spartan-ng/helm/dropdown-menu';
 
 /** @internal. Use HlmDropdownMenuItemKeepOpen instead. */
 @Directive({
