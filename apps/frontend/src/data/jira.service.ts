@@ -373,7 +373,7 @@ export class JiraService {
   async refreshAssignedIssues(base: string): Promise<SearchIssue[]> {
     if (!(await this.persistenceEnabled())) return [];
     const issues: SearchIssue[] = [];
-    let total = 0;
+    let total: number;
     let startAt = 0;
     for (;;) {
       const page = await this.searchIssues(base, startAt, 100);
