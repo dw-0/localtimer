@@ -30,7 +30,6 @@ import { BrnPopover } from "@spartan-ng/brain/popover";
 import { HlmContextMenuImports } from "@spartan-ng/helm/context-menu";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmDropdownMenuImports } from "@spartan-ng/helm/dropdown-menu";
-import { HlmDropdownMenuItemKeepOpen } from "./menu-item-keep-open.directive";
 import {
   HlmEmpty,
   HlmEmptyContent,
@@ -67,6 +66,7 @@ import { EntryEditDialog } from "./entry-edit-dialog.component";
 import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
 import { InlineEntryEditor } from "./inline-entry-editor.component";
 import { JiraSyncService } from "./jira-sync.service";
+import { HlmDropdownMenuItemKeepOpen } from "./menu-item-keep-open.directive";
 import { ProjectDayDialog } from "./project-day-dialog.component";
 
 /**

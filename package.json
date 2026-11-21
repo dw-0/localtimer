@@ -80,7 +80,7 @@
     "jsonc-eslint-parser": "^2.1.0",
     "nx": "24.0.6",
     "postcss": "^8.4.5",
-    "prettier": "^3.9.6",
+    "prettier": "3.10.1",
     "prettier-plugin-organize-imports": "^4.3.0",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "tailwindcss": "^4.3.3",
