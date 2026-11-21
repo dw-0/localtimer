@@ -319,6 +319,13 @@ pub mod jira {
 
     /// One shared client (connection pooling); bounded so a dead network
     /// cannot hang the UI indefinitely.
+    ///
+    /// The default redirect policy (`Policy::limited(10)`) is load-bearing:
+    /// reqwest strips `Authorization` (the PAT) on any redirect hop that
+    /// changes host, port, or scheme, and a same-origin path redirect only
+    /// lands on the host the PAT is already sent to on every request — no
+    /// new exposure. `mod redirect` pins the strip so a reqwest upgrade
+    /// cannot silently change the contract.
     fn client() -> &'static reqwest::Client {
         static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
         CLIENT.get_or_init(|| {
@@ -925,6 +932,151 @@ pub mod jira {
             // without touching the network — a missing crypto provider
             // would panic here rather than at first request.
             let _ = client();
+        }
+
+        mod redirect {
+            use super::*;
+            use std::collections::HashMap;
+            use std::io::{Read, Write};
+            use std::net::{TcpListener, TcpStream};
+            use std::sync::{Arc, Mutex};
+            use std::thread;
+
+            /// Request lines (request line first) of each connection, in
+            /// arrival order.
+            type Received = Arc<Mutex<Vec<Vec<String>>>>;
+
+            /// Stub server on an ephemeral 127.0.0.1 port: answers 302 with
+            /// the configured `Location` for paths in `redirects`, 200
+            /// otherwise, and records every request.
+            fn serve(redirects: HashMap<String, String>, received: Received) -> u16 {
+                let redirects = Arc::new(redirects);
+                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+                let port = listener.local_addr().unwrap().port();
+                thread::spawn(move || {
+                    for result in listener.incoming() {
+                        let Ok(stream) = result else { continue };
+                        let redirects = Arc::clone(&redirects);
+                        let received = Arc::clone(&received);
+                        thread::spawn(move || handle_conn(stream, &received, &redirects));
+                    }
+                });
+                port
+            }
+
+            fn handle_conn(
+                mut stream: TcpStream,
+                received: &Received,
+                redirects: &HashMap<String, String>,
+            ) {
+                let mut data = Vec::new();
+                let mut buf = [0u8; 8192];
+                loop {
+                    let n = match stream.read(&mut buf) {
+                        Ok(n) if n > 0 => n,
+                        _ => return,
+                    };
+                    data.extend_from_slice(&buf[..n]);
+                    if data.windows(4).any(|w| w == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let mut lines: Vec<String> = String::from_utf8_lossy(&data)
+                    .lines()
+                    .map(str::to_owned)
+                    .collect();
+                while lines.last().is_some_and(|l| l.is_empty()) {
+                    lines.pop();
+                }
+                let path = lines
+                    .first()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("");
+                let response = match redirects.get(path) {
+                    Some(location) => format!(
+                        "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    ),
+                    None => "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+                };
+                received.lock().unwrap().push(lines);
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.flush();
+            }
+
+            fn headers_for(received: &Received, path: &str) -> Vec<String> {
+                received
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find(|lines| lines.first().is_some_and(|l| l.contains(path)))
+                    .cloned()
+                    .unwrap_or_default()
+            }
+
+            fn has_authorization(lines: &[String]) -> bool {
+                lines
+                    .iter()
+                    .any(|l| l.to_ascii_lowercase().starts_with("authorization:"))
+            }
+
+            #[tokio::test]
+            async fn cross_origin_redirect_drops_the_pat() {
+                // The redirect target sits on a *different port*: to reqwest a
+                // host or port change is a new origin.
+                let target_received: Received = Arc::new(Mutex::new(Vec::new()));
+                let target_port = serve(HashMap::new(), target_received.clone());
+
+                let mut redirects = HashMap::new();
+                redirects.insert(
+                    "/start".to_string(),
+                    format!("http://127.0.0.1:{target_port}/target"),
+                );
+                let start_received: Received = Arc::new(Mutex::new(Vec::new()));
+                let start_port = serve(redirects, start_received.clone());
+
+                let res = client()
+                    .get(format!("http://127.0.0.1:{start_port}/start"))
+                    .header(reqwest::header::AUTHORIZATION, "Bearer test-pat")
+                    .send()
+                    .await
+                    .expect("redirected request should succeed");
+                assert!(res.status().is_success());
+
+                assert!(
+                    has_authorization(&headers_for(&start_received, "/start")),
+                    "the PAT must be sent on the first hop"
+                );
+                assert!(
+                    !has_authorization(&headers_for(&target_received, "/target")),
+                    "the PAT must NOT be forwarded across an origin change"
+                );
+            }
+
+            #[tokio::test]
+            async fn same_origin_redirect_keeps_the_pat() {
+                // The inverse pin: a path rewrite on the same host+port keeps
+                // the header. Data Center installs behind a same-host reverse
+                // proxy typically work through such rewrites, so an
+                // over-stripping regression must fail here too.
+                let mut redirects = HashMap::new();
+                redirects.insert("/start".to_string(), "/target".to_string());
+                let received: Received = Arc::new(Mutex::new(Vec::new()));
+                let port = serve(redirects, received.clone());
+
+                let res = client()
+                    .get(format!("http://127.0.0.1:{port}/start"))
+                    .header(reqwest::header::AUTHORIZATION, "Bearer test-pat")
+                    .send()
+                    .await
+                    .expect("redirected request should succeed");
+                assert!(res.status().is_success());
+
+                assert!(has_authorization(&headers_for(&received, "/start")));
+                assert!(
+                    has_authorization(&headers_for(&received, "/target")),
+                    "a same-origin redirect must keep the PAT"
+                );
+            }
         }
 
         #[test]

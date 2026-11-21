@@ -23,3 +23,7 @@ keyring = { version = "4", features = ["v1"] }
 # keeps TLS dependency-free; the instance serves API v2 only (no /rest/api/3).
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 base64 = "0.22"
+
+[dev-dependencies]
+# Runs the async redirect tests in lib.rs; already in the tree via reqwest/tauri.
+tokio = { version = "1", features = ["rt", "macros"] }
