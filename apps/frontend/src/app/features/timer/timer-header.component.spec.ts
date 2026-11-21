@@ -3,10 +3,10 @@ import { dialogButton, dialogRoot } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { WINDOW_DAYS } from "../../../data/entries.service";
 import { EXECUTOR } from "../../../data/executor";
+import { JiraService } from "../../../data/jira.service";
 import { TimeStore } from "../../../data/time-store";
 import { durationHms, toLocalInput, toLocalIso } from "../../core/time";
 import { AppSettings } from "../settings/app-settings";
-import { JiraService } from "../../../data/jira.service";
 import { TIMER_CLOCK, Timer } from "./timer";
 import { TimerHeader } from "./timer-header.component";
 
@@ -234,6 +234,7 @@ describe("TimerHeader", () => {
     items[0].click(); // pick the most recent match, even if not highlighted
     fixture.detectChanges();
     await flush();
+    fixture.detectChanges();
 
     expect(el.querySelector('button[aria-label="Stop"]')).toBeTruthy();
     expect(
@@ -281,6 +282,7 @@ describe("TimerHeader", () => {
     const el = fixture.nativeElement as HTMLElement;
 
     clickButton(el, "Start");
+    await flush(); // start is async: the run goes live once the session row lands
     fixture.detectChanges();
 
     const input = el.querySelector(
@@ -373,6 +375,7 @@ describe("TimerHeader", () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
     clickButton(el, "Start");
+    await flush(); // start is async: the run goes live once the session row lands
     fixture.detectChanges();
 
     const input = el.querySelector(
@@ -458,6 +461,7 @@ describe("TimerHeader", () => {
     await type(el, 'input[placeholder^="Description"]', "focus");
     fixture.detectChanges();
     clickButton(el, "Start");
+    await flush(); // start is async: the run goes live once the session row lands
     fixture.detectChanges();
 
     expect(el.querySelector('button[aria-label="Stop"]')).toBeTruthy();
@@ -477,6 +481,7 @@ describe("TimerHeader", () => {
     await type(el, 'input[placeholder^="Description"]', "old");
     fixture.detectChanges();
     clickButton(el, "Start");
+    await flush(); // start is async: the run goes live once the session row lands
     fixture.detectChanges();
 
     await type(el, 'input[placeholder="no description ..."]', "new");
@@ -498,6 +503,7 @@ describe("TimerHeader", () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
     clickButton(el, "Start");
+    await flush(); // start is async: the run goes live once the session row lands
     fixture.detectChanges();
 
     clickButton(el, "Add tag");
@@ -545,6 +551,7 @@ describe("TimerHeader", () => {
     const fixture = await createHeader(); // tag list now includes 'plan'
     const el = fixture.nativeElement as HTMLElement;
     clickButton(el, "Start");
+    await flush(); // start is async: the run goes live once the session row lands
     fixture.detectChanges();
 
     clickButton(el, "Add tag");
@@ -660,6 +667,7 @@ describe("TimerHeader", () => {
     const fixture = await createHeader();
     const el = fixture.nativeElement as HTMLElement;
     clickButton(el, "Start");
+    await flush(); // start is async: the run goes live once the session row lands
     fixture.detectChanges();
 
     clickButton(el, "Add project");
@@ -723,6 +731,7 @@ describe("TimerHeader", () => {
     items[0].click(); // the ACME row
     fixture.detectChanges();
     await flush();
+    fixture.detectChanges();
     expect(el.querySelector('button[aria-label="Stop"]')).toBeTruthy();
     expect(
       (el.querySelector('button[aria-label="Change project"]') as HTMLElement)
@@ -992,7 +1001,7 @@ describe("TimerHeader", () => {
 
     expect(label()).toBe(`Day total: ${durationHms(3600)}`);
 
-    timer.start("live");
+    await timer.start("live");
     fakeNow += 90_000;
     timer.tick();
     fixture.detectChanges();
@@ -1174,6 +1183,7 @@ describe("TimerHeader", () => {
       const fixture = await createHeader();
       const el = fixture.nativeElement as HTMLElement;
       clickButton(el, "Start");
+      await flush(); // start is async: the run goes live once the session row lands
       fixture.detectChanges();
       return { fixture, el };
     }
@@ -1213,9 +1223,9 @@ describe("TimerHeader", () => {
       expect(flat).toContain("· In Progress");
       expect(group?.querySelector("svg")).toBeTruthy(); // the (i) icon
       // one unbreakable line: the text truncates instead of wrapping
-      expect(
-        group?.querySelector("span.min-w-0")?.className,
-      ).toContain("truncate");
+      expect(group?.querySelector("span.min-w-0")?.className).toContain(
+        "truncate",
+      );
       const tooltip = group?.querySelector(
         "span.pointer-events-none",
       ) as HTMLElement | null;
@@ -1539,8 +1549,8 @@ describe("TimerHeader", () => {
       fixture.detectChanges();
       const list = el.querySelector("ul[role='listbox']") as HTMLElement;
       expect(
-        [...list.querySelectorAll("li[role='option']")].map(
-          (o) => o.textContent?.trim(),
+        [...list.querySelectorAll("li[role='option']")].map((o) =>
+          o.textContent?.trim(),
         ),
       ).toEqual([
         "ABC-7",
@@ -1561,9 +1571,9 @@ describe("TimerHeader", () => {
       await flush();
       await flush();
       fixture.detectChanges();
-      const row = [...el.querySelectorAll("ul[role='listbox'] li[role='option'] button")].find(
-        (b) => b.textContent?.includes("JIR-1"),
-      ) as HTMLElement;
+      const row = [
+        ...el.querySelectorAll("ul[role='listbox'] li[role='option'] button"),
+      ].find((b) => b.textContent?.includes("JIR-1")) as HTMLElement;
       row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       await flush();
       fixture.detectChanges();
@@ -1610,8 +1620,8 @@ describe("TimerHeader", () => {
       const list = el.querySelector("ul[role='listbox']") as HTMLElement;
       expect(list.textContent).toContain("Laden fehlgeschlagen");
       expect(
-        [...list.querySelectorAll("li[role='option']")].map(
-          (o) => o.textContent?.trim(),
+        [...list.querySelectorAll("li[role='option']")].map((o) =>
+          o.textContent?.trim(),
         ),
       ).toEqual(["more…"]); // still opens the dialog with retry
     });
@@ -1627,8 +1637,8 @@ describe("TimerHeader", () => {
       fixture.detectChanges();
       const list = el.querySelector("ul[role='listbox']") as HTMLElement;
       expect(
-        [...list.querySelectorAll("li[role='option']")].map(
-          (o) => o.textContent?.trim(),
+        [...list.querySelectorAll("li[role='option']")].map((o) =>
+          o.textContent?.trim(),
         ),
       ).toEqual(["Jira verbinden"]); // no history entries, no more…
       const cta = [...list.querySelectorAll("li[role='option'] button")].find(

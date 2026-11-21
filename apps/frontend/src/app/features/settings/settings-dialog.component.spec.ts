@@ -1,4 +1,5 @@
 import { TestBed } from "@angular/core/testing";
+import { toast } from "@spartan-ng/brain/sonner";
 import { invoke } from "@tauri-apps/api/core";
 import {
   buttonIn,
@@ -8,6 +9,7 @@ import {
 } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { parseCsv } from "../../../data/csv";
+import { CsvService } from "../../../data/csv.service";
 import { EXECUTOR } from "../../../data/executor";
 import { JiraService } from "../../../data/jira.service";
 import { TimeStore } from "../../../data/time-store";
@@ -16,6 +18,14 @@ import { TimerHeader } from "../timer/timer-header.component";
 import { AppSettings } from "./app-settings";
 
 jest.mock("@tauri-apps/api/core", () => ({ invoke: jest.fn() }));
+jest.mock("@spartan-ng/brain/sonner", () => ({
+  toast: {
+    error: jest.fn(),
+    success: jest.fn(),
+    info: jest.fn(),
+    warning: jest.fn(),
+  },
+}));
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -891,6 +901,45 @@ describe("SettingsDialog (from the header)", () => {
       ),
     ).toEqual(["cloud/ops", "web/frontend"]);
     expect(store.entries()).toHaveLength(3); // the store reloaded with the imported entries
+  });
+
+  it("a file over the 10 MiB cap is rejected before its content is read: toast, nothing imported", async () => {
+    const { dialog, fixture } = await openSettings();
+    const input = dialog.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    const file = new File([TOGGL_SAMPLE], "big.csv", { type: "text/csv" });
+    Object.defineProperty(file, "size", { value: 11 * 1024 * 1024 });
+    const textSpy = jest.fn(() => Promise.resolve(""));
+    // An own property shadows jsdom's Blob.prototype.text (spyOn can't replace it)
+    Object.defineProperty(file, "text", { value: textSpy });
+    const csv = TestBed.inject(CsvService);
+    const importTextSpy = jest.spyOn(csv, "importText").mockResolvedValue({
+      imported: 0,
+      skipped: 0,
+      fixed: 0,
+      cancelled: false,
+    });
+    Object.defineProperty(input, "files", { value: [file] });
+    input.dispatchEvent(new Event("change"));
+    await flush();
+    await flush();
+    fixture.detectChanges();
+
+    expect(textSpy).not.toHaveBeenCalled();
+    expect(importTextSpy).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(
+      "Import aborted — file is over the 10 MiB cap",
+    );
+    const rows = await exec.select<{ c: number }>(
+      "SELECT COUNT(*) AS c FROM time_entries",
+    );
+    expect(rows).toEqual([{ c: 0 }]);
+    await openPane(dialog, fixture, "Data");
+    const importBtn = [...dialog.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Import",
+    );
+    expect(importBtn?.disabled).toBe(false); // importing() is back to false
   });
 
   // The current 13-column Toggl export (User first, BOM) with one row whose

@@ -222,7 +222,7 @@ export class EntryList {
     projectId: number | null,
     jiraKey: string | null,
   ): void {
-    this.timer.start(description, tagIds, projectId, jiraKey ?? "");
+    void this.timer.start(description, tagIds, projectId, jiraKey ?? "");
   }
 
   /** Right-click on an entry row: remember which entry the shared menu acts on. */

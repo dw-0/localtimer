@@ -33,6 +33,7 @@ import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmSeparator } from "@spartan-ng/helm/separator";
 import { firstValueFrom } from "rxjs";
 import { filter } from "rxjs/operators";
+import { MAX_IMPORT_FILE_BYTES } from "../../../data/csv";
 import {
   CsvService,
   ImportIssue,
@@ -617,6 +618,16 @@ export class SettingsDialog {
     const file = input.files?.[0];
     input.value = "";
     if (!file) return;
+    // Guarded before the read: an over-cap file would bloat the render
+    // process long before any validation runs.
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      toast.error(
+        `Import aborted — file is over the ${
+          MAX_IMPORT_FILE_BYTES / (1024 * 1024)
+        } MiB cap`,
+      );
+      return;
+    }
     this.importing.set(true);
     try {
       const res = await this.csv.importText(

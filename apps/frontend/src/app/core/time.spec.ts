@@ -7,10 +7,10 @@ import {
   dayShift,
   daySummary,
   durationHms,
+  monthOf,
   pad2,
   toLocalIso,
   weekOf,
-  monthOf,
 } from "./time";
 
 describe("durationHms", () => {

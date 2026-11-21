@@ -22,8 +22,8 @@ interface Draft {
   tagIds: number[];
   projectId: number | null;
   /** The pending Jira key (Jira mode): shown in the idle key field and
-   *  promoted onto the run by start(). Kept after a stop, so the field
-   *  keeps whatever was in it. */
+   *  promoted onto the run by start(). Cleared on stop — the key already
+   *  lands on the stopped entry, so the field starts fresh for the next run. */
   jiraKey: string;
 }
 
@@ -57,6 +57,20 @@ export class Timer {
   private readonly now = inject(TIMER_CLOCK);
   private clock: ReturnType<typeof setInterval> | null = null;
 
+  /**
+   * The in-flight start (idle → session row saved → live), or null. An
+   * overlapping start supersedes it: the superseded work saves its row but
+   * must not go live, so the last call wins.
+   */
+  private pendingStart: Promise<void> | null = null;
+
+  /**
+   * Monotonic start counter: the identity an in-flight start checks against,
+   * since an async IIFE cannot reference its own `const` in the initializer.
+   * An overlapping start bumps it, superseding the in-flight one.
+   */
+  private startGeneration = 0;
+
   readonly running = signal<RunningEntry | null>(null);
   /** ms since start; 0 when idle */
   readonly elapsed = signal(0);
@@ -83,31 +97,31 @@ export class Timer {
   });
 
   /**
-   * Starts a new tracking run; with no args it promotes the draft. While a
-   * run is already in flight (e.g. the play button on a history row), it
-   * stops that run first — the old entry is persisted — then begins the new
-   * one, so a row's play button restarts the timer with the row's details.
-   */
-  /**
-   * start with the given values; the optional jira key is a picked
-   * suggestion's key riding onto the new run (Jira mode, ticket 05).
-   * With no args the idle draft is promoted — including its pending key.
+   * Starts a new tracking run; with no args it promotes the draft. The
+   * session row is saved before the run goes live — the row is the durable
+   * source of truth, so a crash mid-run is never a lost session. Overlapping
+   * starts coalesce: the last call wins. While a run is already live (e.g.
+   * the play button on a history row), it stops that run first — the old
+   * entry is persisted — then begins the new one, so a row's play button
+   * restarts the timer with the row's details. With an optional jira key a
+   * picked suggestion's key rides onto the new run (Jira mode, ticket 05).
+   * Resolves once the run is live; it never rejects — a failed save is
+   * logged and the run stays idle.
    */
   start(
     description: string = this.draft().description,
     tagIds: number[] = this.draft().tagIds,
     projectId: number | null = this.draft().projectId,
     jiraKey: string = this.draft().jiraKey,
-  ): void {
+  ): Promise<void> {
     if (this.running()) {
       // stop() resolves only after the old entry is written and the session
       // row cleared; the new start() must land after that, or its session
       // upsert would be wiped by the stale clear(). The row's details take
       // over — including the Jira key.
-      void this.stop().then(() =>
+      return this.stop().then(() =>
         this.start(description, tagIds, projectId, jiraKey),
       );
-      return;
     }
     const entry: RunningEntry = {
       description: description.trim(),
@@ -118,11 +132,27 @@ export class Timer {
       // the key is editable only once the mode is on; a plain start begins without one
       jiraKey,
     };
-    this.running.set(entry);
-    this.elapsed.set(0);
-    this.draft.set(emptyDraft());
-    this.startClock();
-    this.persist(entry);
+    const generation = ++this.startGeneration;
+    const work = (async () => {
+      try {
+        await this.session.save(entry); // the row lands first: durable truth
+      } catch (err: unknown) {
+        // No row, no run: a crash would otherwise leave a live, unrestorable run.
+        console.error(
+          "Failed to save the running session; the run did not start",
+          err,
+        );
+        return;
+      }
+      if (this.startGeneration !== generation) return; // superseded by a newer start
+      this.running.set(entry);
+      this.elapsed.set(0);
+      this.draft.set(emptyDraft());
+      this.startClock();
+      if (this.startGeneration === generation) this.pendingStart = null;
+    })();
+    this.pendingStart = work;
+    return work;
   }
 
   /** Advances elapsed from the clock; no-op while idle. */
@@ -131,32 +161,58 @@ export class Timer {
     if (r) this.elapsed.set(Math.max(0, this.now() - r.startedAt));
   }
 
-  /** Stops the current run. Resolves once the entry is written and the session row cleared. */
+  /**
+   * Stops the current run and persists it as an entry. The session row is
+   * the source of truth — start() wrote it before the run went live — so the
+   * entry is written from the row (falling back to the in-memory copy if the
+   * read fails). The row stays the source of truth until the entry write has
+   * landed; on create failure it survives so a restart restores instead of
+   * silently losing the session (user can stop again).
+   */
   stop(): Promise<void> {
     const r = this.running();
     if (!r) return Promise.resolve();
-    // stored in exact whole seconds
-    const duration = Math.max(0, Math.round((this.now() - r.startedAt) / 1000));
     this.stopClock();
     // The field is cleared on stop: the run's key already lands on the entry
     // (normalized above), so the idle draft starts fresh for the next run.
     this.draft.update((d) => ({ ...d, jiraKey: "" }));
     this.running.set(null);
     this.elapsed.set(0);
-    // The session row stays the source of truth until the entry write has
-    // landed; on create failure it survives so a restart restores instead
-    // of silently losing the session (user can stop again).
-    return this.entries
-      .create({
-        description: r.description,
-        startedAt: toLocalIso(new Date(r.startedAt)),
-        duration,
-        projectId: r.projectId,
-        tagIds: r.tagIds,
-        jiraKey: r.jiraKey,
-        idempotencyKey: r.token || null,
+
+    let source: RunningEntry = r;
+    // The session row is the source of truth — start() wrote it before the
+    // run went live; the in-memory copy is the fallback if the read fails.
+    return this.session
+      .get()
+      .then((row) => {
+        if (row) source = row;
+      })
+      .catch((err: unknown) =>
+        console.error(
+          "Failed to read the running session; the entry is written from the in-memory copy",
+          err,
+        ),
+      )
+      .then(() => {
+        // stored in exact whole seconds
+        const duration = Math.max(
+          0,
+          Math.round((this.now() - source.startedAt) / 1000),
+        );
+        return this.entries.create({
+          description: source.description,
+          startedAt: toLocalIso(new Date(source.startedAt)),
+          duration,
+          projectId: source.projectId,
+          tagIds: source.tagIds,
+          jiraKey: source.jiraKey,
+          idempotencyKey: source.token || null,
+        });
       })
       .then(async () => {
+        // The session row stays the source of truth until the entry write has
+        // landed; on create failure it survives so a restart restores instead
+        // of silently losing the session (user can stop again).
         await this.session.clear();
         await this.store.refresh();
       })
@@ -173,8 +229,13 @@ export class Timer {
    * running_session table if a previous session never stopped it.
    */
   async restore(): Promise<void> {
+    // Start the read immediately — a deferred read would miss an in-test fake
+    // that the caller resolves while this awaits — then wait for a start in
+    // flight: it will set the running entry itself, and must win over the row.
+    const entryPromise = this.session.get();
+    await (this.pendingStart ?? Promise.resolve());
     if (this.running()) return;
-    const entry = await this.session.get();
+    const entry = await entryPromise;
     // Re-check after the await: a timer started while the session read was
     // in flight must not be overwritten by the stale row.
     if (!entry || this.running()) return;

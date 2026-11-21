@@ -32,7 +32,7 @@ describe("Timer (the running-entry machine)", () => {
     timer.tick(); // idle: no-op
     expect(timer.elapsed()).toBe(0);
 
-    timer.start("focus", [1, 2], 3);
+    await timer.start("focus", [1, 2], 3);
     expect(timer.running()).toEqual({
       description: "focus",
       startedAt: expect.any(Number),
@@ -43,7 +43,7 @@ describe("Timer (the running-entry machine)", () => {
     });
     expect(timer.elapsed()).toBe(0);
 
-    timer.start("second", [], null); // running: stops "focus", starts "second"
+    await timer.start("second", [], null); // running: stops "focus", starts "second"
     await wait(50); // the stop→start handoff is async (entry write + session clear)
     expect(timer.running()?.description).toBe("second");
 
@@ -61,12 +61,14 @@ describe("Timer (the running-entry machine)", () => {
     await store.refresh();
     expect(store.entries()).toHaveLength(0);
 
-    timer.start("focus", [1], null);
+    await timer.start("focus", [1], null);
     t += 3_691_800; // 61m31.8s elapsed
     timer.stop();
 
     expect(timer.running()).toBeNull();
     expect(timer.elapsed()).toBe(0);
+
+    await flush(); // the session row read + the entry write are async now
 
     const rows = await exec.select(
       "SELECT description, started_at, duration FROM time_entries",
@@ -96,7 +98,7 @@ describe("Timer (the running-entry machine)", () => {
     timer.setJiraKey("abc-123"); // idle: no draft key, nothing to edit
     expect(timer.running()).toBeNull();
 
-    timer.start("focus", [], null);
+    await timer.start("focus", [], null);
     timer.setJiraKey("abc-123");
     expect(timer.running()?.jiraKey).toBe("abc-123");
 
@@ -109,7 +111,7 @@ describe("Timer (the running-entry machine)", () => {
 
   it("start with a jira key: a picked suggestion's key rides onto the new run", async () => {
     const { timer } = await setup();
-    timer.start("focus", [], null, "ABC-12");
+    await timer.start("focus", [], null, "ABC-12");
     expect(timer.running()?.jiraKey).toBe("ABC-12");
     timer.stop(); // the key lands on the entry, normalized as everywhere else
     await flush();
@@ -119,7 +121,7 @@ describe("Timer (the running-entry machine)", () => {
     let t = Date.now();
     const { exec, timer } = await setup(() => t);
 
-    timer.start("focus", [], null);
+    await timer.start("focus", [], null);
     timer.setJiraKey("  abc-123 ");
     t += 60_000;
     timer.stop();
@@ -127,7 +129,7 @@ describe("Timer (the running-entry machine)", () => {
     let rows = await exec.select("SELECT jira_key FROM time_entries");
     expect(rows).toEqual([{ jira_key: "ABC-123" }]);
 
-    timer.start("second", [], null);
+    await timer.start("second", [], null);
     timer.setJiraKey("no key");
     t += 60_000;
     timer.stop();
@@ -138,7 +140,7 @@ describe("Timer (the running-entry machine)", () => {
 
   it("live edits: setDescription/setTags/setProject mutate the running entry", async () => {
     const { timer } = await setup();
-    timer.start("old", [1], 2);
+    await timer.start("old", [1], 2);
 
     timer.setDescription("new");
     timer.setTags([3, 4]);
@@ -174,7 +176,7 @@ describe("Timer (the running-entry machine)", () => {
     expect(timer.projectId()).toBe(project.id);
 
     t += 1000;
-    timer.start(); // no args: promotes the draft
+    await timer.start(); // no args: promotes the draft
     expect(timer.running()).toEqual({
       description: "focus",
       startedAt: t,
@@ -205,7 +207,7 @@ describe("Timer (the running-entry machine)", () => {
     );
 
     // an empty draft still starts and persists an empty description
-    timer.start();
+    await timer.start();
     timer.stop();
     await flush();
     expect(await exec.select("SELECT description FROM time_entries")).toEqual([
@@ -230,7 +232,7 @@ describe("Timer (the running-entry machine)", () => {
 
   it("start: running entry written to the session table; setProject updates the row", async () => {
     const { exec, timer } = await setup();
-    timer.start("focus", [1, 2], 3);
+    await timer.start("focus", [1, 2], 3);
 
     expect(await sessionRow(exec)).toEqual({
       description: "focus",
@@ -248,7 +250,7 @@ describe("Timer (the running-entry machine)", () => {
 
   it("stop: entry lands and the session row is cleared", async () => {
     const { exec, timer } = await setup();
-    timer.start("focus", [], null);
+    await timer.start("focus", [], null);
     timer.stop();
     await flush();
 
@@ -262,8 +264,8 @@ describe("Timer (the running-entry machine)", () => {
 
   it("start while running: old entry persisted, session row swapped to the new run", async () => {
     const { exec, timer } = await setup();
-    timer.start("focus", [1], null);
-    timer.start("follow-up", [2], null);
+    await timer.start("focus", [1], null);
+    await timer.start("follow-up", [2], null);
     await wait(50);
 
     expect(timer.running()).toEqual({
@@ -348,7 +350,7 @@ describe("Timer (the running-entry machine)", () => {
 
   it("stop: the written entry carries the run's token as idempotency key", async () => {
     const { exec, timer } = await setup();
-    timer.start("focus", [], null);
+    await timer.start("focus", [], null);
     const token = timer.running()!.token;
     expect(token).not.toBe("");
 
@@ -374,7 +376,7 @@ describe("Timer (the running-entry machine)", () => {
 
   it("restore: no-op while already running", async () => {
     const { timer } = await setup();
-    timer.start("live", [], null);
+    await timer.start("live", [], null);
 
     await timer.restore();
     expect(timer.running()?.description).toBe("live");
@@ -435,16 +437,20 @@ describe("Timer (the running-entry machine)", () => {
     }).compileComponents();
     const timer = TestBed.inject(Timer);
 
-    timer.start("focus", [], null); // persist() fires fire-and-forget
+    timer.start("focus", [], null); // the session save is in flight (fire-and-forget API)
     await flush();
 
     expect(errorSpy).toHaveBeenCalledWith(
       expect.stringContaining("session"),
       expect.any(Error),
     );
+    expect(timer.running()).toBeNull(); // no row landed, so the run never went live
 
-    timer.stop(); // clears the running clock; real exec, so it lands
+    timer.stop(); // idle: no-op, nothing persisted
     await flush();
+    expect(await exec.select("SELECT COUNT(*) AS c FROM time_entries")).toEqual(
+      [{ c: 0 }],
+    );
   });
 
   it("stop failure is logged with context, not a bare error", async () => {
@@ -473,7 +479,7 @@ describe("Timer (the running-entry machine)", () => {
     }).compileComponents();
     const timer = TestBed.inject(Timer);
 
-    timer.start("focus", [], null);
+    await timer.start("focus", [], null);
     timer.stop(); // entries.create rejects → the chain's catch runs
     await flush();
 
@@ -530,7 +536,7 @@ describe("Timer (the running-entry machine)", () => {
     let t = Date.parse("2026-01-15T10:00:00+00:00");
     const { exec, timer } = await setup(() => t);
 
-    timer.start("focus", [], null);
+    await timer.start("focus", [], null);
     t += 30_000; // 30 s of "editing" since the original start
     const newStart = t - 60_000; // backdate one minute
     timer.setStartedAt(newStart);
@@ -554,5 +560,101 @@ describe("Timer (the running-entry machine)", () => {
     timer.setStartedAt(123);
     expect(timer.running()).toBeNull();
     expect(timer.elapsed()).toBe(0);
+  });
+
+  it("start: the session row lands before the run goes live (no crash window)", async () => {
+    let resolveSave!: () => void;
+    const fakeSession = {
+      get: () => Promise.resolve(null),
+      save: () => new Promise<void>((resolve) => (resolveSave = resolve)),
+      clear: () => Promise.resolve(),
+    };
+    const exec = new NodeSqliteExecutor();
+    await TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      providers: [
+        { provide: EXECUTOR, useValue: exec },
+        { provide: SessionService, useValue: fakeSession },
+      ],
+    }).compileComponents();
+    const timer = TestBed.inject(Timer);
+
+    const started = timer.start("focus", [], null); // the save is in flight…
+    expect(timer.running()).toBeNull(); // …so the run is not live yet (a crash here loses nothing)
+    resolveSave();
+    await started; // the row landed → the run goes live
+
+    expect(timer.running()?.description).toBe("focus");
+    timer.stop();
+    await flush();
+    expect(await exec.select("SELECT COUNT(*) AS c FROM time_entries")).toEqual(
+      [{ c: 1 }],
+    );
+  });
+
+  it("overlapping starts coalesce: the last call wins, one row, one run", async () => {
+    const { exec, timer } = await setup();
+
+    const first = timer.start("first");
+    const second = timer.start("second"); // still idle: supersedes the first
+    await first; // the superseded start saved its row, but must not go live
+    expect(timer.running()?.description).toBe("second");
+    await second;
+
+    expect(timer.running()).toEqual({
+      description: "second",
+      startedAt: expect.any(Number),
+      projectId: null,
+      tagIds: [],
+      token: expect.any(String),
+      jiraKey: "",
+    });
+    // the row holds the last value too — the row and the signal agree
+    expect(await sessionRow(exec)).toEqual({
+      description: "second",
+      tag_ids: "[]",
+      project_id: null,
+      started_at: timer.running()!.startedAt,
+    });
+
+    timer.stop();
+    await flush();
+  });
+
+  it("stop: the entry is written from the session row, not the in-memory copy", async () => {
+    let t = Date.parse("2026-01-15T10:00:00+00:00");
+    const fakeSession = {
+      get: () =>
+        Promise.resolve({
+          description: "row version",
+          startedAt: t - 60_000,
+          projectId: null,
+          tagIds: [],
+          token: "tok-row",
+          jiraKey: "",
+        }),
+      save: () => Promise.resolve(),
+      clear: () => Promise.resolve(),
+    };
+    const exec = new NodeSqliteExecutor();
+    await TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      providers: [
+        { provide: EXECUTOR, useValue: exec },
+        { provide: TIMER_CLOCK, useValue: () => t },
+        { provide: SessionService, useValue: fakeSession },
+      ],
+    }).compileComponents();
+    const timer = TestBed.inject(Timer);
+
+    await timer.start("mem version", [], null); // in memory: "mem version"
+    t += 60_000;
+    timer.stop(); // the row is the source of truth…
+    await flush(); // …so the entry carries the row's fields
+
+    const rows = await exec.select<{ description: string; key: string | null }>(
+      "SELECT description, idempotency_key AS key FROM time_entries",
+    );
+    expect(rows).toEqual([{ description: "row version", key: "tok-row" }]);
   });
 });

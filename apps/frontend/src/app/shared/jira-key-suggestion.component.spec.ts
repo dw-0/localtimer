@@ -222,7 +222,8 @@ describe("JiraKeySuggestion", () => {
     };
     const optionTexts = () => options().map((o) => o.textContent?.trim());
     const selectedText = () =>
-      root.querySelector("ul[role=listbox] li[aria-selected='true']")
+      root
+        .querySelector("ul[role=listbox] li[aria-selected='true']")
         ?.textContent?.trim();
 
     it("focus with an empty field opens the split list: history keys, separator, assigned rows, more…", () => {
@@ -270,18 +271,22 @@ describe("JiraKeySuggestion", () => {
         fixture.detectChanges();
         expect(list().textContent).toContain(text);
         // the status row is visual only — never a role=option
-        expect(options().map((o) => o.textContent?.trim())).not.toContain(
-          text,
-        );
+        expect(options().map((o) => o.textContent?.trim())).not.toContain(text);
         expect(optionTexts().includes("more…")).toBe(more);
       }
     });
 
     it("no PAT: the single focusable row is 'Jira verbinden', no more…", () => {
       open("nopat", []);
-      expect(optionTexts()).toEqual(["ABC-1", "ABC-2", "DEF-9", "Jira verbinden"]);
+      expect(optionTexts()).toEqual([
+        "ABC-1",
+        "ABC-2",
+        "DEF-9",
+        "Jira verbinden",
+      ]);
       expect(
-        root.querySelector("ul[role=listbox] li[aria-hidden='true']")?.textContent,
+        root.querySelector("ul[role=listbox] li[aria-hidden='true']")
+          ?.textContent,
       ).toBe(""); // only the empty separator — no status row
     });
 

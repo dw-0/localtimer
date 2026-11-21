@@ -81,6 +81,34 @@ fn rolls_back_on_param_violation_not_only_sql_errors() {
 }
 
 #[test]
+fn rolls_back_the_batch_when_a_number_does_not_fit_i64() {
+    let path = temp_db("rollback_u64");
+    init_schema(&path);
+    let stmts = vec![
+        ("INSERT INTO tags (label) VALUES (?1)".to_string(), vec![json!("a")]),
+        // 2^63 does not fit SQLite's signed INTEGER: the mapper must reject
+        // it and roll the whole batch back, not bind a lossy float.
+        (
+            "INSERT INTO tags (label) VALUES (?1)".to_string(),
+            vec![json!(9223372036854775808u64)],
+        ),
+    ];
+    let err = run_transaction(&path, &stmts).unwrap_err();
+    assert!(
+        err.contains("9223372036854775808"),
+        "the error must name the offending value: {err}"
+    );
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM tags", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        count, 0,
+        "the whole batch must roll back — the first insert must not survive"
+    );
+}
+
+#[test]
 fn rejects_param_types_sqlite_cannot_store() {
     let path = temp_db("rejects_array_param");
     init_schema(&path);

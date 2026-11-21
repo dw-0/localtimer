@@ -29,12 +29,7 @@ export interface AssignedSuggestion {
  *  - ok:      rows are current → no status row
  */
 export type AssignedListStatus =
-  | "loading"
-  | "empty"
-  | "error"
-  | "ok"
-  | "nopat"
-  | null;
+  "loading" | "empty" | "error" | "ok" | "nopat" | null;
 
 /**
  * The one interaction layer for Jira-key autocomplete: input + list +
@@ -77,7 +72,7 @@ export type AssignedListStatus =
       @if (showSuggestions()) {
         <ul
           role="listbox"
-          class="absolute top-full left-0 z-50 mt-1 max-h-72 w-full min-w-96 max-w-[80vw] overflow-auto rounded-md border bg-popover text-popover-foreground shadow-md"
+          class="absolute top-full left-0 z-50 mt-1 max-h-72 w-full max-w-[80vw] min-w-96 overflow-auto rounded-md border bg-popover text-popover-foreground shadow-md"
           [attr.aria-busy]="assignedBusy() ? 'true' : null">
           @for (k of suggestions(); let i = $index; track k) {
             <li
@@ -98,35 +93,51 @@ export type AssignedListStatus =
             @for (r of assignedRows(); let a = $index; track r.key) {
               <li
                 [attr.role]="'option'"
-                [attr.aria-selected]="suggestions().length + a === activeSuggestion()"
+                [attr.aria-selected]="
+                  suggestions().length + a === activeSuggestion()
+                "
                 [class.opacity-60]="assignedBusy()">
                 <button
                   type="button"
                   class="flex w-full min-w-0 items-baseline px-3 py-2 text-left text-sm hover:bg-muted"
-                  [class.bg-muted]="suggestions().length + a === activeSuggestion()"
+                  [class.bg-muted]="
+                    suggestions().length + a === activeSuggestion()
+                  "
                   (mousedown)="$event.preventDefault()"
                   (click)="pickAssigned(a, r); $event.stopPropagation()">
-                  <span class="shrink-0 font-medium tabular-nums">{{ r.key }}</span>
+                  <span class="shrink-0 font-medium tabular-nums">{{
+                    r.key
+                  }}</span>
                   @if (r.label) {
-                    <span class="min-w-0 truncate text-muted-foreground"> — {{ r.label }}</span>
+                    <span class="min-w-0 truncate text-muted-foreground">
+                      — {{ r.label }}</span
+                    >
                   }
                 </button>
               </li>
             }
             @if (assignedRows().length === 0 && assignedStatus() !== "nopat") {
-              <li class="px-3 py-2 text-sm text-muted-foreground" aria-hidden="true">
+              <li
+                class="px-3 py-2 text-sm text-muted-foreground"
+                aria-hidden="true">
                 {{ assignedStatusText() }}
               </li>
             }
             @if (actionRow()) {
               <li
                 [attr.role]="'option'"
-                [attr.aria-selected]="suggestions().length + assignedRows().length === activeSuggestion()"
+                [attr.aria-selected]="
+                  suggestions().length + assignedRows().length ===
+                  activeSuggestion()
+                "
                 [class.opacity-60]="assignedBusy()">
                 <button
                   type="button"
                   class="w-full px-3 py-2 text-left text-sm hover:bg-muted"
-                  [class.bg-muted]="suggestions().length + assignedRows().length === activeSuggestion()"
+                  [class.bg-muted]="
+                    suggestions().length + assignedRows().length ===
+                    activeSuggestion()
+                  "
                   (mousedown)="$event.preventDefault()"
                   (click)="pickAction(); $event.stopPropagation()">
                   {{ actionLabel() }}
@@ -225,7 +236,9 @@ export class JiraKeySuggestion {
       this.suggestions().map((k) => ({ type: "history", key: k }));
     if (this.sectionOn()) {
       rows.push(
-        ...this.assignedRows().map((r) => ({ type: "assigned", key: r.key }) as const),
+        ...this.assignedRows().map(
+          (r) => ({ type: "assigned", key: r.key }) as const,
+        ),
       );
       if (this.actionRow()) rows.push({ type: "action", key: "" });
     }

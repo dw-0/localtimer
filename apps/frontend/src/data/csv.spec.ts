@@ -292,6 +292,53 @@ describe("csv (pure)", () => {
     expect(fix!("abc-12")).toBe("ABC-12");
     expect(fix!("nope")).toBeNull();
   });
+
+  it("specFor: free-form columns enforce the length caps (10 000 description, 1 000 project, 1 000 tag)", () => {
+    const shapes = [
+      ["ours", ["description", "project", "tags"]],
+      ["toggl", ["Description", "Project", "Tags"]],
+    ] as const;
+    for (const [format, names] of shapes) {
+      const spec = specFor(format, names);
+      const [desc, project, tag] = spec.columns.map((c) => c.check);
+      expect(desc("x".repeat(10_000))).toBeNull();
+      expect(desc("x".repeat(10_001))).not.toBeNull();
+      expect(project("x".repeat(1_000))).toBeNull();
+      expect(project("x".repeat(1_001))).not.toBeNull();
+      expect(tag("x".repeat(1_000))).toBeNull();
+      expect(tag("x".repeat(1_001))).not.toBeNull();
+      // one over-cap piece inside a separator-joined cell fails the whole cell
+      expect(tag(`a;${"x".repeat(1_001)}`)).not.toBeNull();
+      expect(tag(`a;${"x".repeat(1_000)}`)).toBeNull();
+    }
+  });
+
+  it("ours duration: > 9 digits fails the cap; 9 digits and the existing fix cases still pass", () => {
+    const spec = specFor("ours", ["duration"]);
+    const check = spec.columns[0].check;
+    const fix = spec.columns[0].fix!;
+    expect(check("999999999")).toBeNull(); // 9 digits (~317 years) is still plausible
+    expect(check("1234567890")).not.toBeNull(); // 10 digits
+    expect(check("0")).toBeNull();
+    // the existing fractional fix still fixes and re-validates
+    expect(fix("3600.0")).toBe("3600");
+    expect(check("3600")).toBeNull();
+    // a > 9-digit value is never auto-fixed; the user judges it in the dialog
+    expect(fix("1234567890")).toBeNull();
+    expect(fix("1234567890.0")).toBeNull();
+  });
+
+  it("error messages echo at most ~50 chars of a raw value, elided past the cap", () => {
+    const spec = specFor("ours", ["start", "duration", "jira_key"]);
+    const huge = "x".repeat(100_000);
+    const messages = spec.columns.map((c) => c.check(huge)!);
+    for (const m of messages) {
+      expect(m).toContain("…");
+      expect(m).toContain(huge.slice(0, 50)); // the head of the value stays visible
+      expect(m).not.toContain(huge.slice(0, 51)); // ...but no more than the cap
+      expect(m.length).toBeLessThan(200); // prefix + 50 + ellipsis, not the whole cell
+    }
+  });
 });
 
 describe("CsvService", () => {
@@ -869,5 +916,112 @@ describe("CsvService", () => {
     expect(res.skipped).toBe(0);
     const [e] = await entries.listAll();
     expect(e.jiraKey).toBeNull(); // not parsed, not an error
+  });
+
+  // One entry per distinct day: the per-group scan in entries.create stays O(1) per row.
+  const dayIso = (i: number) => {
+    const d = new Date(Date.UTC(2026, 0, 1 + i));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(
+      2,
+      "0",
+    )}-${String(d.getUTCDate()).padStart(2, "0")}T08:00:00+00:00`;
+  };
+  const rowAt = (i: number) => `${i + 1},d${i},,${dayIso(i)},,60,`;
+
+  it("rejects a file with more than 50 000 data rows before inserting anything", async () => {
+    const text =
+      "id,description,project,start,end,duration,tags\n" +
+      Array.from({ length: 50_001 }, (_, i) => rowAt(i)).join("\n");
+    await expect(csv.importText(text)).rejects.toThrow(/50001/);
+    expect(await entries.listAll()).toHaveLength(0);
+  });
+
+  it("imports exactly 50 000 data rows (the cap is inclusive)", async () => {
+    const text =
+      "id,description,project,start,end,duration,tags\n" +
+      Array.from({ length: 50_000 }, (_, i) => rowAt(i)).join("\n");
+    const res = await csv.importText(text);
+    expect(res).toEqual({
+      imported: 50_000,
+      skipped: 0,
+      fixed: 0,
+      cancelled: false,
+    });
+  }, 60_000);
+
+  it("an over-cap description routes to onIssue and never reaches the insert path", async () => {
+    const huge = "d".repeat(10_001);
+    const text =
+      "id,description,project,start,end,duration,tags\n" +
+      `1,${huge},,2026-10-02T08:30:15+02:00,,60,\n` +
+      "2,ok,,2026-10-02T08:30:15+02:00,,60,\n";
+    const issues: ImportIssue[] = [];
+    const res = await csv.importText(text, async (issue) => {
+      issues.push(issue);
+      return { kind: "skip" };
+    });
+    expect(res).toEqual({
+      imported: 1,
+      skipped: 1,
+      fixed: 0,
+      cancelled: false,
+    });
+    expect(issues).toHaveLength(1);
+    const col = issues[0].columns.find((c) => c.name === "description")!;
+    expect(col.value).toBe(huge); // the dialog shows the verbatim value
+    expect(col.error).toMatch(/10000/);
+    expect(col.fix).toBeNull(); // no silent truncation
+    expect((await entries.listAll()).map((e) => e.description)).toEqual(["ok"]);
+  });
+
+  it("over-cap project and tag fail the row into the issue dialog; skipping keeps nothing oversized in the DB", async () => {
+    const text = [
+      TOGGL_HEADER,
+      togglRow({
+        Project: "p".repeat(1_001),
+        Tags: `small;${"t".repeat(1_001)}`,
+      }),
+    ].join("\n");
+    const issues: ImportIssue[] = [];
+    const res = await csv.importText(text, async (issue) => {
+      issues.push(issue);
+      return { kind: "skip" };
+    });
+    expect(res).toEqual({
+      imported: 0,
+      skipped: 1,
+      fixed: 0,
+      cancelled: false,
+    });
+    expect(issues).toHaveLength(1);
+    const projectCol = issues[0].columns.find((c) => c.name === "Project")!;
+    const tagCol = issues[0].columns.find((c) => c.name === "Tags")!;
+    expect(projectCol.error).toMatch(/1000/);
+    expect(tagCol.error).toMatch(/1000/);
+    expect(tagCol.fix).toBeNull();
+    expect(await entries.listAll()).toHaveLength(0);
+    expect(await projects.list()).toHaveLength(0);
+    expect(await tags.list()).toHaveLength(0);
+  });
+
+  it("a dialog-edited value back within the caps imports (fixed row)", async () => {
+    const huge = "d".repeat(10_001);
+    const text =
+      "id,description,project,start,end,duration,tags\n" +
+      `1,${huge},,2026-10-02T08:30:15+02:00,,60,\n`;
+    const res = await csv.importText(text, async (issue) => {
+      const values = issue.columns.map((c) => c.value);
+      values[issue.columns.findIndex((c) => c.name === "description")] =
+        "trimmed down";
+      return { kind: "values", values };
+    });
+    expect(res).toEqual({
+      imported: 1,
+      skipped: 0,
+      fixed: 1,
+      cancelled: false,
+    });
+    const [e] = await entries.listAll();
+    expect(e.description).toBe("trimmed down");
   });
 });

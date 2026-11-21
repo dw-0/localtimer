@@ -10,9 +10,9 @@ import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor"
 import { toLocalIso } from "../../../app/core/time";
 import { EntriesService, WINDOW_DAYS } from "../../../data/entries.service";
 import { EXECUTOR } from "../../../data/executor";
+import { JiraService } from "../../../data/jira.service";
 import { TimeStore } from "../../../data/time-store";
 import { AppSettings } from "../settings/app-settings";
-import { JiraService } from "../../../data/jira.service";
 import { Timer } from "../timer/timer";
 import { endSeconds } from "./entry-edit-dialog.component";
 import { EntryList } from "./entry-list.component";
@@ -776,8 +776,22 @@ describe("EntryList", () => {
   });
   it("mode on: the group edit dialog shows the shared Jira key and applies a new one to every entry", async () => {
     settings.setJiraMode(true);
-    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, undefined, "TS-1");
-    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, undefined, "TS-1");
+    await seedEntry(
+      exec,
+      "standup",
+      isoAt(0, "09:00"),
+      1800,
+      undefined,
+      "TS-1",
+    );
+    await seedEntry(
+      exec,
+      "standup",
+      isoAt(0, "09:30"),
+      1800,
+      undefined,
+      "TS-1",
+    );
     const fixture = await createList();
     const dlg = await openGroupDialog(fixture);
     fixture.detectChanges();
@@ -805,14 +819,25 @@ describe("EntryList", () => {
     const rows = await exec.select<{ jira_key: string | null }>(
       "SELECT jira_key FROM time_entries ORDER BY id",
     );
-    expect(rows).toEqual([
-      { jira_key: "TS-9" },
-      { jira_key: "TS-9" },
-    ]);
+    expect(rows).toEqual([{ jira_key: "TS-9" }, { jira_key: "TS-9" }]);
   });
   it("mode off: the group edit dialog has no Jira key field and leaves stored keys untouched", async () => {
-    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, undefined, "TS-1");
-    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, undefined, "TS-1");
+    await seedEntry(
+      exec,
+      "standup",
+      isoAt(0, "09:00"),
+      1800,
+      undefined,
+      "TS-1",
+    );
+    await seedEntry(
+      exec,
+      "standup",
+      isoAt(0, "09:30"),
+      1800,
+      undefined,
+      "TS-1",
+    );
     const fixture = await createList();
     const dlg = await openGroupDialog(fixture);
     fixture.detectChanges();
@@ -826,10 +851,7 @@ describe("EntryList", () => {
     const rows = await exec.select<{ jira_key: string | null }>(
       "SELECT jira_key FROM time_entries ORDER BY id",
     );
-    expect(rows).toEqual([
-      { jira_key: "TS-1" },
-      { jira_key: "TS-1" },
-    ]);
+    expect(rows).toEqual([{ jira_key: "TS-1" }, { jira_key: "TS-1" }]);
   });
 
   it("clicking the count box expands the group without opening the group dialog", async () => {
@@ -2149,9 +2171,10 @@ describe("EntryList", () => {
       1800,
       "ACME",
     );
-    await exec.execute("UPDATE time_entries SET jira_key = 'ACME-42' WHERE id = ?", [
-      entryId,
-    ]);
+    await exec.execute(
+      "UPDATE time_entries SET jira_key = 'ACME-42' WHERE id = ?",
+      [entryId],
+    );
     await exec.execute(
       "INSERT OR IGNORE INTO tags (label, color) VALUES ('deep', '#3b82f6')",
     );

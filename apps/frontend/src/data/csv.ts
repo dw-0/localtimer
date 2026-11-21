@@ -96,6 +96,38 @@ export function parseHms(value: string): number | null {
 
 const p2 = (n: number) => String(n).padStart(2, "0");
 
+/* ------------------------------------------------------------------
+ * Import size caps (2026-11-20 audit hardening).
+ *
+ * The threat is local resource exhaustion only (the local user imports
+ * their own file; the render process is the blast radius), so the caps
+ * are generous: real exports are far smaller than any of them.
+ * ------------------------------------------------------------------ */
+
+/** File picker guard: files over this are rejected before their content is read. */
+export const MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024; // 10 MiB
+/** Free-form columns; an over-cap cell fails validation (issue dialog), never truncates. */
+export const MAX_DESCRIPTION_CHARS = 10_000;
+export const MAX_PROJECT_CHARS = 1_000;
+/** Each piece of a separator-joined tags cell. */
+export const MAX_TAG_CHARS = 1_000;
+/** Whole-seconds duration: 9 digits is ~317 years, more is not plausible. */
+export const MAX_DURATION_DIGITS = 9;
+/** Data rows (records after the header) per import. */
+export const MAX_DATA_ROWS = 50_000;
+/** Error messages echo at most this many characters of the offending value. */
+export const MAX_ERROR_ECHO_CHARS = 50;
+
+/**
+ * Embed the offending value in a message, eliding the tail past the cap:
+ * a megabyte of commas must not become a megabyte-long dialog line.
+ */
+function echo(value: string): string {
+  return value.length <= MAX_ERROR_ECHO_CHARS
+    ? value
+    : `${value.slice(0, MAX_ERROR_ECHO_CHARS)}…`;
+}
+
 /* ------------------------------------------------------------------ *
  * Format detection + per-row validation
  *
@@ -146,10 +178,12 @@ export function fixDate(value: string): string | null {
   return `${y}-${p2(mo)}-${p2(d)}`;
 }
 
-const checkDate = (v: string): string | null =>
-  /^\d{4}-\d{2}-\d{2}$/.test(v.trim())
+const checkDate = (v: string): string | null => {
+  const t = v.trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(t)
     ? null
-    : `Date must be YYYY-MM-DD (got "${v.trim()}")`;
+    : `Date must be YYYY-MM-DD (got "${echo(t)}")`;
+};
 
 /** "10:30" -> "10:30:00", trims whitespace; null when unfixable. */
 export function fixTime(value: string): string | null {
@@ -170,7 +204,9 @@ export function fixTime(value: string): string | null {
 const checkTime = (v: string): string | null => {
   const t = v.trim();
   const m = /^(\d{1,2}):(\d{2}):(\d{2})$/.exec(t);
-  return m && Number(m[1]) <= 23 ? null : `Time must be HH:MM:SS (got "${t}")`;
+  return m && Number(m[1]) <= 23
+    ? null
+    : `Time must be HH:MM:SS (got "${echo(t)}")`;
 };
 
 /** "1:30" -> "1:30:00", "3600" -> "1:00:00"; null when unfixable. */
@@ -194,8 +230,12 @@ export function fixHms(value: string): string | null {
   return null;
 }
 
-const checkHms = (v: string): string | null =>
-  parseHms(v) === null ? `Duration must be HH:MM:SS (got "${v.trim()}")` : null;
+const checkHms = (v: string): string | null => {
+  const t = v.trim();
+  return parseHms(t) === null
+    ? `Duration must be HH:MM:SS (got "${echo(t)}")`
+    : null;
+};
 
 /** "2026-10-02 08:30:15+02:00" -> "2026-10-02T08:30:15+02:00" (space -> T). */
 function fixIso(value: string): string | null {
@@ -217,20 +257,22 @@ const checkIso = (v: string): string | null => {
     ) && !Number.isNaN(Date.parse(t));
   return ok
     ? null
-    : `Start must be ISO 8601, e.g. 2026-10-02T08:30:15+02:00 (got "${t}")`;
+    : `Start must be ISO 8601, e.g. 2026-10-02T08:30:15+02:00 (got "${echo(t)}")`;
 };
 
-const checkInt = (v: string): string | null =>
-  /^\d+$/.test(v.trim())
+const checkInt = (v: string): string | null => {
+  const t = v.trim();
+  return /^\d+$/.test(t) && t.length <= MAX_DURATION_DIGITS
     ? null
-    : `Duration must be a whole number of seconds (got "${v.trim()}")`;
+    : `Duration must be a whole number of seconds, max ${MAX_DURATION_DIGITS} digits (got "${echo(t)}")`;
+};
 
 /** Empty is valid (the column is optional); junk fails like the UI does. */
 const checkJiraKey = (v: string): string | null => {
   const t = v.trim();
   return isValidJiraKey(t)
     ? null
-    : `Jira key must look like ABC-12 (got "${t}")`;
+    : `Jira key must look like ABC-12 (got "${echo(t)}")`;
 };
 
 /** UPPERCASE-normalizes a valid key; values that fail the check are unfixable. */
@@ -238,9 +280,39 @@ const fixJiraKey = (v: string): string | null => normalizeJiraKey(v);
 
 function fixInt(value: string): string | null {
   const t = value.trim();
-  if (/^\d+$/.test(t)) return t;
+  if (/^\d+$/.test(t) && t.length <= MAX_DURATION_DIGITS) return t;
   const m = /^(\d+)\.0+$/.exec(t); // "3600.0" -> "3600"
-  return m ? m[1] : null;
+  return m && m[1].length <= MAX_DURATION_DIGITS ? m[1] : null;
+}
+
+/**
+ * Free-form columns accept any content but not any *length* (audit
+ * hardening): an over-cap cell fails validation, the issue dialog shows
+ * the verbatim value, and the user shortens or skips — never a silent
+ * truncation of data.
+ */
+function checkMaxLen(label: string, max: number): (v: string) => string | null {
+  return (v) => {
+    const t = v.trim();
+    return t.length <= max
+      ? null
+      : `${label} must be at most ${max} characters (got "${echo(t)}")`;
+  };
+}
+
+/** Splits exactly like the importer (;/, trim, dedupe, drop empties). */
+function splitTags(v: string): string[] {
+  return [...new Set(v.split(/[;,]/).map((t) => t.trim()))].filter(
+    (t) => t !== "",
+  );
+}
+
+/** Any single tag over the cap fails the whole cell. */
+function checkTags(v: string): string | null {
+  const bad = splitTags(v).find((t) => t.length > MAX_TAG_CHARS);
+  return bad === undefined
+    ? null
+    : `Tag must be at most ${MAX_TAG_CHARS} characters (got "${echo(bad)}")`;
 }
 
 /** The rules each format enforces, keyed by (normalized) column name. */
@@ -248,17 +320,24 @@ const TOGGL_RULES = new Map<string, Omit<ColumnRule, "name">>([
   ["start date", { check: checkDate, fix: fixDate }],
   ["start time", { check: checkTime, fix: fixTime }],
   ["duration", { check: checkHms, fix: fixHms }],
+  ["description", { check: checkMaxLen("Description", MAX_DESCRIPTION_CHARS) }],
+  ["project", { check: checkMaxLen("Project", MAX_PROJECT_CHARS) }],
+  ["tags", { check: checkTags }],
 ]);
 const OURS_RULES = new Map<string, Omit<ColumnRule, "name">>([
   ["start", { check: checkIso, fix: fixIso }],
   ["duration", { check: checkInt, fix: fixInt }],
   ["jira_key", { check: checkJiraKey, fix: fixJiraKey }],
+  ["description", { check: checkMaxLen("Description", MAX_DESCRIPTION_CHARS) }],
+  ["project", { check: checkMaxLen("Project", MAX_PROJECT_CHARS) }],
+  ["tags", { check: checkTags }],
 ]);
 
 /**
  * One rule per file column, in file order. Consumed columns (dates, times,
- * durations) validate; free-form ones (description, project, tags, …)
- * accept anything, so a row fails only when a column we *use* is broken.
+ * durations) validate; free-form ones (description, project, tags) enforce
+ * the length caps, so a row fails when a column we *use* is broken or when
+ * a free-form cell is over cap.
  */
 export function specFor(format: CsvFormat, header: readonly string[]): RowSpec {
   const rules = format === "toggl" ? TOGGL_RULES : OURS_RULES;

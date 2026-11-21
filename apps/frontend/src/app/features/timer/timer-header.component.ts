@@ -61,8 +61,8 @@ import { ProjectPicker } from "../projects/project-picker.component";
 import { AppSettings } from "../settings/app-settings";
 import { SettingsDialog } from "../settings/settings-dialog.component";
 import { TagPicker } from "../tags/tag-picker.component";
-import { JiraAssignedDialog } from "./jira-assigned-dialog.component";
 import { type Suggestion } from "./description-suggestions";
+import { JiraAssignedDialog } from "./jira-assigned-dialog.component";
 import { Timer } from "./timer";
 
 /** The two content views the header's segmented control switches between. */
@@ -194,7 +194,7 @@ export class TimerHeader {
     this.timer.setJiraKey(key);
     this.descSuggestion?.closeList();
     if (!this.timer.running()) {
-      this.timer.start();
+      void this.timer.start();
       this.descSuggestion?.focus();
     }
   }
@@ -206,7 +206,7 @@ export class TimerHeader {
     if (picked !== null) this.timer.setJiraKey(picked);
     this.descSuggestion?.closeList();
     if (!this.timer.running()) {
-      this.timer.start();
+      void this.timer.start();
       this.descSuggestion?.focus();
     }
   }
@@ -376,7 +376,7 @@ export class TimerHeader {
     }
     if (picked) this.timer.setDescription(picked.description);
     this.descSuggestion?.closeList();
-    this.timer.start();
+    void this.timer.start();
   }
 
   /** Clear button: empties the description and keeps the input focused. */
@@ -406,7 +406,7 @@ export class TimerHeader {
     // re-read the list (indices shift once the query is the full match) and,
     // while running, never close the list.
     if (!this.timer.running())
-      this.timer.start(s.description, s.tagIds, s.projectId, pickedKey);
+      void this.timer.start(s.description, s.tagIds, s.projectId, pickedKey);
   }
 
   stop(): void {

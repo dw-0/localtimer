@@ -38,13 +38,104 @@ pub mod db {
         match v {
             serde_json::Value::Null => Ok(Sql::Null),
             serde_json::Value::Bool(b) => Ok(Sql::Integer(i64::from(*b))),
-            serde_json::Value::Number(n) => n
-                .as_i64()
-                .map(Sql::Integer)
-                .or_else(|| n.as_f64().map(Sql::Real))
-                .ok_or_else(|| "number too large for sqlite".to_string()),
+            serde_json::Value::Number(n) => {
+                if let Some(i) = n.as_i64() {
+                    return Ok(Sql::Integer(i));
+                }
+                // SQLite INTEGER is signed i64; a u64-only value (>= 2^63) is
+                // never exact as f64 either, so rejecting beats storing lossy.
+                if let Some(u) = n.as_u64() {
+                    return Err(format!(
+                        "number {u} does not fit in SQLite INTEGER (i64) and will not be stored as a float"
+                    ));
+                }
+                // is_finite is defense in depth: this serde_json build cannot
+                // hold a non-finite Number, but the guard stays cheap.
+                match n.as_f64() {
+                    Some(f) if f.is_finite() => Ok(Sql::Real(f)),
+                    Some(_) => Err(
+                        "non-finite JSON number (infinity/NaN) cannot be stored in SQLite"
+                            .to_string(),
+                    ),
+                    None => Err("number too large for sqlite".to_string()),
+                }
+            }
             serde_json::Value::String(s) => Ok(Sql::Text(s.clone())),
             _ => Err("sqlite parameters must be scalar (null/bool/number/string)".to_string()),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::json_value_to_sqlite;
+
+        #[test]
+        fn integers_within_i64_map_to_integer() {
+            assert_eq!(
+                json_value_to_sqlite(&serde_json::Value::from(i64::MAX)).unwrap(),
+                rusqlite::types::Value::Integer(i64::MAX)
+            );
+            assert_eq!(
+                json_value_to_sqlite(&serde_json::Value::from(i64::MIN)).unwrap(),
+                rusqlite::types::Value::Integer(i64::MIN)
+            );
+            assert_eq!(
+                json_value_to_sqlite(&serde_json::Value::from(0u64)).unwrap(),
+                rusqlite::types::Value::Integer(0)
+            );
+        }
+
+        #[test]
+        fn integers_beyond_i64_are_rejected_not_stored_lossy() {
+            // 2^63 = i64::MAX + 1: fits in u64 but not in SQLite's signed
+            // INTEGER, and is not exact as f64 — must be an error, not a Real.
+            let err =
+                json_value_to_sqlite(&serde_json::Value::from(9223372036854775808u64))
+                    .unwrap_err();
+            assert!(
+                err.contains("9223372036854775808"),
+                "message must name the value: {err}"
+            );
+            let err =
+                json_value_to_sqlite(&serde_json::Value::from(u64::MAX)).unwrap_err();
+            assert!(
+                err.contains("18446744073709551615"),
+                "message must name the value: {err}"
+            );
+        }
+
+        #[test]
+        fn finite_floats_map_to_real() {
+            assert_eq!(
+                json_value_to_sqlite(&serde_json::Value::from(0.5f64)).unwrap(),
+                rusqlite::types::Value::Real(0.5)
+            );
+            assert_eq!(
+                json_value_to_sqlite(&serde_json::Value::from(1e300f64)).unwrap(),
+                rusqlite::types::Value::Real(1e300)
+            );
+            assert_eq!(
+                json_value_to_sqlite(&serde_json::Value::from(1e-10f64)).unwrap(),
+                rusqlite::types::Value::Real(1e-10)
+            );
+        }
+
+        #[test]
+        fn overflowing_literals_never_reach_the_mapper() {
+            // 1e999 overflows f64 and NaN is not a JSON literal: the strict
+            // parser rejects both, so a non-finite Number cannot arrive via
+            // JSON text. This pins the parse boundary the mapper's is_finite
+            // guard backs up (a non-finite Number is unconstructible through
+            // this serde_json build's public API, so the guard itself has no
+            // reachable unit input).
+            assert!(
+                serde_json::from_str::<serde_json::Value>("1e999").is_err(),
+                "f64-overflow literals must be rejected by the parser"
+            );
+            assert!(
+                serde_json::from_str::<serde_json::Value>("NaN").is_err(),
+                "NaN is not a JSON literal"
+            );
         }
     }
 }

@@ -1,16 +1,11 @@
-import {
-  Component,
-  computed,
-  inject,
-  signal,
-} from "@angular/core";
-import { BrnDialogRef } from "@spartan-ng/brain/dialog";
+import { Component, computed, inject, signal } from "@angular/core";
+import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideArrowDown,
   lucideArrowUp,
   lucideRefreshCw,
 } from "@ng-icons/lucide";
-import { NgIcon, provideIcons } from "@ng-icons/core";
+import { BrnDialogRef } from "@spartan-ng/brain/dialog";
 import { HlmButton } from "@spartan-ng/helm/button";
 import {
   HlmDialogFooter,
@@ -30,12 +25,7 @@ import { Timer } from "./timer";
 
 /** The sortable columns (ticket 03); the default sort is `updated` DESC. */
 type SortColumn =
-  | "key"
-  | "summary"
-  | "status"
-  | "project"
-  | "issueType"
-  | "updated";
+  "key" | "summary" | "status" | "project" | "issueType" | "updated";
 
 type SortDirection = "asc" | "desc";
 
@@ -94,8 +84,17 @@ function updatedLabel(issue: SearchIssue): string {
 @Component({
   selector: "app-jira-assigned-dialog",
   host: { class: "min-w-0" },
-  providers: [provideIcons({ lucideArrowDown, lucideArrowUp, lucideRefreshCw })],
-  imports: [NgIcon, HlmButton, HlmDialogFooter, HlmDialogHeader, HlmDialogTitle, HlmInput],
+  providers: [
+    provideIcons({ lucideArrowDown, lucideArrowUp, lucideRefreshCw }),
+  ],
+  imports: [
+    NgIcon,
+    HlmButton,
+    HlmDialogFooter,
+    HlmDialogHeader,
+    HlmDialogTitle,
+    HlmInput,
+  ],
   templateUrl: "./jira-assigned-dialog.component.html",
 })
 export class JiraAssignedDialog {
@@ -147,7 +146,7 @@ export class JiraAssignedDialog {
     // would not compare chronologically); the other columns by their
     // displayed text.
     const value = (issue: SearchIssue) =>
-      col === "updated" ? issue.updated ?? "" : columnValue(issue, col);
+      col === "updated" ? (issue.updated ?? "") : columnValue(issue, col);
     return [...list].sort((a, b) => {
       const va = value(a);
       const vb = value(b);
@@ -210,7 +209,7 @@ export class JiraAssignedDialog {
    */
   pick(issue: SearchIssue): void {
     this.timer.setJiraKey(issue.key);
-    if (!this.timer.running()) this.timer.start();
+    if (!this.timer.running()) void this.timer.start();
     this.ref.close(null);
   }
 

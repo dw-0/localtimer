@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { toLocalIso } from "../app/core/time";
 import {
   CsvFormat,
+  MAX_DATA_ROWS,
   checkRow,
   detectFormat,
   parseCsv,
@@ -147,6 +148,11 @@ export class CsvService {
     }
     const spec = specFor(format, header);
     const data = rows.slice(1);
+    if (data.length > MAX_DATA_ROWS) {
+      throw new Error(
+        `CSV has ${data.length} data rows, more than the ${MAX_DATA_ROWS} import limit — split the file`,
+      );
+    }
     // One import resolves each distinct project/tag name once; the rest of
     // the rows reuse the cached promise (a 10k-row Toggl export with a few
     // recurring names would otherwise pay a SELECT per row per name).

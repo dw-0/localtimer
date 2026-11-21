@@ -76,6 +76,10 @@ export interface AssignedIssue {
   updated: string | null;
   fetchedAt: string;
 }
+/** The cache holds at most this many rows (ticket 02: snapshot bound). */
+export const ASSIGNED_CACHE_MAX_ROWS = 500;
+/** Identity rows are evicted after this many days (ticket 02: TTL). */
+export const IDENTITY_CACHE_TTL_DAYS = 90;
 /**
  * The one writer SQL for `jira_assigned_issues` (ticket 02): a statement
  * batch that upserts the seen keys with `assigned = 1` (+ fresh
@@ -83,7 +87,9 @@ export interface AssignedIssue {
  * (the fetch covered the whole result, fetched_count >= total) — clears
  * `assigned = 0` for the keys that fell out of it. A partial fetch never
  * touches absent keys (no eviction); a complete-but-empty fetch clears
- * everything (the user has nothing assigned anymore).
+ * everything (the user has nothing assigned anymore). After every write
+ * the table is capped at ASSIGNED_CACHE_MAX_ROWS rows (a DELETE in the
+ * same batch — newest fetch first, `updated` breaks ties; no migration).
  */
 export function assignedSnapshotStatements(
   issues: SearchIssue[],
@@ -126,7 +132,50 @@ export function assignedSnapshotStatements(
       });
     }
   }
+  statements.push({
+    sql: `DELETE FROM jira_assigned_issues
+          WHERE issue_key NOT IN (
+            SELECT issue_key FROM jira_assigned_issues
+            ORDER BY fetched_at DESC, updated DESC, issue_key
+            LIMIT ?)`,
+    params: [ASSIGNED_CACHE_MAX_ROWS],
+  });
   return statements;
+}
+
+/**
+ * The one writer SQL for the `jira_issues` identity cache (ticket 02
+ * bound): upsert the checked key, then evict rows whose `fetched_at` is
+ * older than the cutoff — in the same atomic batch (no migration).
+ */
+export function identityCacheStatements(
+  key: string,
+  summary: string,
+  status: string,
+  fetchedAt: string,
+  evictBefore: string,
+): BatchStatement[] {
+  return [
+    {
+      sql: `INSERT INTO jira_issues (issue_key, summary, status, fetched_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(issue_key) DO UPDATE SET
+              summary = excluded.summary,
+              status = excluded.status,
+              fetched_at = excluded.fetched_at`,
+      params: [key, summary, status, fetchedAt],
+    },
+    {
+      sql: "DELETE FROM jira_issues WHERE fetched_at < ?",
+      params: [evictBefore],
+    },
+  ];
+}
+
+/** The TTL cutoff in the exact ISO format the stored `fetched_at` uses,
+ *  so the string comparison in SQL is chronological. */
+function identityEvictCutoff(now: number = Date.now()): string {
+  return new Date(now - IDENTITY_CACHE_TTL_DAYS * 86_400_000).toISOString();
 }
 /** The worklog body the sync dialog sends (design §3). */
 export interface WorklogInput {
@@ -220,7 +269,8 @@ export function describeJiraLoadError(err: unknown): string {
     try {
       return JSON.stringify(err);
     } catch {
-      return String(err);
+      // Circular structures can't be stringified; fall back to their tag, e.g. "[object Object]"
+      return Object.prototype.toString.call(err);
     }
   }
   return String(err);
@@ -272,7 +322,11 @@ export class JiraService {
     startAt: number,
     maxResults: number,
   ): Promise<SearchPage> {
-    return invoke<SearchPage>("jira_search_issues", { base, startAt, maxResults });
+    return invoke<SearchPage>("jira_search_issues", {
+      base,
+      startAt,
+      maxResults,
+    });
   }
 
   /**
@@ -390,19 +444,14 @@ export class JiraService {
       // check itself. Gated on the active Jira mode (persistence gate).
       if (await this.persistenceEnabled()) {
         this.exec
-          .execute(
-            `INSERT INTO jira_issues (issue_key, summary, status, fetched_at)
-             VALUES (?, ?, ?, ?)
-             ON CONFLICT(issue_key) DO UPDATE SET
-               summary = excluded.summary,
-               status = excluded.status,
-               fetched_at = excluded.fetched_at`,
-            [
+          .transaction(
+            identityCacheStatements(
               k,
               issue.summary ?? "",
               issue.status ?? "",
               new Date().toISOString(),
-            ],
+              identityEvictCutoff(),
+            ),
           )
           .catch(() => undefined);
       }

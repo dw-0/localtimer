@@ -12,7 +12,9 @@
         <p class="text-sm text-muted-foreground">
           No Jira personal access token is connected.
         </p>
-        <button hlmBtn size="sm" (click)="openSettings()">Jira verbinden</button>
+        <button hlmBtn size="sm" (click)="openSettings()">
+          Jira verbinden
+        </button>
       </div>
     } @else if (error(); as err) {
       <div class="flex flex-1 items-center justify-center">
@@ -57,13 +59,15 @@
           (input)="onQueryInput($any($event.target).value)" />
         <div
           class="min-h-0 min-w-0 flex-1 overflow-auto rounded-md border border-border">
-          <table class="w-full table-fixed min-w-[904px] text-sm">
+          <table class="w-full min-w-[904px] table-fixed text-sm">
             <thead class="sticky top-0 z-10 bg-background">
               <tr>
                 @for (c of columns; track c.col) {
                   <th
                     scope="col"
-                    class="border-b border-border px-2 py-1.5 text-left font-medium {{ c.width }}"
+                    class="border-b border-border px-2 py-1.5 text-left font-medium {{
+                      c.width
+                    }}"
                     [attr.aria-sort]="
                       sortColumn() === c.col
                         ? sortDirection() === 'asc'
@@ -91,58 +95,62 @@
                 }
               </tr>
             </thead>
-              <tbody>
-                @for (row of rows(); track row.key) {
-                  <tr
-                    class="cursor-pointer border-b border-border/60 last:border-b-0 hover:bg-muted"
-                    (click)="pick(row)">
-                    <td
-                      class="px-2 py-1.5"
-                      (mouseenter)="showTooltip($event, row.projectName ?? row.projectKey)"
-                      (mousemove)="moveTooltip($event)"
-                      (mouseleave)="hideTooltip()">
-                      <span class="block truncate">{{ row.projectName ?? row.projectKey }}</span>
-                    </td>
-                    <td class="whitespace-nowrap px-2 py-1.5">
-                      <button
-                        type="button"
-                        class="cursor-pointer font-medium underline-offset-2 hover:underline"
-                        [attr.aria-label]="'Select ' + row.key"
-                        (click)="$event.stopPropagation(); pick(row)">
-                        {{ row.key }}
-                      </button>
-                    </td>
-                    <td
-                      class="px-2 py-1.5"
-                      (mouseenter)="showTooltip($event, row.issueType)"
-                      (mousemove)="moveTooltip($event)"
-                      (mouseleave)="hideTooltip()">
-                      <span class="block truncate">{{ row.issueType }}</span>
-                    </td>
-                    <td
-                      class="px-2 py-1.5"
-                      (mouseenter)="showTooltip($event, row.status)"
-                      (mousemove)="moveTooltip($event)"
-                      (mouseleave)="hideTooltip()">
-                      <span class="block truncate">{{ row.status }}</span>
-                    </td>
-                    <td
-                      class="px-2 py-1.5"
-                      (mouseenter)="showTooltip($event, row.summary)"
-                      (mousemove)="moveTooltip($event)"
-                      (mouseleave)="hideTooltip()">
-                      <span class="block truncate">{{ row.summary }}</span>
-                    </td>
-                    <td class="whitespace-nowrap px-2 py-1.5">
-                      {{ updatedLabel(row) }}
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-        }
+            <tbody>
+              @for (row of rows(); track row.key) {
+                <tr
+                  class="cursor-pointer border-b border-border/60 last:border-b-0 hover:bg-muted"
+                  (click)="pick(row)">
+                  <td
+                    class="px-2 py-1.5"
+                    (mouseenter)="
+                      showTooltip($event, row.projectName ?? row.projectKey)
+                    "
+                    (mousemove)="moveTooltip($event)"
+                    (mouseleave)="hideTooltip()">
+                    <span class="block truncate">{{
+                      row.projectName ?? row.projectKey
+                    }}</span>
+                  </td>
+                  <td class="px-2 py-1.5 whitespace-nowrap">
+                    <button
+                      type="button"
+                      class="cursor-pointer font-medium underline-offset-2 hover:underline"
+                      [attr.aria-label]="'Select ' + row.key"
+                      (click)="$event.stopPropagation(); pick(row)">
+                      {{ row.key }}
+                    </button>
+                  </td>
+                  <td
+                    class="px-2 py-1.5"
+                    (mouseenter)="showTooltip($event, row.issueType)"
+                    (mousemove)="moveTooltip($event)"
+                    (mouseleave)="hideTooltip()">
+                    <span class="block truncate">{{ row.issueType }}</span>
+                  </td>
+                  <td
+                    class="px-2 py-1.5"
+                    (mouseenter)="showTooltip($event, row.status)"
+                    (mousemove)="moveTooltip($event)"
+                    (mouseleave)="hideTooltip()">
+                    <span class="block truncate">{{ row.status }}</span>
+                  </td>
+                  <td
+                    class="px-2 py-1.5"
+                    (mouseenter)="showTooltip($event, row.summary)"
+                    (mousemove)="moveTooltip($event)"
+                    (mouseleave)="hideTooltip()">
+                    <span class="block truncate">{{ row.summary }}</span>
+                  </td>
+                  <td class="px-2 py-1.5 whitespace-nowrap">
+                    {{ updatedLabel(row) }}
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
       }
+    }
   </div>
 
   @if (!noPat()) {
@@ -173,9 +181,11 @@
        it on the cursor with its bottom 8px above. -->
   <div
     aria-hidden="true"
-    class="pointer-events-none fixed z-50 whitespace-nowrap rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md"
+    class="pointer-events-none fixed z-50 rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs whitespace-nowrap text-popover-foreground shadow-md"
     [class.hidden]="!tooltipVisible()"
     [style.left.px]="tooltipX()"
     [style.top.px]="tooltipY()"
-    [style.transform]="'translate(-50%, -100%)'">{{ tooltipText() }}</div>
+    [style.transform]="'translate(-50%, -100%)'">
+    {{ tooltipText() }}
+  </div>
 </div>

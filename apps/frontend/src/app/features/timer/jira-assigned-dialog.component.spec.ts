@@ -2,14 +2,11 @@ import { signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { BrnDialogRef } from "@spartan-ng/brain/dialog";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
-import {
-  JiraService,
-  type SearchIssue,
-} from "../../../data/jira.service";
+import { JiraService, type SearchIssue } from "../../../data/jira.service";
 import { AppSettings } from "../settings/app-settings";
 import { SettingsDialog } from "../settings/settings-dialog.component";
-import { Timer } from "./timer";
 import { JiraAssignedDialog } from "./jira-assigned-dialog.component";
+import { Timer } from "./timer";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -42,12 +39,12 @@ function host(
   const running = signal(opts.running ?? false);
   const refreshAssignedIssues = jest.fn<() => Promise<SearchIssue[]>>();
   if (opts.issuesReject !== undefined) {
-    refreshAssignedIssues.mockImplementation(
-      () => Promise.reject(opts.issuesReject as unknown),
+    refreshAssignedIssues.mockImplementation(() =>
+      Promise.reject(opts.issuesReject as unknown),
     );
   } else {
-    refreshAssignedIssues.mockImplementation(
-      () => Promise.resolve(opts.issues ?? []),
+    refreshAssignedIssues.mockImplementation(() =>
+      Promise.resolve(opts.issues ?? []),
     );
   }
   const patStatus = jest.fn().mockResolvedValue({
@@ -141,8 +138,8 @@ describe("JiraAssignedDialog", () => {
     });
     await flush();
     expect(rowKeys(el)).toEqual(["TPROJ-2", "TPROJ-3", "TPROJ-1"]);
-    const headers = [...el.querySelectorAll("thead button")].map(
-      (b) => (b as HTMLButtonElement).textContent?.trim(),
+    const headers = [...el.querySelectorAll("thead button")].map((b) =>
+      (b as HTMLButtonElement).textContent?.trim(),
     );
     expect(headers).toEqual([
       "Project",
@@ -157,17 +154,12 @@ describe("JiraAssignedDialog", () => {
     // the active column carries the direction arrow + aria-sort
     const updated = buttonByLabel(el, "Sort by Updated");
     expect(updated.querySelector("ng-icon")).toBeTruthy();
-    expect(
-      updated.closest("th")?.getAttribute("aria-sort"),
-    ).toBe("descending");
+    expect(updated.closest("th")?.getAttribute("aria-sort")).toBe("descending");
   });
 
   it("toggles ASC/DESC per column on header click", async () => {
     const { fixture, el } = await host({
-      issues: [
-        issue({ key: "TPROJ-2" }),
-        issue({ key: "TPROJ-1" }),
-      ],
+      issues: [issue({ key: "TPROJ-2" }), issue({ key: "TPROJ-1" })],
     });
     await flush();
     const key = buttonByLabel(el, "Sort by Key");
@@ -245,8 +237,8 @@ describe("JiraAssignedDialog", () => {
     await flush();
     expect(el.textContent).toContain("Personal access token invalid");
     expect(el.querySelectorAll("tbody tr").length).toBe(0);
-    refreshAssignedIssues.mockImplementation(
-      () => Promise.resolve([issue({ key: "TPROJ-1" })]),
+    refreshAssignedIssues.mockImplementation(() =>
+      Promise.resolve([issue({ key: "TPROJ-1" })]),
     );
     const retry = [...el.querySelectorAll("button")].find(
       (b) => b.textContent?.trim() === "Erneut versuchen",
