@@ -335,10 +335,10 @@ fn update_tray_icon(app: &AppHandle, theme: Theme) {
                 return;
             },
         };
-    if let Some(tray) = app.tray_by_id("default") {
-        if let Err(e) = tray.set_icon(Some(icon)) {
-            eprintln!("failed to update tray icon: {e}");
-        }
+    if let Some(tray) = app.tray_by_id("default")
+        && let Err(e) = tray.set_icon(Some(icon))
+    {
+        eprintln!("failed to update tray icon: {e}");
     }
 }
 
