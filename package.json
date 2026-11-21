@@ -77,7 +77,6 @@
     "jest-environment-jsdom": "30.5.2",
     "jest-environment-node": "30.5.2",
     "jest-preset-angular": "17.0.3",
-    "jsonc-eslint-parser": "3.3.0",
     "nx": "24.0.6",
     "postcss": "8.5.33",
     "prettier": "3.10.1",
