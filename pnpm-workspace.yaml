@@ -12,3 +12,5 @@ allowBuilds:
   nx: true
   pnpm: true
   unrs-resolver: true
+overrides:
+  '@angular-devkit/architect': 0.2202.8
