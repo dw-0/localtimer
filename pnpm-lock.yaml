@@ -206,8 +206,8 @@ importers:
         specifier: 36.1.0
         version: 36.1.0(@ng-icons/core@36.1.0(@angular-devkit/schematics@22.3.0(chokidar@6.0.0))(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(@schematics/angular@22.3.0(chokidar@6.0.0))(rxjs@7.8.2))
       '@spartan-ng/brain':
-        specifier: ^1.5.0
-        version: 1.5.0(ca2c21ce9a5edb2b259c31599f06afb7)
+        specifier: ^1.10.0
+        version: 1.10.0(af27477b6449eb21ef9636564a7ab161)
       '@tauri-apps/api':
         specifier: ^2
         version: 2.12.1
@@ -215,14 +215,17 @@ importers:
         specifier: ^2
         version: 2.6.0
       '@tauri-apps/plugin-sql':
-        specifier: ^2
-        version: 2.5.0
+        specifier: ^2.6.0
+        version: 2.6.0
       class-variance-authority:
         specifier: ^0.7.0
         version: 0.7.1
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
+      cn:
+        specifier: ^0.5.2
+        version: 0.5.2
       culori:
         specifier: ^4.0.2
         version: 4.0.2
@@ -288,8 +291,8 @@ importers:
         specifier: 22.3.0
         version: 22.3.0(chokidar@6.0.0)
       '@spartan-ng/cli':
-        specifier: ^1.5.0
-        version: 1.5.0(a1f101efcb3290fdbeb0f508521a82fb)
+        specifier: ^1.10.0
+        version: 1.10.0(a1f101efcb3290fdbeb0f508521a82fb)
       '@swc/helpers':
         specifier: ~0.5.18
         version: 0.5.23
@@ -2177,11 +2180,6 @@ packages:
       webpack-merge:
         optional: true
 
-  '@nx/devkit@23.2.1':
-    resolution: {integrity: sha512-uMGbMJpCi+y7eHBEWqygA8JITNgzFZdzVmcKX17EXnFreu14aWZ1kyo6Qh9pKIcbJigO3F46w6ANlYp6wgCovQ==}
-    peerDependencies:
-      nx: '>= 22 <= 24 || ^23.0.0-0'
-
   '@nx/devkit@24.0.6':
     resolution: {integrity: sha512-b/VfBRKLcjQm3w8m+tsQCpUIq8ChTiAghMFk2zgNDwXHFkQNblAA96Hm7a7+kbX2diPsQ7a1HpMXPp0iNbL6AA==}
     peerDependencies:
@@ -2907,14 +2905,13 @@ packages:
   '@sinonjs/fake-timers@15.4.0':
     resolution: {integrity: sha512-DsG+8/LscQIQg68J6Ef3dv10u6nVyetYn923s3/sus5eaGfTo1of5WMZSLf0UJc9KDuKPilPH0UDJCjvNbDNCA==}
 
-  '@spartan-ng/brain@1.5.0':
-    resolution: {integrity: sha512-h/8PhelvtU5Evdbj1n8pgQfli8GPAWpHSJrsYMMpMNyM8o5bHRHot2nOD7k9aQGZp1JkClzcwSb9Au//p7jIAQ==}
+  '@spartan-ng/brain@1.10.0':
+    resolution: {integrity: sha512-BPN2IDPfZrn4lquaZ0Twx9aFPc+x0VNiFcRIHeukZQtZFTRheXPyyTvug1f8W0IN4gLcvc8wqzy3KPudM/nRwA==}
     peerDependencies:
       '@angular/cdk': '>=21.0.0 <23.0.0'
       '@angular/common': '>=21.0.0 <23.0.0'
       '@angular/core': '>=21.0.0 <23.0.0'
       '@angular/forms': '>=21.0.0 <23.0.0'
-      clsx: '>=2.0.0'
       luxon: '>=3.0.0'
       rxjs: '>=6.6.0'
       tailwindcss: '>=4.0.0'
@@ -2923,8 +2920,8 @@ packages:
       luxon:
         optional: true
 
-  '@spartan-ng/cli@1.5.0':
-    resolution: {integrity: sha512-yDfXvWejluM0K68DTW/qkO8tI5g5EnfdjxYrqTUG3kqnmqMPEcMHMp9axkJ805lyPK/oq8u9tpPGrxknjjUpmg==}
+  '@spartan-ng/cli@1.10.0':
+    resolution: {integrity: sha512-hLBXoXypF8IO7vNtqINW/gvO+WTRwpIKGjAWmX3nnIXvTFz9xzH1pgw+jd0NjPAhlGDCKBoXevmBYLh0WqAy+w==}
     peerDependencies:
       tslib: ^2.3.0
 
@@ -3108,8 +3105,8 @@ packages:
   '@tauri-apps/plugin-shell@2.6.0':
     resolution: {integrity: sha512-z9LZGSr8jfD0FWWJ+CdD99i2FQcmJ26ebNJlYJdrlFdMLcggUS29BYrfS4hJlXO1UAI6A6r084vJUAG5734Y6w==}
 
-  '@tauri-apps/plugin-sql@2.5.0':
-    resolution: {integrity: sha512-wHzfXAgMbn3G1xWQWM1LlWLJkBEfO2CkAWvu+VYigRBXBocPXZqvGEkYWSM1RrZSSc4iJYAWXkFZrgTyu8zBkw==}
+  '@tauri-apps/plugin-sql@2.6.0':
+    resolution: {integrity: sha512-UfP4p3Zwh6N7ODRMgnMgXSN6rfUxFo7YXHnRjX8L3Vx7i+IV0bh+r8puwv2OnGq04SLDZFY+LvotxN+pJdZ1Zg==}
 
   '@ts-morph/common@0.26.1':
     resolution: {integrity: sha512-Sn28TGl/4cFpcM+jwsH1wLncYq3FtN/BIpem+HOygfBWPT5pAeS5dB4VFVzV8FbnOKHpDLZmvAl4AjPEev5idA==}
@@ -3775,6 +3772,11 @@ packages:
   clsx@2.1.1:
     resolution: {integrity: sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==}
     engines: {node: '>=6'}
+
+  cn@0.5.2:
+    resolution: {integrity: sha512-wm10E6iuJ37rALOw3D+3cfaXXZSLNMh2uxpQn3dNICqfJM59yXqgbA9/9Iiz155j5kYNLdK6WreNdW3NQtx3OQ==}
+    engines: {node: '>=22'}
+    hasBin: true
 
   co@4.6.0:
     resolution: {integrity: sha512-QVb0dM5HvG+uaxitm8wONl7jltx8dqhfU33DcqtOZcLSVIKSDDLDi7+0LbAKiyI8hD9u42m2YxXSkMGWThaecQ==}
@@ -8559,15 +8561,6 @@ snapshots:
       - typescript
       - verdaccio
 
-  '@nx/devkit@23.2.1(nx@24.0.6)':
-    dependencies:
-      ejs: 5.0.1
-      minimatch: 10.2.5
-      nx: 24.0.6
-      semver: 7.8.5
-      tslib: 2.8.1
-      yargs-parser: 21.1.1
-
   '@nx/devkit@24.0.6(nx@24.0.6)':
     dependencies:
       ejs: 5.0.1
@@ -9109,27 +9102,27 @@ snapshots:
     dependencies:
       '@sinonjs/commons': 3.0.1
 
-  '@spartan-ng/brain@1.5.0(ca2c21ce9a5edb2b259c31599f06afb7)':
+  '@spartan-ng/brain@1.10.0(af27477b6449eb21ef9636564a7ab161)':
     dependencies:
       '@angular/cdk': 22.3.0(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(@angular/forms@22.3.0(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(@angular/platform-browser@22.3.0(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)))(rxjs@7.8.2))(@angular/platform-browser@22.3.0(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)))(rxjs@7.8.2)
       '@angular/common': 22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2)
       '@angular/core': 22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)
       '@angular/forms': 22.3.0(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(@angular/platform-browser@22.3.0(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)))(rxjs@7.8.2)
-      clsx: 2.1.1
       rxjs: 7.8.2
       tailwindcss: 4.3.3
       tslib: 2.8.1
       tw-animate-css: 1.4.0
 
-  '@spartan-ng/cli@1.5.0(a1f101efcb3290fdbeb0f508521a82fb)':
+  '@spartan-ng/cli@1.10.0(a1f101efcb3290fdbeb0f508521a82fb)':
     dependencies:
       '@angular/core': 22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)
       '@nx/angular': 24.0.6(0e89816feb649f71395a8dfce1485b7c)
-      '@nx/devkit': 23.2.1(nx@24.0.6)
+      '@nx/devkit': 24.0.6(nx@24.0.6)
       '@nx/js': 24.0.6(@babel/traverse@7.29.8(supports-color@8.1.1))(nx@24.0.6)(supports-color@8.1.1)
       '@nx/workspace': 24.0.6
       '@phenomnomnominal/tsquery': 6.2.0(typescript@6.0.3)
       '@schematics/angular': 21.2.14(chokidar@6.0.0)
+      cn: 0.5.2
       enquirer: 2.3.6
       jsonc-eslint-parser: 2.4.2
       node-html-parser: 7.1.0
@@ -9138,7 +9131,6 @@ snapshots:
       postcss: 8.5.28
       postcss-selector-parser: 7.1.6
       semver: 7.5.4
-      tailwind-merge: 3.7.0
       ts-morph: 25.0.1
       tslib: 2.8.1
       typescript: 6.0.3
@@ -9296,7 +9288,7 @@ snapshots:
     dependencies:
       '@tauri-apps/api': 2.12.1
 
-  '@tauri-apps/plugin-sql@2.5.0':
+  '@tauri-apps/plugin-sql@2.6.0':
     dependencies:
       '@tauri-apps/api': 2.12.1
 
@@ -9989,6 +9981,8 @@ snapshots:
   clone@1.0.4: {}
 
   clsx@2.1.1: {}
+
+  cn@0.5.2: {}
 
   co@4.6.0: {}
 

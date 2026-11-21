@@ -8,6 +8,7 @@ import { classes, hlm } from '@spartan-ng/helm/utils';
 
 @Component({
 	selector: 'hlm-month-year-calendar',
+	exportAs: 'hlmMonthYearCalendar',
 	imports: [BrnCalendarImports, NgIcon, HlmButtonImports],
 	viewProviders: [provideIcons({ lucideChevronLeft, lucideChevronRight })],
 	changeDetection: ChangeDetectionStrategy.OnPush,
@@ -109,7 +110,7 @@ export class HlmMonthYearCalendar<T> {
 	constructor() {
 		classes(
 			() =>
-				'p-2 [--cell-radius:var(--radius-md)] [--cell-size:--spacing(9)] group/calendar bg-background block in-data-[slot=card-content]:bg-transparent in-data-[slot=popover-content]:bg-transparent',
+				'p-2 [--cell-radius:var(--radius-md)] [--cell-size:--spacing(7)] group/calendar bg-background block in-data-[slot=card-content]:bg-transparent in-data-[slot=popover-content]:bg-transparent',
 		);
 	}
 }

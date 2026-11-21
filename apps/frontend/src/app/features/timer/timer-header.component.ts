@@ -10,7 +10,7 @@ import {
   output,
   signal,
 } from "@angular/core";
-import { twMerge } from "tailwind-merge";
+import { hlm } from "@spartan-ng/helm/utils";
 
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
@@ -155,7 +155,7 @@ export class TimerHeader {
   );
   /** hlm base look merged with the header's narrow, tall key field. */
   readonly keyInputClass = computed(() =>
-    twMerge(HLM_INPUT_CLASS, "h-10 w-44 text-base"),
+    hlm(HLM_INPUT_CLASS, "h-10 w-44 text-base"),
   );
   /** The on-blur identity-check result (ticket 05): the ticket's summary +
    *  status, "not found", or a connection error. Cleared on any keystroke. */

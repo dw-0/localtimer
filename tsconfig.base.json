@@ -28,20 +28,35 @@
       "@spartan-ng/helm": [
         "./libs/frontend/spartan-ui/src/index.ts"
       ],
+      "@sim/color-picker": [
+        "./libs/frontend/sim/color-picker/index.ts"
+      ],
+      "@sim/color-picker/*": [
+        "./libs/frontend/sim/color-picker/*"
+      ],
       "@spartan-ng/helm/badge": [
         "./libs/frontend/spartan-ui/badge/src/index.ts"
       ],
       "@spartan-ng/helm/button": [
         "./libs/frontend/spartan-ui/button/src/index.ts"
       ],
+      "@spartan-ng/helm/button-group": [
+        "./libs/frontend/spartan-ui/button-group/src/index.ts"
+      ],
       "@spartan-ng/helm/calendar": [
         "./libs/frontend/spartan-ui/calendar/src/index.ts"
+      ],
+      "@spartan-ng/helm/checkbox": [
+        "./libs/frontend/spartan-ui/checkbox/src/index.ts"
       ],
       "@spartan-ng/helm/collapsible": [
         "./libs/frontend/spartan-ui/collapsible/src/index.ts"
       ],
       "@spartan-ng/helm/combobox": [
         "./libs/frontend/spartan-ui/combobox/src/index.ts"
+      ],
+      "@spartan-ng/helm/context-menu": [
+        "./libs/frontend/spartan-ui/context-menu/src/index.ts"
       ],
       "@spartan-ng/helm/date-picker": [
         "./libs/frontend/spartan-ui/date-picker/src/index.ts"
@@ -55,6 +70,9 @@
       "@spartan-ng/helm/empty": [
         "./libs/frontend/spartan-ui/empty/src/index.ts"
       ],
+      "@spartan-ng/helm/field": [
+        "./libs/frontend/spartan-ui/field/src/index.ts"
+      ],
       "@spartan-ng/helm/input": [
         "./libs/frontend/spartan-ui/input/src/index.ts"
       ],
@@ -67,6 +85,9 @@
       "@spartan-ng/helm/label": [
         "./libs/frontend/spartan-ui/label/src/index.ts"
       ],
+      "@spartan-ng/helm/native-select": [
+        "./libs/frontend/spartan-ui/native-select/src/index.ts"
+      ],
       "@spartan-ng/helm/popover": [
         "./libs/frontend/spartan-ui/popover/src/index.ts"
       ],
@@ -76,35 +97,14 @@
       "@spartan-ng/helm/separator": [
         "./libs/frontend/spartan-ui/separator/src/index.ts"
       ],
+      "@spartan-ng/helm/sonner": [
+        "./libs/frontend/spartan-ui/sonner/src/index.ts"
+      ],
       "@spartan-ng/helm/textarea": [
         "./libs/frontend/spartan-ui/textarea/src/index.ts"
       ],
       "@spartan-ng/helm/utils": [
         "./libs/frontend/spartan-ui/utils/src/index.ts"
-      ],
-      "@spartan-ng/helm/sonner": [
-        "./libs/frontend/spartan-ui/sonner/src/index.ts"
-      ],
-      "@sim/color-picker": [
-        "./libs/frontend/sim/color-picker/index.ts"
-      ],
-      "@sim/color-picker/*": [
-        "./libs/frontend/sim/color-picker/*"
-      ],
-      "@spartan-ng/helm/button-group": [
-        "./libs/frontend/spartan-ui/button-group/src/index.ts"
-      ],
-      "@spartan-ng/helm/field": [
-        "./libs/frontend/spartan-ui/field/src/index.ts"
-      ],
-      "@spartan-ng/helm/native-select": [
-        "./libs/frontend/spartan-ui/native-select/src/index.ts"
-      ],
-      "@spartan-ng/helm/context-menu": [
-        "./libs/frontend/spartan-ui/context-menu/src/index.ts"
-      ],
-      "@spartan-ng/helm/checkbox": [
-        "./libs/frontend/spartan-ui/checkbox/src/index.ts"
       ]
     }
   },

@@ -7,6 +7,7 @@ import { injectHlmContextMenuConfig } from './hlm-context-menu-token';
 
 @Directive({
 	selector: '[hlmContextMenuTrigger]',
+	exportAs: 'hlmContextMenuTrigger',
 	providers: [{ provide: MENU_SIDE, useExisting: forwardRef(() => HlmContextMenuTrigger) }],
 	hostDirectives: [
 		{
@@ -20,9 +21,7 @@ import { injectHlmContextMenuConfig } from './hlm-context-menu-token';
 		},
 	],
 	host: {
-		// No static `data-slot` here: on elements that carry another helm
-		// trigger (e.g. the collapsible day header), a second static slot
-		// attribute would override that trigger's and break its selectors.
+		'data-slot': 'context-menu-trigger',
 		'[attr.data-disabled]': 'disabled() ? "" : null',
 	},
 })
