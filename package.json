@@ -59,7 +59,7 @@
     "@nx/js": "24.0.6",
     "@nx/web": "24.0.6",
     "@nx/workspace": "24.0.6",
-    "@playwright/test": "^1.64.0",
+    "@playwright/test": "1.65.1",
     "@schematics/angular": "22.3.0",
     "@spartan-ng/cli": "^1.10.0",
     "@swc/helpers": "0.5.24",
