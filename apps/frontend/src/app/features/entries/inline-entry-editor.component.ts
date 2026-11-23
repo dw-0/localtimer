@@ -38,6 +38,7 @@ import { safeRun } from "../../shared/errors";
 import { JiraKeySuggestion } from "../../shared/jira-key-suggestion.component";
 import { AppSettings } from "../settings/app-settings";
 import { type Suggestion } from "../timer/description-suggestions";
+import { type KeySuggestion } from "../timer/jira-key-suggestions";
 import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
 
 /**
@@ -405,15 +406,19 @@ export class InlineEntryEditor {
     this.focusLatestInput(() => this.keySuggestion());
   }
 
-  /** Enter: the highlighted suggestion rides along when the list is open;
-   *  otherwise the typed text commits. */
-  onKeyEnter(picked: string | null): void {
-    safeRun("Update failed", () => this.commitKeyEdit(picked ?? undefined));
+  /** Enter: the highlighted suggestion rides along when the list is open
+   *  (only its key — the row's project is information for the timer flow,
+   *  here the entry's project stays as set); otherwise the typed text
+   *  commits. */
+  onKeyEnter(picked: KeySuggestion | null): void {
+    safeRun("Update failed", () =>
+      this.commitKeyEdit(picked?.key ?? undefined),
+    );
   }
 
   /** Picked suggestion: the (already UPPERCASE) key commits immediately. */
-  pickKeySuggestion(key: string): void {
-    safeRun("Update failed", () => this.commitKeyEdit(key));
+  pickKeySuggestion(s: KeySuggestion): void {
+    safeRun("Update failed", () => this.commitKeyEdit(s.key));
   }
 
   /** Enter/blur/pick: persist the new key for every entry of the subject

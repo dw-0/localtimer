@@ -4,19 +4,24 @@ import { NodeSqliteExecutor } from "../../../test-utils/node-sqlite-executor";
 import { TimeEntry } from "../../data/domain";
 import { EXECUTOR } from "../../data/executor";
 import { TimeStore } from "../../data/time-store";
+import { type KeySuggestion } from "../features/timer/jira-key-suggestions";
 import {
   JiraKeySuggestion,
   type AssignedListStatus,
   type AssignedSuggestion,
 } from "./jira-key-suggestion.component";
 
-function entry(description: string, jiraKey: string | null): TimeEntry {
+function entry(
+  description: string,
+  jiraKey: string | null,
+  projectId: number | null = null,
+): TimeEntry {
   return {
     id: 0,
     description,
     startedAt: "2026-01-01T10:00:00+00:00",
     duration: 60,
-    projectId: null,
+    projectId,
     tagIds: [],
     jiraKey,
     jiraIssueKey: null,
@@ -60,8 +65,8 @@ class Host {
   readonly assignedRows = signal<AssignedSuggestion[]>([]);
   readonly assignedStatus = signal<AssignedListStatus>(null);
   readonly assignedBusy = signal(false);
-  picks: string[] = [];
-  enters: (string | null)[] = [];
+  picks: KeySuggestion[] = [];
+  enters: (KeySuggestion | null)[] = [];
   escapes = 0;
   blurs = 0;
   focusCount = 0;
@@ -85,9 +90,10 @@ describe("JiraKeySuggestion", () => {
   let host: Host;
   let root: HTMLElement;
   let input: HTMLInputElement;
+  let exec: NodeSqliteExecutor;
 
   beforeEach(async () => {
-    const exec = new NodeSqliteExecutor();
+    exec = new NodeSqliteExecutor();
     await TestBed.configureTestingModule({
       imports: [Host],
       providers: [{ provide: EXECUTOR, useValue: exec }, TimeStore],
@@ -153,12 +159,12 @@ describe("JiraKeySuggestion", () => {
     type("ABC");
     key("ArrowDown");
     key("Enter");
-    expect(host.enters).toEqual(["ABC-2"]);
+    expect(host.enters).toEqual([{ key: "ABC-2", projectId: null }]);
 
     input.dispatchEvent(new Event("blur"));
     fixture.detectChanges();
     key("Enter");
-    expect(host.enters).toEqual(["ABC-2", null]);
+    expect(host.enters).toEqual([{ key: "ABC-2", projectId: null }, null]);
   });
 
   it("Escape closes the list first, then emits escape when already closed", () => {
@@ -179,7 +185,39 @@ describe("JiraKeySuggestion", () => {
     row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     fixture.detectChanges();
     expect(list()).toBeNull();
-    expect(host.picks).toEqual(["ABC-1"]);
+    expect(host.picks).toEqual([{ key: "ABC-1", projectId: null }]);
+  });
+
+  it("a history row renders the project badge of the entry that set it", async () => {
+    const store = TestBed.inject(TimeStore);
+    const rows = await exec.select<{ id: number }>(
+      "INSERT OR IGNORE INTO projects (name) VALUES ('P1') RETURNING id",
+    );
+    const projectId = rows[0].id;
+    host.history.set([entry("a", "ABC-1", projectId), entry("b", "ABC-2")]);
+    await store.refresh();
+    fixture.detectChanges();
+    input.dispatchEvent(new Event("focus"));
+    input.value = "abc";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    fixture.detectChanges();
+    const first = options()[0];
+    expect(first.textContent).toContain("ABC-1");
+    expect(first.textContent).toContain("P1");
+    // the second row's entry had no project: no badge for it
+    expect(options()[1].textContent).not.toContain("P1");
+    expect(host.picks).toEqual([]);
+    (first.querySelector("button") as HTMLElement).dispatchEvent(
+      new MouseEvent("click", { bubbles: true }),
+    );
+    fixture.detectChanges();
+    expect(host.picks).toEqual([{ key: "ABC-1", projectId }]);
+  });
+
+  it("a projectless history row renders no badge", () => {
+    input.dispatchEvent(new Event("focus"));
+    type("ABC");
+    expect(root.querySelectorAll("app-project-badge")).toHaveLength(0);
   });
 
   it("blur emits inputBlur", () => {
@@ -326,7 +364,7 @@ describe("JiraKeySuggestion", () => {
       key("ArrowDown");
       key("ArrowDown"); // now on jir-1 (row 1 was selected from the start)
       key("Enter");
-      expect(host.enters).toEqual(["JIR-1"]);
+      expect(host.enters).toEqual([{ key: "JIR-1", projectId: null }]);
     });
 
     it("clicking an assigned row closes the list and picks its key", () => {
@@ -335,7 +373,32 @@ describe("JiraKeySuggestion", () => {
       row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       fixture.detectChanges();
       expect(list()).toBeNull();
-      expect(host.picks).toEqual(["JIR-1"]);
+      expect(host.picks).toEqual([{ key: "JIR-1", projectId: null }]);
+    });
+
+    it("an assigned row resolves its project from the history: badge + pick", async () => {
+      const store = TestBed.inject(TimeStore);
+      const rows = await exec.select<{ id: number }>(
+        "INSERT OR IGNORE INTO projects (name) VALUES ('P2') RETURNING id",
+      );
+      const projectId = rows[0].id;
+      host.history.set([entry("a", "JIR-1", projectId)]);
+      host.assignedStatus.set("ok");
+      host.assignedRows.set([{ key: "JIR-1", label: "Fix it" }]);
+      await store.refresh();
+      fixture.detectChanges();
+      input.dispatchEvent(new Event("focus"));
+      fixture.detectChanges();
+      // row 0: the history key; row 1: the assigned row, both badged P2
+      const assignedRow = options()[1];
+      expect(assignedRow.textContent).toContain("JIR-1");
+      expect(assignedRow.textContent).toContain("Fix it");
+      expect(assignedRow.textContent).toContain("P2");
+      (assignedRow.querySelector("button") as HTMLElement).dispatchEvent(
+        new MouseEvent("click", { bubbles: true }),
+      );
+      fixture.detectChanges();
+      expect(host.picks).toEqual([{ key: "JIR-1", projectId }]);
     });
 
     it("Enter and click on more… close the list and emit actionSelected", () => {

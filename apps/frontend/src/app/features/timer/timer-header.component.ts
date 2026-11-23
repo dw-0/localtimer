@@ -44,6 +44,7 @@ import {
   toLocalInput,
   weekOf,
 } from "../../core/time";
+import { type KeySuggestion } from "./jira-key-suggestions";
 import {
   DescriptionSuggestion,
   HLM_INPUT_CLASS,
@@ -188,10 +189,13 @@ export class TimerHeader {
   }
 
   /** Picked key row (history or assigned, ticket 04): applies the
-   *  UPPERCASE key — and starts the run when idle. No summary prefill: the
-   *  pick is the key, the description stays as typed. */
-  onKeyPick(key: string): void {
-    this.timer.setJiraKey(key);
+   *  UPPERCASE key and the previously assigned project — the newest entry's
+   *  project that carries the key, shown as the row's badge — and starts the
+   *  run when idle. No summary prefill: the pick is the key, the description
+   *  stays as typed. */
+  onKeyPick(s: KeySuggestion): void {
+    this.timer.setJiraKey(s.key);
+    this.timer.setProject(s.projectId);
     this.descSuggestion?.closeList();
     if (!this.timer.running()) {
       void this.timer.start();
@@ -199,11 +203,14 @@ export class TimerHeader {
     }
   }
 
-  /** Enter in the key input: the highlighted suggestion rides onto the run
-   *  when the list is open; the header's Enter = go, so a start follows
-   *  when idle. */
-  onKeyEnter(picked: string | null): void {
-    if (picked !== null) this.timer.setJiraKey(picked);
+  /** Enter in the key input: the highlighted suggestion — key and previously
+   *  assigned project — rides onto the run when the list is open; the
+   *  header's Enter = go, so a start follows when idle. */
+  onKeyEnter(picked: KeySuggestion | null): void {
+    if (picked !== null) {
+      this.timer.setJiraKey(picked.key);
+      this.timer.setProject(picked.projectId);
+    }
     this.descSuggestion?.closeList();
     if (!this.timer.running()) {
       void this.timer.start();

@@ -1,6 +1,7 @@
 import {
   Component,
   computed,
+  inject,
   input,
   model,
   output,
@@ -9,9 +10,15 @@ import {
   type ElementRef,
 } from "@angular/core";
 import { TimeEntry } from "../../data/domain";
+import { TimeStore } from "../../data/time-store";
 import { normalizeJiraKey } from "../../data/jira-key";
 import { JiraKeyValidation } from "../../data/jira.service";
-import { keySuggestions } from "../features/timer/jira-key-suggestions";
+import { ProjectBadge } from "../features/projects/project-badge.component";
+import {
+  keySuggestions,
+  projectForKey,
+  type KeySuggestion,
+} from "../features/timer/jira-key-suggestions";
 /** One row of the optional assigned-tickets section (header, ticket 04). */
 export interface AssignedSuggestion {
   key: string;
@@ -48,6 +55,7 @@ export type AssignedListStatus =
  */
 @Component({
   selector: "app-jira-key-suggestion",
+  imports: [ProjectBadge],
   template: `
     <div class="relative min-w-0">
       <input
@@ -74,23 +82,35 @@ export type AssignedListStatus =
           role="listbox"
           class="absolute top-full left-0 z-50 mt-1 max-h-72 w-full max-w-[80vw] min-w-96 overflow-auto rounded-md border bg-popover text-popover-foreground shadow-md"
           [attr.aria-busy]="assignedBusy() ? 'true' : null">
-          @for (k of suggestions(); let i = $index; track k) {
+          @for (k of suggestions(); let i = $index; track k.key) {
             <li
               [attr.role]="'option'"
               [attr.aria-selected]="i === activeSuggestion()">
               <button
                 type="button"
-                class="w-full px-3 py-2 text-left text-sm tabular-nums hover:bg-muted"
+                class="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
                 [class.bg-muted]="i === activeSuggestion()"
                 (mousedown)="$event.preventDefault()"
                 (click)="pickAt(i, k); $event.stopPropagation()">
-                {{ k }}
+                <span class="min-w-0 flex-1 truncate tabular-nums">{{
+                  k.key
+                }}</span>
+                @if (k.projectId !== null) {
+                  <span class="shrink-0">
+                    <app-project-badge
+                      [project]="store.projectDisplay(k.projectId)" />
+                  </span>
+                }
               </button>
             </li>
           }
           @if (sectionOn()) {
             <li class="border-t border-border" aria-hidden="true"></li>
-            @for (r of assignedRows(); let a = $index; track r.key) {
+            @for (
+              r of assignedRowsWithProject();
+              let a = $index;
+              track r.key
+            ) {
               <li
                 [attr.role]="'option'"
                 [attr.aria-selected]="
@@ -99,7 +119,7 @@ export type AssignedListStatus =
                 [class.opacity-60]="assignedBusy()">
                 <button
                   type="button"
-                  class="flex w-full min-w-0 items-baseline px-3 py-2 text-left text-sm hover:bg-muted"
+                  class="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
                   [class.bg-muted]="
                     suggestions().length + a === activeSuggestion()
                   "
@@ -112,6 +132,12 @@ export type AssignedListStatus =
                     <span class="min-w-0 truncate text-muted-foreground">
                       — {{ r.label }}</span
                     >
+                  }
+                  @if (r.projectId !== null) {
+                    <span class="shrink-0">
+                      <app-project-badge
+                        [project]="store.projectDisplay(r.projectId)" />
+                    </span>
                   }
                 </button>
               </li>
@@ -174,6 +200,7 @@ export type AssignedListStatus =
   `,
 })
 export class JiraKeySuggestion {
+  readonly store = inject(TimeStore);
   private readonly inputRef =
     viewChild.required<ElementRef<HTMLInputElement>>("input");
 
@@ -207,8 +234,8 @@ export class JiraKeySuggestion {
    */
   readonly validation = input<JiraKeyValidation | null>(null);
 
-  readonly pick = output<string>();
-  readonly enter = output<string | null>();
+  readonly pick = output<KeySuggestion>();
+  readonly enter = output<KeySuggestion | null>();
   readonly escape = output<void>();
   readonly inputBlur = output<void>();
   /** The input gained focus (the header runs the assigned SWR here). */
@@ -231,16 +258,38 @@ export class JiraKeySuggestion {
    * rows → action row. Separator and status rows are visual only and never
    * enter the series. With the section on, focusing alone opens the list.
    */
+  /** The assigned rows with a project resolved from the history: each row
+   *  rides the project of the newest entry that carries its key (null =
+   *  never booked here), so a pick applies it like the history rows. */
+  readonly assignedRowsWithProject = computed(() =>
+    this.assignedRows().map((r) => ({
+      ...r,
+      projectId: projectForKey(r.key, this.history()),
+    })),
+  );
   readonly flatRows = computed(() => {
-    const rows: { type: "history" | "assigned" | "action"; key: string }[] =
-      this.suggestions().map((k) => ({ type: "history", key: k }));
+    const rows: {
+      type: "history" | "assigned" | "action";
+      key: string;
+      projectId: number | null;
+    }[] = this.suggestions().map((k) => ({
+      type: "history",
+      key: k.key,
+      projectId: k.projectId,
+    }));
     if (this.sectionOn()) {
       rows.push(
-        ...this.assignedRows().map(
-          (r) => ({ type: "assigned", key: r.key }) as const,
+        ...this.assignedRowsWithProject().map(
+          (r) =>
+            ({
+              type: "assigned",
+              key: r.key,
+              projectId: r.projectId,
+            }) as const,
         ),
       );
-      if (this.actionRow()) rows.push({ type: "action", key: "" });
+      if (this.actionRow())
+        rows.push({ type: "action", key: "", projectId: null });
     }
     return rows;
   });
@@ -316,7 +365,10 @@ export class JiraKeySuggestion {
         this.closeList();
         this.actionSelected.emit();
       } else if (row) {
-        this.enter.emit(normalizeJiraKey(row.key) ?? row.key);
+        this.enter.emit({
+          key: normalizeJiraKey(row.key) ?? row.key,
+          projectId: row.projectId,
+        });
       } else {
         this.enter.emit(null);
       }
@@ -327,16 +379,25 @@ export class JiraKeySuggestion {
     if (this.stopClick()) e.stopPropagation();
   }
 
-  pickAt(i: number, k: string): void {
+  pickAt(i: number, k: KeySuggestion): void {
     this.activeSuggestion.set(i);
     this.closeList();
-    this.pick.emit(normalizeJiraKey(k) ?? k);
+    this.pick.emit({
+      key: normalizeJiraKey(k.key) ?? k.key,
+      projectId: k.projectId,
+    });
   }
 
-  pickAssigned(a: number, r: AssignedSuggestion): void {
+  pickAssigned(
+    a: number,
+    r: AssignedSuggestion & { projectId: number | null },
+  ): void {
     this.activeSuggestion.set(this.suggestions().length + a);
     this.closeList();
-    this.pick.emit(normalizeJiraKey(r.key) ?? r.key);
+    this.pick.emit({
+      key: normalizeJiraKey(r.key) ?? r.key,
+      projectId: r.projectId,
+    });
   }
 
   pickAction(): void {

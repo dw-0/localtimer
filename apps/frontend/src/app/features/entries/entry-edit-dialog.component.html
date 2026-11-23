@@ -50,7 +50,7 @@
             [inputClass]="keyInputClass"
             ariaLabel="Jira key"
             placeholder="(optional)"
-            (pick)="jiraKey.set($event)"
+            (pick)="jiraKey.set($event.key)"
             (enter)="onJiraKeyEnter($event)"
             (inputBlur)="onJiraKeyBlur()" />
           @if (isEdit) {

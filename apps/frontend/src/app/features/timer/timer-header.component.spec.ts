@@ -1591,6 +1591,99 @@ describe("TimerHeader", () => {
       }>("SELECT jira_key, description FROM time_entries");
       expect(rows).toEqual([{ jira_key: "JIR-1", description: "" }]);
     });
+    it("a key row shows the previously assigned project; picking rides it onto the run (mode on)", async () => {
+      settings.setJiraMode(true);
+      await exec.execute("INSERT OR IGNORE INTO projects (name) VALUES ('P1')");
+      const p = await exec.select<{ id: number }>(
+        "SELECT id FROM projects WHERE name = 'P1'",
+      );
+      const projectId = p[0].id;
+      await exec.execute(
+        "INSERT INTO time_entries (description, started_at, duration, jira_key, project_id) VALUES ('deep work', '2026-10-01T09:00:00+02:00', 60, 'ABC-7', ?)",
+        [projectId],
+      );
+      const fixture = await createHeader();
+      const el = fixture.nativeElement as HTMLElement;
+      const input = keyInput(el);
+      input.dispatchEvent(new Event("focus"));
+      input.value = "abc";
+      input.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+
+      const option = el.querySelector(
+        "ul[role='listbox'] li[role='option']",
+      ) as HTMLElement;
+      expect(option.textContent).toContain("ABC-7");
+      expect(option.textContent).toContain("P1"); // the row's project badge
+
+      const row = option.querySelector("button") as HTMLElement;
+      row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await flush();
+      fixture.detectChanges();
+      expect(keyInput(el).value).toBe("ABC-7");
+      const picker = el.querySelector("app-project-picker") as HTMLElement;
+      expect(picker.textContent).toContain("P1"); // the project rides onto the run
+      expect(
+        el.querySelector('button[aria-label="Stop"]'),
+      ).toBeTruthy(); // started
+
+      clickButton(el, "Stop");
+      await flush();
+      const rows = await exec.select<{
+        jira_key: string | null;
+        project_id: number | null;
+      }>("SELECT jira_key, project_id FROM time_entries ORDER BY id");
+      expect(rows).toEqual([
+        { jira_key: "ABC-7", project_id: projectId },
+        // the new run carries key AND project
+        { jira_key: "ABC-7", project_id: projectId },
+      ]);
+    });
+    it("picking a key suggestion while running applies the previously assigned project (mode on)", async () => {
+      settings.setJiraMode(true);
+      await exec.execute("INSERT OR IGNORE INTO projects (name) VALUES ('P2')");
+      const p = await exec.select<{ id: number }>(
+        "SELECT id FROM projects WHERE name = 'P2'",
+      );
+      const projectId = p[0].id;
+      await exec.execute(
+        "INSERT INTO time_entries (description, started_at, duration, jira_key, project_id) VALUES ('deep work', '2026-10-01T09:00:00+02:00', 60, 'ABC-7', ?)",
+        [projectId],
+      );
+      const { fixture, el } = await startRunning();
+      const input = keyInput(el);
+      input.dispatchEvent(new Event("focus"));
+      input.value = "abc";
+      input.dispatchEvent(new Event("input"));
+      await flush();
+      fixture.detectChanges();
+
+      const option = el.querySelector(
+        "ul[role='listbox'] li[role='option']",
+      ) as HTMLElement;
+      expect(option.textContent).toContain("ABC-7");
+      expect(option.textContent).toContain("P2");
+      (option.querySelector("button") as HTMLElement).dispatchEvent(
+        new MouseEvent("click", { bubbles: true }),
+      );
+      await flush();
+      fixture.detectChanges();
+      expect(keyInput(el).value).toBe("ABC-7");
+      const picker = el.querySelector("app-project-picker") as HTMLElement;
+      expect(picker.textContent).toContain("P2"); // applied to the running entry
+
+      clickButton(el, "Stop");
+      await flush();
+      const rows = await exec.select<{
+        jira_key: string | null;
+        project_id: number | null;
+      }>("SELECT jira_key, project_id FROM time_entries ORDER BY id");
+      expect(rows[rows.length - 1]).toEqual({
+        jira_key: "ABC-7",
+        project_id: projectId, // the running entry kept the applied project
+      });
+    });
     it("nothing assigned: 'Nichts zugewiesen' and the more… row is hidden (mode on)", async () => {
       settings.setJiraMode(true);
       const fixture = await createHeader();
