@@ -1,5 +1,6 @@
 import { dayOf } from "../app/core/time";
 import { normalizeJiraKey } from "./jira-key";
+import { RoundingMode } from "./rounding";
 
 export interface TimeEntry {
   id: number;
@@ -31,6 +32,17 @@ export interface TimeEntry {
    * Drives the "out of date" badge (ticket 04, see {@link jiraOutOfDate}).
    */
   updatedAt: string | null;
+  /**
+   * Rounded (billed) seconds; NULL until computed (rounding off or not yet
+   * computed). A historical snapshot — recomputed on create, on every
+   * committed edit, and on manual refresh, always under the *current* rate.
+   * The precise `duration` is never mutated.
+   */
+  billed: number | null;
+  /** The increment (minutes) the billed value was computed under; NULL when billed is NULL. */
+  billedIncrement: number | null;
+  /** The mode the billed value was computed under; NULL when billed is NULL. */
+  billedMode: RoundingMode | null;
 }
 
 /** The four sync columns as a unit (set together or all null). */

@@ -4,6 +4,7 @@ import { dayShift } from "../app/core/time";
 import { EntriesService } from "./entries.service";
 import { EXECUTOR, type BatchStatement } from "./executor";
 import { ProjectsService } from "./projects.service";
+import { SettingsService } from "./settings.service";
 import { TagsService } from "./tags.service";
 
 describe("EntriesService", () => {
@@ -896,6 +897,146 @@ describe("EntriesService updated_at stamping (ticket 04)", () => {
     expect(await rawUpdatedAt(e.id)).toBe(created);
     await entries.clearSync(e.id);
     expect(await rawUpdatedAt(e.id)).toBe(created);
+  });
+});
+
+describe("EntriesService billed recompute-on-write (ticket 02)", () => {
+  let exec: NodeSqliteExecutor;
+  let entries: EntriesService;
+  let tags: TagsService;
+  let settings: SettingsService;
+
+  const setRate = async (
+    enabled: string,
+    increment: string,
+    mode: string,
+  ): Promise<void> => {
+    await settings.set("roundingEnabled", enabled);
+    await settings.set("roundingIncrement", increment);
+    await settings.set("roundingMode", mode);
+  };
+
+  const rawBilled = async (id: number) => {
+    const rows = await exec.select<{
+      billed: number | null;
+      billed_increment: number | null;
+      billed_mode: string | null;
+    }>(
+      "SELECT billed, billed_increment, billed_mode FROM time_entries WHERE id = ?",
+      [id],
+    );
+    return rows[0];
+  };
+
+  beforeEach(async () => {
+    exec = new NodeSqliteExecutor();
+    await TestBed.configureTestingModule({
+      providers: [{ provide: EXECUTOR, useValue: exec }],
+    }).compileComponents();
+    entries = TestBed.inject(EntriesService);
+    tags = TestBed.inject(TagsService);
+    settings = TestBed.inject(SettingsService);
+  });
+
+  it("create stamps the billed snapshot under the current rate", async () => {
+    await setRate("1", "15", "nearest");
+    const e = await entries.create({
+      description: "t",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 960,
+    });
+    expect(e.billed).toBe(900);
+    expect(e.billedIncrement).toBe(15);
+    expect(e.billedMode).toBe("nearest");
+    expect(await rawBilled(e.id)).toEqual({
+      billed: 900,
+      billed_increment: 15,
+      billed_mode: "nearest",
+    });
+  });
+
+  it("create with rounding off leaves the billed columns null", async () => {
+    const e = await entries.create({
+      description: "t",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 960,
+    });
+    expect(e.billed).toBeNull();
+    expect(e.billedIncrement).toBeNull();
+    expect(e.billedMode).toBeNull();
+    expect(await rawBilled(e.id)).toEqual({
+      billed: null,
+      billed_increment: null,
+      billed_mode: null,
+    });
+  });
+
+  it("update recomputes billed from the new duration (duration itself untouched)", async () => {
+    await setRate("1", "15", "nearest");
+    const e = await entries.create({
+      description: "t",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 960,
+    });
+    expect(e.billed).toBe(900);
+    await entries.update(e.id, { duration: 1740 });
+    expect(await rawBilled(e.id)).toEqual({
+      billed: 1800,
+      billed_increment: 15,
+      billed_mode: "nearest",
+    });
+    const d = await exec.select<{ duration: number }>(
+      "SELECT duration FROM time_entries WHERE id = ?",
+      [e.id],
+    );
+    expect(d[0].duration).toBe(1740);
+  });
+
+  it("a committed edit after a rate change re-stamps under the new rate", async () => {
+    await setRate("1", "15", "nearest");
+    const e = await entries.create({
+      description: "t",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 960,
+    });
+    await setRate("1", "30", "up");
+    await entries.update(e.id, { description: "edited" });
+    expect(await rawBilled(e.id)).toEqual({
+      billed: 1800,
+      billed_increment: 30,
+      billed_mode: "up",
+    });
+  });
+
+  it("a tags-only edit re-stamps billed from the unchanged duration", async () => {
+    await setRate("1", "15", "nearest");
+    const t = await tags.create("T");
+    const e = await entries.create({
+      description: "t",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 960,
+    });
+    await entries.update(e.id, { tagIds: [t.id] });
+    expect(await rawBilled(e.id)).toEqual({
+      billed: 900,
+      billed_increment: 15,
+      billed_mode: "nearest",
+    });
+  });
+
+  it("updateGroup does not recompute billed (the duration is unchanged)", async () => {
+    await setRate("1", "15", "nearest");
+    const e = await entries.create({
+      description: "t",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 960,
+    });
+    await entries.updateGroup([e.id], { description: "renamed" });
+    expect(await rawBilled(e.id)).toEqual({
+      billed: 900,
+      billed_increment: 15,
+      billed_mode: "nearest",
+    });
   });
 });
 

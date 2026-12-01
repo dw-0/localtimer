@@ -447,6 +447,12 @@ fn main() {
                             sql: include_str!("../../../migrations/0009_jira_assigned_issues.sql"),
                             kind: tauri_plugin_sql::MigrationKind::Up,
                         },
+                        tauri_plugin_sql::Migration {
+                            version: 10,
+                            description: "billed (rounded) time + the rate it was computed under (increment + mode)",
+                            sql: include_str!("../../../migrations/0010_billed_time.sql"),
+                            kind: tauri_plugin_sql::MigrationKind::Up,
+                        },
                     ],
                 )
                 .build(),

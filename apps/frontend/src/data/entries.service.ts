@@ -3,6 +3,8 @@ import { dayShift, toLocalIso } from "../app/core/time";
 import { TimeEntry } from "./domain";
 import { BatchStatement, EXECUTOR, SqlParam } from "./executor";
 import { normalizeJiraKey } from "./jira-key";
+import { RoundingMode } from "./rounding";
+import { RoundingService } from "./rounding.service";
 
 /** Calendar days of the initial load window and of each scroll-loaded page. */
 export const WINDOW_DAYS = 90;
@@ -20,6 +22,9 @@ interface EntryRow {
   jira_issue_id: string | null;
   jira_synced_at: string | null;
   updated_at: string | null;
+  billed: number | null;
+  billed_increment: number | null;
+  billed_mode: RoundingMode | null;
 }
 
 const rowToEntry = (r: EntryRow): TimeEntry => ({
@@ -38,6 +43,12 @@ const rowToEntry = (r: EntryRow): TimeEntry => ({
   jiraIssueId: r.jira_issue_id ?? null,
   jiraSyncedAt: r.jira_synced_at ?? null,
   updatedAt: r.updated_at ?? null,
+  // The list SELECT carries the billed columns; the suggestion/keyHistory
+  // SELECTs do not (billed is irrelevant for autocomplete), so a missing
+  // column defaults to null rather than leaking an undefined.
+  billed: r.billed ?? null,
+  billedIncrement: r.billed_increment ?? null,
+  billedMode: r.billed_mode ?? null,
 });
 
 /**
@@ -51,6 +62,7 @@ const jiraKeyOrNull = normalizeJiraKey;
 @Injectable({ providedIn: "root" })
 export class EntriesService {
   private readonly exec = inject(EXECUTOR);
+  private readonly rounding = inject(RoundingService);
 
   /** Full history, newest first (exports, full scans). */
   async listAll(): Promise<TimeEntry[]> {
@@ -78,6 +90,7 @@ export class EntriesService {
       .select<EntryRow>(
         `SELECT e.id, e.description, e.started_at, e.duration, e.project_id, e.jira_key,
                 e.jira_issue_key, e.jira_worklog_id, e.jira_issue_id, e.jira_synced_at, e.updated_at,
+                e.billed, e.billed_increment, e.billed_mode,
                 COALESCE((SELECT group_concat(t.tag_id) FROM entry_tags t WHERE t.entry_id = e.id), '') AS tag_ids
          FROM time_entries e
          ${where}
@@ -149,8 +162,11 @@ export class EntriesService {
     idempotencyKey?: string | null;
   }): Promise<TimeEntry> {
     const jiraKey = jiraKeyOrNull(input.jiraKey);
+    // Recompute-on-write (ticket 02): the billed snapshot is stamped at
+    // creation under the current rate (all-null when rounding is off).
+    const t = await this.rounding.billedFor(input.duration);
     const rows = await this.exec.select<Omit<EntryRow, "tag_ids">>(
-      "INSERT INTO time_entries (description, started_at, duration, project_id, jira_key, idempotency_key, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, description, started_at, duration, project_id, jira_key, updated_at",
+      "INSERT INTO time_entries (description, started_at, duration, project_id, jira_key, idempotency_key, updated_at, billed, billed_increment, billed_mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, description, started_at, duration, project_id, jira_key, updated_at, billed, billed_increment, billed_mode",
       [
         input.description,
         input.startedAt,
@@ -159,6 +175,9 @@ export class EntriesService {
         jiraKey,
         input.idempotencyKey ?? null,
         toLocalIso(new Date()),
+        t.billed,
+        t.increment,
+        t.mode,
       ],
     );
     const row = rows[0];
@@ -179,6 +198,9 @@ export class EntriesService {
       jiraIssueId: null,
       jiraSyncedAt: null,
       updatedAt: row.updated_at,
+      billed: row.billed,
+      billedIncrement: row.billed_increment,
+      billedMode: row.billed_mode,
     };
     // A new entry joining an already-synced group marks it out of date.
     await this.stampGroupOutdatedIfSynced(
@@ -229,6 +251,24 @@ export class EntriesService {
     // A committed edit always stamps updated_at (drives the jira
     // "out of date" badge, ticket 04); Jira sync writes do not come through here.
     const now = toLocalIso(new Date());
+    // Recompute-on-write (ticket 02): every committed edit re-stamps the
+    // billed snapshot under the current rate — from the patched duration when
+    // present, otherwise from the stored one (a tags-only edit still
+    // re-stamps from the unchanged duration). A missing entry (no stored
+    // duration) skips the re-stamp; the UPDATE below matches nothing anyway.
+    const duration =
+      patch.duration ??
+      (await this.exec.select<{ duration: number }>(
+        "SELECT duration FROM time_entries WHERE id = ?",
+        [id],
+      ))[0]?.duration;
+    const billedSets: string[] = [];
+    const billedParams: SqlParam[] = [];
+    if (duration !== undefined) {
+      const t = await this.rounding.billedFor(duration);
+      billedSets.push("billed = ?", "billed_increment = ?", "billed_mode = ?");
+      billedParams.push(t.billed, t.increment, t.mode);
+    }
     if (patch.description !== undefined) {
       sets.push("description = ?");
       params.push(patch.description);
@@ -250,6 +290,8 @@ export class EntriesService {
       params.push(jiraKeyOrNull(patch.jiraKey));
     }
     if (sets.length > 0) {
+      sets.push(...billedSets);
+      params.push(...billedParams);
       sets.push("updated_at = ?");
       params.push(now);
       statements.push({
@@ -260,10 +302,10 @@ export class EntriesService {
     if (patch.tagIds !== undefined) {
       statements.push(...this.tagStatements(id, patch.tagIds));
       if (sets.length === 0) {
-        // A tags-only edit still counts as an edit.
+        // A tags-only edit still counts as an edit (and re-stamps billed).
         statements.push({
-          sql: "UPDATE time_entries SET updated_at = ? WHERE id = ?",
-          params: [now, id],
+          sql: `UPDATE time_entries SET ${[...billedSets, "updated_at = ?"].join(", ")} WHERE id = ?`,
+          params: [...billedParams, now, id],
         });
       }
     }

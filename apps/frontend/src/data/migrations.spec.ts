@@ -29,6 +29,26 @@ describe("migrations", () => {
     }).rejects.toThrow();
   });
 
+  it("adds the billed (rounded) time columns to time_entries (migration 0010)", async () => {
+    const exec = new NodeSqliteExecutor();
+    const rows = await exec.select<{ name: string }>(
+      "PRAGMA table_info(time_entries)",
+    );
+    const names = rows.map((r) => r.name);
+    expect(names).toEqual(
+      expect.arrayContaining(["billed", "billed_increment", "billed_mode"]),
+    );
+    // A fresh row has all three NULL until computed.
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES (?, ?, ?)",
+      ["t", "2026-10-02T09:00:00+02:00", 60],
+    );
+    const row = await exec.select<{ billed: number | null; billed_increment: number | null; billed_mode: string | null }>(
+      "SELECT billed, billed_increment, billed_mode FROM time_entries",
+    );
+    expect(row).toEqual([{ billed: null, billed_increment: null, billed_mode: null }]);
+  });
+
   it("creates jira_assigned_issues with the assigned flag defaulting to 1 (migration 0009)", async () => {
     const exec = new NodeSqliteExecutor();
     await exec.execute(
