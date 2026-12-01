@@ -80,7 +80,14 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
   // duration via its ml-auto and keeps the play button as a row-level flex
   // item. A host box would collapse all roots into one flex item, so flatten
   // the host into the row's layout.
-  styles: [":host { display: contents; }"],
+  styles: [
+    ":host { display: contents; }",
+    // ng-icon is a custom element (display:inline by default) that inserts
+    // the SVG via innerHTML. Make it an inline-flex container so the SVG
+    // is centered within the element box, and the element itself centers
+    // cleanly in the parent flex row via items-center.
+    "ng-icon { display: inline-flex; align-items: center; justify-content: center; }",
+  ],
   template: `
     <div
       class="flex min-h-12 min-w-0 flex-col justify-center gap-1.5"
@@ -256,12 +263,12 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
           (click)="startEditTime(); $event.stopPropagation()"
           (keydown.enter)="startEditTime(); $event.stopPropagation()">
           @if (isStaleEntry(e)) {
-            <span
-              class="shrink-0 self-center leading-none"
+            <ng-icon
+              name="lucideAlertTriangle"
+              class="size-3.5 shrink-0 text-amber-500 mt-[3.5px]"
               title="Billed time is out of date — recompute"
               aria-label="Billed time is out of date">
-              <ng-icon name="lucideAlertTriangle" class="size-3.5 text-amber-500" />
-            </span>
+            </ng-icon>
           }
           @if (e.billed !== null) {
             <span class="text-muted-foreground">({{ timeFmtHm(e.billed) }})</span>
@@ -273,12 +280,12 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
       @if (group(); as g) {
         <span class="ml-auto flex shrink-0 items-center gap-1 text-sm text-foreground tabular-nums">
           @if (groupHasStale(g)) {
-            <span
-              class="shrink-0 self-center leading-none"
+            <ng-icon
+              name="lucideAlertTriangle"
+              class="size-3.5 shrink-0 text-amber-500 mt-[3.5px]"
               title="Billed time is out of date — recompute"
               aria-label="Billed time is out of date">
-              <ng-icon name="lucideAlertTriangle" class="size-3.5 text-amber-500" />
-            </span>
+            </ng-icon>
           }
           @if (groupBilledTotal(g); as bt) {
             <span class="text-muted-foreground">({{ timeFmtHm(bt) }})</span>
