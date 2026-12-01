@@ -33,6 +33,7 @@ import { isStale, type RoundingRate } from "../../../data/rounding";
 import { TimeStore } from "../../../data/time-store";
 import {
   clock,
+  durationHm,
   durationHms,
   parseDuration,
   shortDay,
@@ -256,7 +257,7 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
           (keydown.enter)="startEditTime(); $event.stopPropagation()">
           {{ timeFmt(e.duration) }}
           @if (e.billed !== null) {
-            <span class="text-muted-foreground">· {{ timeFmt(e.billed) }}</span>
+            <span class="text-muted-foreground">({{ timeFmtHm(e.billed) }})</span>
           }
           @if (isStaleEntry(e)) {
             <span
@@ -273,7 +274,7 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
         <span class="ml-auto flex shrink-0 items-center gap-1 text-sm text-foreground tabular-nums">
           {{ timeFmt(g.totalSeconds) }}
           @if (groupBilledTotal(g); as bt) {
-            <span class="text-muted-foreground">· {{ timeFmt(bt) }}</span>
+            <span class="text-muted-foreground">({{ timeFmtHm(bt) }})</span>
           }
           @if (groupHasStale(g)) {
             <span
@@ -639,6 +640,8 @@ export class InlineEntryEditor {
   /** Future days are disabled in both calendars; today stays selectable. */
   readonly maxDate = new Date();
   readonly timeFmt = durationHms;
+  /** Billed style (seconds dropped): 1800 s -> "00:30". */
+  readonly timeFmtHm = durationHm;
 
   /** Start time is the edit granularity; keep the stored seconds unless the
    *  time actually changes (same rule as the edit dialog). */

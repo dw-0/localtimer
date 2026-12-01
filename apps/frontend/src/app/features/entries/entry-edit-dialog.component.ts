@@ -32,6 +32,7 @@ import { TimeStore, lastEntryEndForDay } from "../../../data/time-store";
 import {
   clock,
   dayOf,
+  durationHm,
   durationHms,
   pad2,
   parseDuration,
@@ -124,7 +125,7 @@ export class EntryEditDialog {
   /** The entry's billed snapshot formatted for display (null when off). */
   readonly entryBilledText = computed(() => {
     const b = this.liveEntry()?.billed ?? null;
-    return b === null ? null : durationHms(b);
+    return b === null ? null : durationHm(b);
   });
 
   /** Whether the entry's billed snapshot is stale under the current rate. */

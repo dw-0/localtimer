@@ -29,7 +29,7 @@ import {
 import { isStale, type RoundingRate } from "../../../data/rounding";
 import { RoundingService } from "../../../data/rounding.service";
 import { TimeStore } from "../../../data/time-store";
-import { durationHms } from "../../core/time";
+import { durationHm, durationHms } from "../../core/time";
 import {
   DescriptionSuggestion,
   HLM_INPUT_CLASS,
@@ -136,7 +136,7 @@ export class EntryGroupEditDialog {
   readonly billedTotalText = computed(() => {
     const es = this.liveEntries();
     if (es.some((e) => e.billed === null)) return null;
-    return durationHms(es.reduce((s, e) => s + (e.billed ?? 0), 0));
+    return durationHm(es.reduce((s, e) => s + (e.billed ?? 0), 0));
   });
 
   /** Whether any member has a stale billed snapshot. */

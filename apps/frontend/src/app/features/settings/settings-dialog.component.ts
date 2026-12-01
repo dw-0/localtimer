@@ -193,12 +193,15 @@ function exportFileName(now = new Date()): string {
                       <select
                         class="h-8 rounded-md border bg-background px-2 text-sm"
                         aria-label="Rounding increment"
-                        [value]="incrementSelectValue()"
                         (change)="onRoundingIncrement($event)">
                         @for (p of incrementPresets; track p) {
-                          <option [value]="p">{{ p }} min</option>
+                          <option
+                            [value]="p"
+                            [selected]="isPresetSelected(p)">{{ p }} min</option>
                         }
-                        <option value="custom">Custom…</option>
+                        <option
+                          value="custom"
+                          [selected]="incrementSelectValue() === 'custom'">Custom…</option>
                       </select>
                       @if (incrementSelectValue() === "custom") {
                         <input
@@ -472,6 +475,10 @@ export class SettingsDialog {
       ? String(this.s.roundingIncrement())
       : "custom",
   );
+  /** Whether a preset option is the currently selected one (for [selected]). */
+  isPresetSelected(p: number): boolean {
+    return this.incrementSelectValue() === String(p);
+  }
   /** True while the "Recompute all" sweep is running. */
   readonly recomputing = signal(false);
   /** DB may hold entries outside the loaded window, so this is a dedicated signal. */

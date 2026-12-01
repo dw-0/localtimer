@@ -13,6 +13,14 @@ export function durationHms(seconds: number): string {
   return `${pad2(h)}:${pad2(m)}:${pad2(sec)}`;
 }
 
+/** Billed style: 1800 s -> "00:30" (seconds dropped — we never bill seconds). */
+export function durationHm(seconds: number): string {
+  const s = Math.max(0, seconds);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return `${pad2(h)}:${pad2(m)}`;
+}
+
 /** Per-day summary: 5045 s -> "1 h 24 min" (seconds dropped). */
 export function daySummary(seconds: number): string {
   const s = Math.max(0, seconds);
