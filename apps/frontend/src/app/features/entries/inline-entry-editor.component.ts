@@ -250,40 +250,40 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
         </div>
       } @else {
         <span
-          class="ml-auto flex shrink-0 cursor-pointer items-center rounded px-1.5 py-0.5 text-right text-sm text-foreground tabular-nums hover:bg-muted-foreground/15"
+          class="ml-auto flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-right text-sm text-foreground tabular-nums hover:bg-muted-foreground/15"
           tabindex="0"
           [attr.aria-label]="'Edit start, end and duration'"
           (click)="startEditTime(); $event.stopPropagation()"
           (keydown.enter)="startEditTime(); $event.stopPropagation()">
-          {{ timeFmt(e.duration) }}
-          @if (e.billed !== null) {
-            <span class="text-muted-foreground">({{ timeFmtHm(e.billed) }})</span>
-          }
           @if (isStaleEntry(e)) {
             <span
-              class="shrink-0"
+              class="shrink-0 self-center leading-none"
               title="Billed time is out of date — recompute"
               aria-label="Billed time is out of date">
               <ng-icon name="lucideAlertTriangle" class="size-3.5 text-amber-500" />
             </span>
           }
+          @if (e.billed !== null) {
+            <span class="text-muted-foreground">({{ timeFmtHm(e.billed) }})</span>
+          }
+          {{ timeFmt(e.duration) }}
         </span>
       }
     } @else {
       @if (group(); as g) {
         <span class="ml-auto flex shrink-0 items-center gap-1 text-sm text-foreground tabular-nums">
-          {{ timeFmt(g.totalSeconds) }}
-          @if (groupBilledTotal(g); as bt) {
-            <span class="text-muted-foreground">({{ timeFmtHm(bt) }})</span>
-          }
           @if (groupHasStale(g)) {
             <span
-              class="shrink-0"
+              class="shrink-0 self-center leading-none"
               title="Billed time is out of date — recompute"
               aria-label="Billed time is out of date">
               <ng-icon name="lucideAlertTriangle" class="size-3.5 text-amber-500" />
             </span>
           }
+          @if (groupBilledTotal(g); as bt) {
+            <span class="text-muted-foreground">({{ timeFmtHm(bt) }})</span>
+          }
+          {{ timeFmt(g.totalSeconds) }}
         </span>
       }
     }
