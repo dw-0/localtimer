@@ -216,6 +216,29 @@
     </label>
   </div>
 
+  @if (isEdit && entryBilledText(); as bt) {
+    <div class="flex min-w-0 items-center gap-2 text-sm">
+      <span hlmLabel>Billed</span>
+      <span class="tabular-nums">{{ bt }}</span>
+      @if (entryStale()) {
+        <span
+          class="shrink-0"
+          title="Billed time is out of date — recompute"
+          aria-label="Billed time is out of date">
+          <ng-icon name="lucideAlertTriangle" class="size-3.5 text-amber-500" />
+        </span>
+        <button
+          hlmBtn
+          variant="ghost"
+          size="sm"
+          (click)="refreshBilled()">
+          <ng-icon name="lucideRefreshCw" />
+          Refresh billed
+        </button>
+      }
+    </div>
+  }
+
   <hlm-dialog-footer>
     @if (isEdit) {
       @if (confirming()) {

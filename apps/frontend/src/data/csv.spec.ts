@@ -403,6 +403,35 @@ describe("CsvService", () => {
     expect(end).toBe(new Date(rows[2][3]).getTime() + 5622 * 1000);
   });
 
+  it("exports the billed snapshot in the duration column when present", async () => {
+    await seed();
+    // Stamp a billed snapshot on the entry with a description.
+    const rows = await exec.select<{ id: number }>(
+      "SELECT id FROM time_entries WHERE description != ''",
+    );
+    const id = rows[0].id;
+    await exec.execute(
+      "UPDATE time_entries SET billed = ?, billed_increment = ?, billed_mode = ? WHERE id = ?",
+      [5400, 15, "nearest", id],
+    );
+    const text = await csv.exportText();
+    const parsed = parseCsv(text).rows;
+    const row = parsed.find((r) => r[1] === 'chore | fix, "docs"');
+    expect(row).toBeDefined();
+    // The duration column (index 5) carries the billed value, not the exact 5622.
+    expect(row![5]).toBe("5400");
+  });
+
+  it("exports the exact duration in the duration column when billed is null", async () => {
+    await seed();
+    const text = await csv.exportText();
+    const parsed = parseCsv(text).rows;
+    const row = parsed.find((r) => r[1] === 'chore | fix, "docs"');
+    expect(row).toBeDefined();
+    // No billed snapshot: the exact duration (5622) is exported.
+    expect(row![5]).toBe("5622");
+  });
+
   it("caches reference lookups per import: repeated names hit the DB once each", async () => {
     const base = new NodeSqliteExecutor();
     const lookups: string[] = [];

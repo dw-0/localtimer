@@ -161,3 +161,64 @@ describe("AppSettings jira mode", () => {
     expect(writes).toContainEqual(["jiraMode", "0"]);
   });
 });
+
+describe("AppSettings rounding", () => {
+  it("defaults to off, 15-minute, nearest when unset", async () => {
+    const app = await makeApp({});
+    expect(app.roundingEnabled()).toBe(false);
+    expect(app.roundingIncrement()).toBe(15);
+    expect(app.roundingMode()).toBe("nearest");
+  });
+
+  it("applies valid stored rounding settings", async () => {
+    const app = await makeApp({
+      roundingEnabled: "1",
+      roundingIncrement: "30",
+      roundingMode: "up",
+    });
+    expect(app.roundingEnabled()).toBe(true);
+    expect(app.roundingIncrement()).toBe(30);
+    expect(app.roundingMode()).toBe("up");
+  });
+
+  it("drops corrupted stored rounding settings, keeping the defaults", async () => {
+    const app = await makeApp({
+      roundingEnabled: "garbage",
+      roundingIncrement: "abc",
+      roundingMode: "sideways",
+    });
+    expect(app.roundingEnabled()).toBe(false);
+    expect(app.roundingIncrement()).toBe(15);
+    expect(app.roundingMode()).toBe("nearest");
+  });
+
+  it("setRoundingEnabled flips the signal", async () => {
+    const app = await makeApp({});
+    app.setRoundingEnabled(true);
+    expect(app.roundingEnabled()).toBe(true);
+    app.setRoundingEnabled(false);
+    expect(app.roundingEnabled()).toBe(false);
+  });
+
+  it("setRoundingIncrement accepts integer > 0 and ignores the rest", async () => {
+    const app = await makeApp({});
+    app.setRoundingIncrement(30);
+    expect(app.roundingIncrement()).toBe(30);
+    app.setRoundingIncrement(0);
+    expect(app.roundingIncrement()).toBe(30);
+    app.setRoundingIncrement(-5);
+    expect(app.roundingIncrement()).toBe(30);
+    app.setRoundingIncrement(2.5);
+    expect(app.roundingIncrement()).toBe(30);
+  });
+
+  it("setRoundingMode sets the signal for each valid mode", async () => {
+    const app = await makeApp({});
+    app.setRoundingMode("up");
+    expect(app.roundingMode()).toBe("up");
+    app.setRoundingMode("down");
+    expect(app.roundingMode()).toBe("down");
+    app.setRoundingMode("nearest");
+    expect(app.roundingMode()).toBe("nearest");
+  });
+});

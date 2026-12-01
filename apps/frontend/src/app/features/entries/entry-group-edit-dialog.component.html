@@ -110,6 +110,32 @@
     <app-tag-picker [tagIds]="tagIds()" (tagIdsChange)="tagIds.set($event)" />
   </div>
 
+  <div class="flex flex-col gap-1.5 text-sm">
+    <span hlmLabel>Time</span>
+    <div class="flex items-center gap-2">
+      <span class="tabular-nums">{{ totalText() }}</span>
+      @if (billedTotalText(); as bt) {
+        <span class="text-muted-foreground">· {{ bt }}</span>
+      }
+      @if (groupStale()) {
+        <span
+          class="shrink-0"
+          title="Billed time is out of date — recompute"
+          aria-label="Billed time is out of date">
+          <ng-icon name="lucideAlertTriangle" class="size-3.5 text-amber-500" />
+        </span>
+        <button
+          hlmBtn
+          variant="ghost"
+          size="sm"
+          (click)="refreshBilled()">
+          <ng-icon name="lucideRefreshCw" />
+          Refresh billed
+        </button>
+      }
+    </div>
+  </div>
+
   <hlm-dialog-footer>
     @if (confirming()) {
       <span class="text-sm text-destructive"

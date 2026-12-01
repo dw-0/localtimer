@@ -16,6 +16,7 @@ import {
   lucideFileUp,
   lucidePalette,
   lucidePlugZap,
+  lucideRefreshCw,
   lucideTicket,
   lucideUnplug,
 } from "@ng-icons/lucide";
@@ -39,6 +40,7 @@ import {
   ImportIssue,
   ImportResolution,
 } from "../../../data/csv.service";
+import { RoundingService } from "../../../data/rounding.service";
 import {
   JiraService,
   isJiraError,
@@ -46,7 +48,7 @@ import {
 } from "../../../data/jira.service";
 import { TimeStore } from "../../../data/time-store";
 import { dayOf, pad2 } from "../../core/time";
-import { safeRun } from "../../shared/errors";
+import { reportFailure, safeRun } from "../../shared/errors";
 import { Timer } from "../timer/timer";
 import {
   ACCENT_OPTIONS,
@@ -93,6 +95,7 @@ function exportFileName(now = new Date()): string {
       lucideFileUp,
       lucidePalette,
       lucidePlugZap,
+      lucideRefreshCw,
       lucideTicket,
       lucideUnplug,
     }),
@@ -171,6 +174,66 @@ function exportFileName(now = new Date()): string {
                 <label hlmLabel for="weekend-visible">
                   Show weekends in the week view
                 </label>
+              </div>
+              <div class="flex flex-col gap-2">
+                <div class="flex items-center gap-2 text-sm">
+                  <hlm-checkbox
+                    inputId="rounding-enabled"
+                    aria-label="Round tracked time to a billable increment"
+                    [checked]="s.roundingEnabled()"
+                    (checkedChange)="onRoundingEnabled($event)"></hlm-checkbox>
+                  <label hlmLabel for="rounding-enabled">
+                    Round tracked time to a billable increment
+                  </label>
+                </div>
+                @if (s.roundingEnabled()) {
+                  <div class="flex flex-col gap-2">
+                    <div class="flex items-center gap-2">
+                      <span hlmLabel>Increment</span>
+                      <select
+                        class="h-8 rounded-md border bg-background px-2 text-sm"
+                        aria-label="Rounding increment"
+                        [value]="incrementSelectValue()"
+                        (change)="onRoundingIncrement($event)">
+                        @for (p of incrementPresets; track p) {
+                          <option [value]="p">{{ p }} min</option>
+                        }
+                        <option value="custom">Custom…</option>
+                      </select>
+                      @if (incrementSelectValue() === "custom") {
+                        <input
+                          type="number"
+                          min="1"
+                          step="1"
+                          class="h-8 w-20 rounded-md border bg-background px-2 text-sm tabular-nums"
+                          aria-label="Custom rounding increment (minutes)"
+                          [value]="s.roundingIncrement()"
+                          (change)="onCustomIncrement($event)" />
+                      }
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <span hlmLabel>Mode</span>
+                      <select
+                        class="h-8 rounded-md border bg-background px-2 text-sm"
+                        aria-label="Rounding mode"
+                        [value]="s.roundingMode()"
+                        (change)="onRoundingMode($event)">
+                        <option value="up">Round up</option>
+                        <option value="down">Round down</option>
+                        <option value="nearest">Round to nearest</option>
+                      </select>
+                    </div>
+                    <button
+                      hlmBtn
+                      variant="outline"
+                      size="sm"
+                      [disabled]="recomputing()"
+                      (click)="onRecomputeAll()">
+                      <ng-icon name="lucideRefreshCw" />
+                      {{ recomputing() ? "Recomputing…" : "Recompute all" }}
+                    </button>
+                  </div>
+                }
               </div>
             }
             @case ("appearance") {
@@ -386,6 +449,7 @@ export class SettingsDialog {
   private readonly store = inject(TimeStore);
   private readonly timer = inject(Timer);
   private readonly jira = inject(JiraService);
+  private readonly rounding = inject(RoundingService);
   private readonly importFile =
     viewChild.required<ElementRef<HTMLInputElement>>("importFile");
   readonly sections = SECTIONS;
@@ -400,6 +464,16 @@ export class SettingsDialog {
   >();
   readonly themeOptions = THEME_OPTIONS;
   readonly accentOptions = ACCENT_OPTIONS;
+  /** The preset increments offered by the picker; anything else is "custom". */
+  readonly incrementPresets = [5, 10, 15, 30, 60];
+  /** The select's value: the current increment when it matches a preset, else "custom". */
+  readonly incrementSelectValue = computed(() =>
+    this.incrementPresets.includes(this.s.roundingIncrement())
+      ? String(this.s.roundingIncrement())
+      : "custom",
+  );
+  /** True while the "Recompute all" sweep is running. */
+  readonly recomputing = signal(false);
   /** DB may hold entries outside the loaded window, so this is a dedicated signal. */
   readonly hasEntries = computed(() => this.store.hasEntries());
   /** True while an import is running (issue dialogs may be open). */
@@ -556,6 +630,46 @@ export class SettingsDialog {
 
   onWeekend(checked: boolean): void {
     this.s.setWeekendVisible(checked);
+  }
+
+  onRoundingEnabled(enabled: boolean): void {
+    this.s.setRoundingEnabled(enabled);
+  }
+
+  /** Preset pick: persist it. "Custom…" leaves the value to the number input. */
+  onRoundingIncrement(e: Event): void {
+    const v = (e.target as HTMLSelectElement).value;
+    if (v === "custom") return;
+    this.s.setRoundingIncrement(Number(v));
+  }
+
+  onCustomIncrement(e: Event): void {
+    this.s.setRoundingIncrement(Number((e.target as HTMLInputElement).value));
+  }
+
+  onRoundingMode(e: Event): void {
+    const v = (e.target as HTMLSelectElement).value;
+    if (v === "up" || v === "down" || v === "nearest") {
+      this.s.setRoundingMode(v);
+    }
+  }
+
+  /**
+   * The manual full sweep (ticket 03): recompute billed for every entry under
+   * the current rate, refresh the store so the stale markers clear, and toast
+   * the count touched. Disabled while running.
+   */
+  onRecomputeAll(): void {
+    if (this.recomputing()) return;
+    this.recomputing.set(true);
+    void this.rounding
+      .recomputeAll()
+      .then(async (n) => {
+        await this.store.refresh();
+        toast.success(`Recomputed billed time for ${n} entries`);
+      })
+      .catch((err) => reportFailure("Recompute failed", err))
+      .finally(() => this.recomputing.set(false));
   }
 
   onJiraMode(enabled: boolean): void {

@@ -329,6 +329,15 @@
                 <ng-icon name="lucideTicket" class="size-4" />
               </button>
             }
+            @if (dayHasStale(day)) {
+              <button
+                class="mr-2 flex size-8 shrink-0 items-center justify-center self-center rounded text-amber-500 transition-colors hover:bg-muted hover:text-amber-600"
+                [attr.aria-label]="'Refresh billed: ' + dayLabel(day.day)"
+                title="Billed time is out of date — recompute"
+                (click)="refreshDayBilled(day)">
+                <ng-icon name="lucideRefreshCw" class="size-4" />
+              </button>
+            }
             <button
               class="mr-2 flex size-8 shrink-0 items-center justify-center self-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               [attr.aria-label]="'Open day report: ' + dayLabel(day.day)"

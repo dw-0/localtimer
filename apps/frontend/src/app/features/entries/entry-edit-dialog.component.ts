@@ -1,6 +1,12 @@
 import { Component, computed, effect, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideCalendar, lucideInfo, lucideTicket } from "@ng-icons/lucide";
+import {
+  lucideAlertTriangle,
+  lucideCalendar,
+  lucideInfo,
+  lucideRefreshCw,
+  lucideTicket,
+} from "@ng-icons/lucide";
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmCalendar } from "@spartan-ng/helm/calendar";
@@ -20,6 +26,8 @@ import {
   JiraService,
   type JiraKeyValidation,
 } from "../../../data/jira.service";
+import { isStale, type RoundingRate } from "../../../data/rounding";
+import { RoundingService } from "../../../data/rounding.service";
 import { TimeStore, lastEntryEndForDay } from "../../../data/time-store";
 import {
   clock,
@@ -33,7 +41,7 @@ import {
   DescriptionSuggestion,
   HLM_INPUT_CLASS,
 } from "../../shared/description-suggestion.component";
-import { reportFailure } from "../../shared/errors";
+import { reportFailure, safeRun } from "../../shared/errors";
 import { JiraKeySuggestion } from "../../shared/jira-key-suggestion.component";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { AppSettings } from "../settings/app-settings";
@@ -58,7 +66,15 @@ export interface EntryEditContext {
   // item and would otherwise keep its min-content width (the nowrap ticket
   // text) and push the whole dialog wider than the panel.
   host: { class: "min-w-0" },
-  providers: [provideIcons({ lucideCalendar, lucideInfo, lucideTicket })],
+  providers: [
+    provideIcons({
+      lucideAlertTriangle,
+      lucideCalendar,
+      lucideInfo,
+      lucideRefreshCw,
+      lucideTicket,
+    }),
+  ],
   imports: [
     HlmButton,
     HlmCalendar,
@@ -85,9 +101,47 @@ export class EntryEditDialog {
   private readonly settings = inject(AppSettings);
   private readonly jiraSync = inject(JiraSyncService);
   private readonly jira = inject(JiraService);
+  private readonly rounding = inject(RoundingService);
 
   /** `entry` in the context -> edit mode; without -> add mode. */
   readonly isEdit = this.ctx.entry !== undefined;
+
+  /** The current rate derived from the settings signals (null when off). */
+  readonly currentRate = computed<RoundingRate | null>(() => {
+    if (!this.settings.roundingEnabled()) return null;
+    const inc = this.settings.roundingIncrement();
+    if (!Number.isInteger(inc) || inc <= 0) return null;
+    return { increment: inc, mode: this.settings.roundingMode() };
+  });
+
+  /** The entry as it lives in the store (so a recompute + refresh updates it). */
+  readonly liveEntry = computed<TimeEntry | null>(() => {
+    const entry = this.entry;
+    if (entry === undefined) return null;
+    return this.store.entries().find((e) => e.id === entry.id) ?? null;
+  });
+
+  /** The entry's billed snapshot formatted for display (null when off). */
+  readonly entryBilledText = computed(() => {
+    const b = this.liveEntry()?.billed ?? null;
+    return b === null ? null : durationHms(b);
+  });
+
+  /** Whether the entry's billed snapshot is stale under the current rate. */
+  readonly entryStale = computed(() => {
+    const e = this.liveEntry();
+    return e !== null && isStale(e, this.currentRate());
+  });
+
+  /** Recompute this entry's billed snapshot under the current rate. */
+  refreshBilled(): void {
+    const entry = this.entry;
+    if (entry === undefined) return;
+    safeRun("Recompute failed", async () => {
+      await this.rounding.recomputeEntry(entry.id);
+      await this.store.refresh();
+    });
+  }
 
   /** The entry under edit (add mode: undefined). */
   private readonly entry = this.ctx.entry;

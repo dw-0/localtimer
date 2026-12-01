@@ -19,6 +19,19 @@ import {
   type JiraErrorKind,
 } from "../../../data/jira.service";
 import { TimeStore } from "../../../data/time-store";
+
+/**
+ * The billable total for a group (ticket 03): the sum of each entry's billed
+ * snapshot, falling back to the exact duration when an entry has no billed
+ * value (rounding off, or a pre-rounding entry). This is what Jira receives
+ * as timeSpentSeconds — the precise duration is never sent.
+ */
+function groupBilledTotal(group: EntryGroup): number {
+  return group.entries.reduce(
+    (sum, e) => sum + (e.billed ?? e.duration),
+    0,
+  );
+}
 import { durationHms, toJiraStarted, toLocalIso } from "../../core/time";
 import { reportFailure } from "../../shared/errors";
 import { AppSettings } from "../settings/app-settings";
@@ -397,15 +410,16 @@ export class JiraSyncService {
     await this.beginRun(1).unit(key, "create", () =>
       this.sendUnit(group, key, opts.comment),
     );
-    toast.success(`Logged ${durationHms(group.totalSeconds)} to ${key}`);
+    toast.success(`Logged ${durationHms(groupBilledTotal(group))} to ${key}`);
   }
 
   /**
    * The per-unit send (jira-day-log ticket 01): exactly what `sendGroup`
    * does minus its success toast. `started` = the group's earliest entry
-   * (via `groupRepresentative`), `timeSpentSeconds` = the group total, and
-   * sync state is written to ALL of the group's entry ids. Throws on
-   * failure — no toast here, so a caller can attribute errors per unit.
+   * (via `groupRepresentative`), `timeSpentSeconds` = the group's billed
+   * total, and sync state is written to ALL of the group's entry ids.
+   * Throws on failure — no toast here, so a caller can attribute errors per
+   * unit.
    */
   private async sendUnit(
     group: EntryGroup,
@@ -419,7 +433,7 @@ export class JiraSyncService {
     const base = this.settings.jiraBase();
     const result = await this.jira.addWorklog(base, normalized, {
       started: toJiraStarted(new Date(rep.startedAt)),
-      timeSpentSeconds: group.totalSeconds,
+      timeSpentSeconds: groupBilledTotal(group),
       comment,
     });
     await this.entries.markGroupSynced(ids, {
@@ -445,7 +459,7 @@ export class JiraSyncService {
     const base = this.settings.jiraBase();
     const body = {
       started: toJiraStarted(new Date(rep.startedAt)),
-      timeSpentSeconds: group.totalSeconds,
+      timeSpentSeconds: groupBilledTotal(group),
       comment: rep.description,
     };
     switch (action) {
@@ -556,7 +570,7 @@ export class JiraSyncService {
     const base = this.settings.jiraBase();
     const body = {
       started: toJiraStarted(new Date(entry.startedAt)),
-      timeSpentSeconds: entry.duration,
+      timeSpentSeconds: entry.billed ?? entry.duration,
       comment: entry.description,
     };
     switch (action) {
@@ -602,7 +616,9 @@ export class JiraSyncService {
     if (!key) throw new Error("A valid Jira issue key is required");
     await this.createWorklog(entry, key, opts.comment);
     await this.store.refresh();
-    toast.success(`Logged ${durationHms(entry.duration)} to ${key}`);
+    toast.success(
+      `Logged ${durationHms(entry.billed ?? entry.duration)} to ${key}`,
+    );
   }
 
   /**
@@ -618,7 +634,7 @@ export class JiraSyncService {
     await this.beginRun(1).unit(issueKey, "create", async () => {
       const result = await this.jira.addWorklog(base, issueKey, {
         started: toJiraStarted(new Date(entry.startedAt)),
-        timeSpentSeconds: entry.duration,
+        timeSpentSeconds: entry.billed ?? entry.duration,
         comment,
       });
       await this.entries.markSynced(entry.id, {
@@ -671,7 +687,9 @@ export class JiraSyncService {
         toast.success(`Updated worklog on ${key}`);
         break;
       case "recreate":
-        toast.success(`Logged ${durationHms(entry.duration)} to ${key}`);
+        toast.success(
+          `Logged ${durationHms(entry.billed ?? entry.duration)} to ${key}`,
+        );
         break;
       case "remove":
         toast.success(`Removed worklog from ${key}`);

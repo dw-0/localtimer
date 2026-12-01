@@ -1,6 +1,11 @@
 import { Component, computed, effect, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideInfo, lucideTicket } from "@ng-icons/lucide";
+import {
+  lucideAlertTriangle,
+  lucideInfo,
+  lucideRefreshCw,
+  lucideTicket,
+} from "@ng-icons/lucide";
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog";
 import { HlmButton } from "@spartan-ng/helm/button";
 import {
@@ -11,6 +16,7 @@ import {
 import { HlmLabel } from "@spartan-ng/helm/label";
 import {
   EntryGroup,
+  TimeEntry,
   groupRepresentative,
   jiraSynced,
 } from "../../../data/domain";
@@ -20,12 +26,15 @@ import {
   JiraService,
   type JiraKeyValidation,
 } from "../../../data/jira.service";
+import { isStale, type RoundingRate } from "../../../data/rounding";
+import { RoundingService } from "../../../data/rounding.service";
 import { TimeStore } from "../../../data/time-store";
+import { durationHms } from "../../core/time";
 import {
   DescriptionSuggestion,
   HLM_INPUT_CLASS,
 } from "../../shared/description-suggestion.component";
-import { reportFailure } from "../../shared/errors";
+import { reportFailure, safeRun } from "../../shared/errors";
 import { JiraKeySuggestion } from "../../shared/jira-key-suggestion.component";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { AppSettings } from "../settings/app-settings";
@@ -51,7 +60,14 @@ export interface EntryGroupEditContext {
   // item and would otherwise keep its min-content width (the nowrap ticket
   // text) and push the whole dialog wider than the panel.
   host: { class: "min-w-0" },
-  providers: [provideIcons({ lucideInfo, lucideTicket })],
+  providers: [
+    provideIcons({
+      lucideAlertTriangle,
+      lucideInfo,
+      lucideRefreshCw,
+      lucideTicket,
+    }),
+  ],
   imports: [
     HlmButton,
     HlmDialogFooter,
@@ -74,6 +90,7 @@ export class EntryGroupEditDialog {
   private readonly jiraSync = inject(JiraSyncService);
   private readonly settings = inject(AppSettings);
   private readonly jira = inject(JiraService);
+  private readonly rounding = inject(RoundingService);
   /** The key field shows only in Jira mode, like the single-entry dialog.
    *  A mode-on group always shares one key (it is part of the group
    *  identity), so the first entry's key seeds the field. */
@@ -95,6 +112,46 @@ export class EntryGroupEditDialog {
   readonly projectId = signal<number | null>(this.ctx.group.projectId);
   readonly entryCount = this.ctx.group.entries.length;
   readonly confirming = signal(false);
+
+  /** The current rate derived from the settings signals (null when off). */
+  readonly currentRate = computed<RoundingRate | null>(() => {
+    if (!this.settings.roundingEnabled()) return null;
+    const inc = this.settings.roundingIncrement();
+    if (!Number.isInteger(inc) || inc <= 0) return null;
+    return { increment: inc, mode: this.settings.roundingMode() };
+  });
+
+  /** The group's entries as they live in the store (so a recompute updates them). */
+  readonly liveEntries = computed<TimeEntry[]>(() => {
+    const ids = new Set(this.ctx.group.entries.map((e) => e.id));
+    return this.store.entries().filter((e) => ids.has(e.id));
+  });
+
+  /** The group's precise total, formatted. */
+  readonly totalText = computed(() =>
+    durationHms(this.liveEntries().reduce((s, e) => s + e.duration, 0)),
+  );
+
+  /** The group's billed total, formatted (null when any member has no billed). */
+  readonly billedTotalText = computed(() => {
+    const es = this.liveEntries();
+    if (es.some((e) => e.billed === null)) return null;
+    return durationHms(es.reduce((s, e) => s + (e.billed ?? 0), 0));
+  });
+
+  /** Whether any member has a stale billed snapshot. */
+  readonly groupStale = computed(() =>
+    this.liveEntries().some((e) => isStale(e, this.currentRate())),
+  );
+
+  /** Recompute billed for every entry in the group under the current rate. */
+  refreshBilled(): void {
+    const ids = this.ctx.group.entries.map((e) => e.id);
+    safeRun("Recompute failed", async () => {
+      await this.rounding.recomputeGroup(ids);
+      await this.store.refresh();
+    });
+  }
   /** Same field styling as the single-entry dialog. */
   readonly descInputClass = HLM_INPUT_CLASS + " h-9";
   readonly keyInputClass = HLM_INPUT_CLASS + " h-9";

@@ -22,6 +22,7 @@ import {
   lucidePencil,
   lucidePlay,
   lucidePlus,
+  lucideRefreshCw,
   lucideTag,
   lucideTicket,
   lucideTrash2,
@@ -54,6 +55,8 @@ import {
   TimeEntry,
 } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
+import { isStale, type RoundingRate } from "../../../data/rounding";
+import { RoundingService } from "../../../data/rounding.service";
 import { TimeStore } from "../../../data/time-store";
 import { dayLabel, durationHms } from "../../core/time";
 import { reportFailure, safeRun } from "../../shared/errors";
@@ -135,6 +138,7 @@ export interface RefTarget {
       lucidePencil,
       lucidePlay,
       lucidePlus,
+      lucideRefreshCw,
       lucideTag,
       lucideTicket,
       lucideTrash2,
@@ -170,6 +174,7 @@ export class EntryList {
   private readonly dialog = inject(HlmDialogService);
   private readonly timer = inject(Timer);
   private readonly jiraSync = inject(JiraSyncService);
+  private readonly rounding = inject(RoundingService);
 
   /** Inline time editor: the entry whose start/end/duration are being edited
    *  inline right now, if any (at most one at a time). */
@@ -511,6 +516,28 @@ export class EntryList {
   readonly dayLabel = dayLabel;
   /** The day action is only meaningful while the jira key is visible. */
   readonly jiraMode = this.settings.jiraMode;
+
+  /** The current rate derived from the settings signals (null when off). */
+  readonly currentRate = computed<RoundingRate | null>(() => {
+    if (!this.settings.roundingEnabled()) return null;
+    const inc = this.settings.roundingIncrement();
+    if (!Number.isInteger(inc) || inc <= 0) return null;
+    return { increment: inc, mode: this.settings.roundingMode() };
+  });
+
+  /** Whether any entry in the day has a stale billed snapshot. */
+  dayHasStale(day: DayGroup): boolean {
+    const rate = this.currentRate();
+    return day.groups.some((g) => g.entries.some((e) => isStale(e, rate)));
+  }
+
+  /** Recompute billed for every entry in the day under the current rate. */
+  refreshDayBilled(day: DayGroup): void {
+    safeRun("Recompute failed", async () => {
+      await this.rounding.recomputeDay(day.day);
+      await this.store.refresh();
+    });
+  }
 
   /** Per-day summary, same 00:00:00 format. */
   dayTotalFmt(seconds: number): string {

@@ -104,7 +104,9 @@ export class CsvService {
         projectName(e.projectId),
         e.startedAt,
         toLocalIso(new Date(Date.parse(e.startedAt) + e.duration * 1000)),
-        e.duration,
+        // The duration column carries the billable value (ticket 03): the
+        // rounded billed snapshot when present, else the exact duration.
+        e.billed ?? e.duration,
         e.tagIds.map(tagName).join(";"),
         e.jiraKey ?? "",
       ]);

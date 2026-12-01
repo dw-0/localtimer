@@ -12,7 +12,11 @@ import {
   type ElementRef,
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideCalendar, lucideExternalLink } from "@ng-icons/lucide";
+import {
+  lucideAlertTriangle,
+  lucideCalendar,
+  lucideExternalLink,
+} from "@ng-icons/lucide";
 import { toast } from "@spartan-ng/brain/sonner";
 import { HlmCalendar } from "@spartan-ng/helm/calendar";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
@@ -25,6 +29,7 @@ import {
 } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { isValidJiraKey } from "../../../data/jira-key";
+import { isStale, type RoundingRate } from "../../../data/rounding";
 import { TimeStore } from "../../../data/time-store";
 import {
   clock,
@@ -56,7 +61,13 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
  */
 @Component({
   selector: "app-inline-entry-editor",
-  providers: [provideIcons({ lucideCalendar, lucideExternalLink })],
+  providers: [
+    provideIcons({
+      lucideAlertTriangle,
+      lucideCalendar,
+      lucideExternalLink,
+    }),
+  ],
   imports: [
     NgIcon,
     HlmCalendar,
@@ -244,13 +255,35 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
           (click)="startEditTime(); $event.stopPropagation()"
           (keydown.enter)="startEditTime(); $event.stopPropagation()">
           {{ timeFmt(e.duration) }}
+          @if (e.billed !== null) {
+            <span class="text-muted-foreground">· {{ timeFmt(e.billed) }}</span>
+          }
+          @if (isStaleEntry(e)) {
+            <span
+              class="shrink-0"
+              title="Billed time is out of date — recompute"
+              aria-label="Billed time is out of date">
+              <ng-icon name="lucideAlertTriangle" class="size-3.5 text-amber-500" />
+            </span>
+          }
         </span>
       }
     } @else {
       @if (group(); as g) {
-        <span class="ml-auto shrink-0 text-sm text-foreground tabular-nums">{{
-          timeFmt(g.totalSeconds)
-        }}</span>
+        <span class="ml-auto flex shrink-0 items-center gap-1 text-sm text-foreground tabular-nums">
+          {{ timeFmt(g.totalSeconds) }}
+          @if (groupBilledTotal(g); as bt) {
+            <span class="text-muted-foreground">· {{ timeFmt(bt) }}</span>
+          }
+          @if (groupHasStale(g)) {
+            <span
+              class="shrink-0"
+              title="Billed time is out of date — recompute"
+              aria-label="Billed time is out of date">
+              <ng-icon name="lucideAlertTriangle" class="size-3.5 text-amber-500" />
+            </span>
+          }
+        </span>
       }
     }
   `,
@@ -260,6 +293,30 @@ export class InlineEntryEditor {
   private readonly entries = inject(EntriesService);
   readonly store = inject(TimeStore);
   private readonly settings = inject(AppSettings);
+
+  /** The current rate derived from the settings signals (null when off). */
+  readonly currentRate = computed<RoundingRate | null>(() => {
+    if (!this.settings.roundingEnabled()) return null;
+    const inc = this.settings.roundingIncrement();
+    if (!Number.isInteger(inc) || inc <= 0) return null;
+    return { increment: inc, mode: this.settings.roundingMode() };
+  });
+
+  /** Whether a single entry's billed snapshot is stale under the current rate. */
+  isStaleEntry(e: TimeEntry): boolean {
+    return isStale(e, this.currentRate());
+  }
+
+  /** The group's billed total, or null when any member has no billed value. */
+  groupBilledTotal(g: EntryGroup): number | null {
+    if (g.entries.some((e) => e.billed === null)) return null;
+    return g.entries.reduce((sum, e) => sum + (e.billed ?? 0), 0);
+  }
+
+  /** Whether any member of the group has a stale billed snapshot. */
+  groupHasStale(g: EntryGroup): boolean {
+    return g.entries.some((e) => this.isStaleEntry(e));
+  }
 
   /** Jira mode: key field while editing, `KEY | description` in the display. */
   readonly jiraMode = this.settings.jiraMode;

@@ -1,4 +1,5 @@
 import { computed, inject, Injectable, signal } from "@angular/core";
+import { RoundingMode } from "../../../data/rounding";
 import { SettingsService } from "../../../data/settings.service";
 import { safeRun } from "../../shared/errors";
 import {
@@ -54,6 +55,12 @@ export class AppSettings {
    *  Deliberately empty by default: the input is not prefilled with a company
    *  instance, it shows a generic placeholder until the user types their own. */
   readonly jiraBase = signal<string>("");
+  /** Time rounding (ticket 03): round tracked time to a billable increment. */
+  readonly roundingEnabled = signal(false);
+  /** The billable increment in minutes (integer > 0). */
+  readonly roundingIncrement = signal(15);
+  /** How the increment is applied: up / down / nearest. */
+  readonly roundingMode = signal<RoundingMode>("nearest");
   /** True once the first settings read has finished (or failed). */
   readonly loaded = signal(false);
   /** Core working time in day-local seconds. */
@@ -128,6 +135,29 @@ export class AppSettings {
     safeRun("Failed to save settings", () => this.settings.set("jiraBase", v));
   }
 
+  setRoundingEnabled(enabled: boolean): void {
+    this.roundingEnabled.set(enabled);
+    safeRun("Failed to save settings", () =>
+      this.settings.set("roundingEnabled", enabled ? "1" : "0"),
+    );
+  }
+
+  /** Persists the increment; non-positive or non-integer values are ignored. */
+  setRoundingIncrement(increment: number): void {
+    if (!Number.isInteger(increment) || increment <= 0) return;
+    this.roundingIncrement.set(increment);
+    safeRun("Failed to save settings", () =>
+      this.settings.set("roundingIncrement", String(increment)),
+    );
+  }
+
+  setRoundingMode(mode: RoundingMode): void {
+    this.roundingMode.set(mode);
+    safeRun("Failed to save settings", () =>
+      this.settings.set("roundingMode", mode),
+    );
+  }
+
   private async load(): Promise<void> {
     const [
       theme,
@@ -138,6 +168,9 @@ export class AppSettings {
       weekendVisible,
       jiraMode,
       jiraBase,
+      roundingEnabled,
+      roundingIncrement,
+      roundingMode,
     ] = await Promise.all([
       this.settings.get("theme"),
       this.settings.get("accent"),
@@ -147,6 +180,9 @@ export class AppSettings {
       this.settings.get("weekendVisible"),
       this.settings.get("jiraMode"),
       this.settings.get("jiraBase"),
+      this.settings.get("roundingEnabled"),
+      this.settings.get("roundingIncrement"),
+      this.settings.get("roundingMode"),
     ]);
     if (isTheme(theme)) this.theme.set(theme);
     if (accent !== null && ACCENT_OPTIONS.some((a) => a.value === accent)) {
@@ -167,6 +203,16 @@ export class AppSettings {
     if (jiraMode === "1") this.jiraMode.set(true);
     if (typeof jiraBase === "string" && jiraBase.trim() !== "") {
       this.jiraBase.set(jiraBase);
+    }
+    if (roundingEnabled === "1") this.roundingEnabled.set(true);
+    const inc = Number(roundingIncrement);
+    if (Number.isInteger(inc) && inc > 0) this.roundingIncrement.set(inc);
+    if (
+      roundingMode === "up" ||
+      roundingMode === "down" ||
+      roundingMode === "nearest"
+    ) {
+      this.roundingMode.set(roundingMode);
     }
     this.applyTheme();
     this.applyAccent();

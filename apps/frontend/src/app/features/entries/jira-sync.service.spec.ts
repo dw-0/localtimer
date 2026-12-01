@@ -283,6 +283,35 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     await expect(svc.sendDayUnits([])).resolves.toEqual([]);
     expect(jira.addWorklog).not.toHaveBeenCalled();
   });
+
+  it("sendDayUnits: the payload carries the billed snapshot when present", async () => {
+    // An entry whose billed snapshot differs from its exact duration.
+    const e = { ...entry(1, "PROJ-1"), billed: 3600 };
+    const g = {
+      key: "a",
+      description: "desc-a",
+      projectId: null,
+      tagIds: [],
+      entries: [e],
+      totalSeconds: 1800,
+    };
+    await svc.sendDayUnits([g]);
+    expect(jira.addWorklog).toHaveBeenCalledWith(
+      "https://x",
+      "PROJ-1",
+      expect.objectContaining({ timeSpentSeconds: 3600, comment: "desc-a" }),
+    );
+  });
+
+  it("sendDayUnits: the payload falls back to duration when billed is null", async () => {
+    const g = group("a", 1, "PROJ-1");
+    await svc.sendDayUnits([g]);
+    expect(jira.addWorklog).toHaveBeenCalledWith(
+      "https://x",
+      "PROJ-1",
+      expect.objectContaining({ timeSpentSeconds: 1800, comment: "desc-a" }),
+    );
+  });
 });
 
 /**
