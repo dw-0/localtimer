@@ -226,6 +226,7 @@ export type JiraErrorKind =
   | "issueNotFound"
   | "worklogNotFound"
   | "network"
+  | "sessionExpired"
   | "server";
 
 /** Rejection payload of the Jira commands: static message, no token data. */
@@ -243,6 +244,7 @@ const JIRA_ERROR_KINDS: readonly JiraErrorKind[] = [
   "issueNotFound",
   "worklogNotFound",
   "network",
+  "sessionExpired",
   "server",
 ];
 

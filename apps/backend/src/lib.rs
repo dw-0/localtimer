@@ -254,6 +254,10 @@ pub mod jira {
         WorklogNotFound,
         /// Network / TLS failure (or timeout) — no connection.
         Network,
+        /// A 2xx response that is not JSON — the request was redirected to a
+        /// web page (e.g. the SSO login/portal page when the browser session
+        /// expired) instead of returning API data.
+        SessionExpired,
         /// Anything else (other status, unparseable response, 5xx).
         Server,
     }
@@ -278,6 +282,7 @@ pub mod jira {
                 JiraErrorKind::IssueNotFound => "Issue not found or no access",
                 JiraErrorKind::WorklogNotFound => "Remote worklog no longer exists",
                 JiraErrorKind::Network => "No connection",
+                JiraErrorKind::SessionExpired => "Your Jira session may have expired — log in to Jira in your browser, then retry",
                 JiraErrorKind::Server => "Unexpected response from Jira",
             };
             Self {
@@ -463,6 +468,19 @@ pub mod jira {
         let status = res.status().as_u16();
         if !res.status().is_success() {
             return Err(JiraError::from_status(status, endpoint));
+        }
+        // A 2xx that is not JSON means the request was redirected to a web
+        // page (e.g. the SSO login/portal page when the browser session
+        // expired) instead of returning API data. The Jira REST API always
+        // returns application/json, so a non-JSON 2xx is that signal. Header
+        // check only — the body is still never inspected or reported.
+        let content_type = res
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if !content_type.starts_with("application/json") {
+            return Err(JiraError::new(JiraErrorKind::SessionExpired));
         }
         res.json::<serde_json::Value>()
             .await
@@ -1167,6 +1185,81 @@ pub mod jira {
                     has_authorization(&headers_for(&received, "/target")),
                     "a same-origin redirect must keep the PAT"
                 );
+            }
+        }
+
+        mod content_type {
+            use super::*;
+            use std::io::{Read, Write};
+            use std::net::TcpListener;
+            use std::thread;
+
+            /// Stub server on an ephemeral 127.0.0.1 port that answers every
+            /// request with the fixed `response` (status line + headers + body).
+            fn serve_fixed(response: &str) -> u16 {
+                let response = response.to_string();
+                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+                let port = listener.local_addr().unwrap().port();
+                thread::spawn(move || {
+                    for result in listener.incoming() {
+                        let Ok(mut stream) = result else { continue };
+                        let mut data = Vec::new();
+                        let mut buf = [0u8; 8192];
+                        loop {
+                            let n = match stream.read(&mut buf) {
+                                Ok(n) if n > 0 => n,
+                                _ => break,
+                            };
+                            data.extend_from_slice(&buf[..n]);
+                            if data.windows(4).any(|w| w == b"\r\n\r\n") {
+                                break;
+                            }
+                        }
+                        let _ = stream.write_all(response.as_bytes());
+                        let _ = stream.flush();
+                    }
+                });
+                port
+            }
+
+            /// The SSO-redirect case: a 200 that is HTML (the login/portal
+            /// page) instead of JSON must surface as SessionExpired, not the
+            /// generic Server error.
+            #[tokio::test]
+            async fn non_json_2xx_maps_to_session_expired() {
+                let port = serve_fixed(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 14\r\nConnection: close\r\n\r\n<html></html>",
+                );
+                let err = get_json(
+                    client(),
+                    &format!("http://127.0.0.1:{port}/rest/api/2/search"),
+                    "test-pat",
+                    Endpoint::Connection,
+                )
+                .await
+                .unwrap_err();
+                assert_eq!(err.kind, JiraErrorKind::SessionExpired);
+            }
+
+            /// The happy path: a 200 with application/json still parses.
+            #[tokio::test]
+            async fn json_2xx_parses() {
+                let body = r#"{"total":0,"startAt":0,"maxResults":100,"issues":[]}"#;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=UTF-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let port = serve_fixed(&response);
+                let value = get_json(
+                    client(),
+                    &format!("http://127.0.0.1:{port}/rest/api/2/search"),
+                    "test-pat",
+                    Endpoint::Connection,
+                )
+                .await
+                .expect("a JSON 2xx must parse");
+                assert_eq!(value["total"], 0);
             }
         }
 

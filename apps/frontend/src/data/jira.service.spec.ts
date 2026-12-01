@@ -367,6 +367,7 @@ describe("isJiraError", () => {
     "issueNotFound",
     "worklogNotFound",
     "network",
+    "sessionExpired",
     "server",
   ])("accepts the %s kind", (kind) => {
     expect(isJiraError(jiraError(kind))).toBe(true);
