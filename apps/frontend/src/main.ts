@@ -4,6 +4,7 @@ import { appConfig } from "./app/app.config";
 import { notifyDatalessBoot, renderBootFailure } from "./app/boot-failure";
 import { suppressNativeContextMenu } from "./app/context-menu";
 import { EXECUTOR, createTauriExecutor, type Executor } from "./data/executor";
+import { WebSqliteExecutor } from "./data/web-sqlite-executor";
 
 const browserStub: Executor = {
   select: <T>(): Promise<T[]> => Promise.resolve([]),
@@ -22,15 +23,29 @@ async function bootstrap(): Promise<void> {
     // custom context menu is the only one.
     window.addEventListener("contextmenu", suppressNativeContextMenu);
   }
-  const executor = await createTauriExecutor().catch((err: unknown) => {
-    console.error(
-      inTauri
-        ? "Tauri executor failed inside the packaged app; falling back to a dataless stub"
-        : "Tauri executor rejected (expected in browser dev); dataless stub",
-      err,
-    );
-    return browserStub;
-  });
+  let executor: Executor;
+  if (inTauri) {
+    executor = await createTauriExecutor().catch((err: unknown) => {
+      // A failure inside the packaged app is real (corrupt database file /
+      // plugin failure) — the dataless stub keeps the app up and the boot
+      // warning below says so explicitly.
+      console.error(
+        "Tauri executor failed inside the packaged app; falling back to a dataless stub",
+        err,
+      );
+      return browserStub;
+    });
+  } else {
+    // Browser dev/QA: real SQLite (sql.js) persisted to localStorage, so the
+    // whole app is exercisable in a plain tab with reload-surviving data.
+    executor = await WebSqliteExecutor.create().catch((err: unknown) => {
+      console.error(
+        "web executor failed to load (sql.js); falling back to a dataless stub",
+        err,
+      );
+      return browserStub;
+    });
+  }
   await bootstrapApplication(AppComponent, {
     ...appConfig,
     providers: [

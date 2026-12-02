@@ -20,6 +20,11 @@
             "glob": "**/*",
             "input": "apps/frontend/src/assets",
             "output": "assets"
+          },
+          {
+            "glob": "*.sql",
+            "input": "migrations",
+            "output": "migrations"
           }
         ],
         "styles": ["apps/frontend/src/styles.css"]
