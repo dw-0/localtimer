@@ -603,6 +603,11 @@ export class InlineEntryEditor {
     this.timeStart.set(new Date(e.startedAt));
     this.timeEditDurSecs.set(e.duration);
     this.timeEditDurText.set(durationHms(e.duration));
+    const end = this.endDate();
+    if (end)
+      this.timeEditEndDay.set(
+        new Date(end.getFullYear(), end.getMonth(), end.getDate()),
+      );
     this.timeEditOpen.emit();
     this.focusLatestInput(() => this.timeStartInput());
   }
@@ -613,6 +618,10 @@ export class InlineEntryEditor {
   private readonly timeEditDateVersion = signal(0);
   private readonly timeEditDurSecs = signal(0);
   readonly timeEditDurText = signal("");
+  /** The day the end time is interpreted on; only the day pickers change it.
+   *  onTimeEditEndChange uses this instead of the live end day, so a transient
+   *  keystroke that rolls the day forward (time before start) doesn't stick. */
+  private readonly timeEditEndDay = signal<Date | null>(null);
 
   readonly endDate = computed(() => {
     const s = this.timeStart();
@@ -676,6 +685,12 @@ export class InlineEntryEditor {
     const n = new Date(s);
     n.setFullYear(d.getFullYear(), d.getMonth(), d.getDate());
     this.timeStart.set(n);
+    // the end moves with the start; keep the editing day in sync
+    const e = this.endDate();
+    if (e)
+      this.timeEditEndDay.set(
+        new Date(e.getFullYear(), e.getMonth(), e.getDate()),
+      );
   }
 
   /** End time is editable; duration becomes end - start (dialog semantics:
@@ -684,9 +699,8 @@ export class InlineEntryEditor {
     const v = (e.target as HTMLInputElement).value;
     const m = /^(\d{2}):(\d{2})$/.exec(v);
     const s = this.timeStart();
-    const end = this.endDate();
-    if (!m || !s || !end) return;
-    const day = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+    const day = this.timeEditEndDay();
+    if (!m || !s || !day) return;
     const secs = retimeEndSeconds(s, day, +m[1], +m[2]);
     this.timeEditDurSecs.set(secs);
     this.timeEditDurText.set(durationHms(secs));
@@ -701,6 +715,7 @@ export class InlineEntryEditor {
     const s = this.timeStart();
     const end = this.endDate();
     if (!s || !end) return;
+    this.timeEditEndDay.set(new Date(d.getFullYear(), d.getMonth(), d.getDate()));
     const secs = endSeconds(s, d, end.getHours(), end.getMinutes());
     this.timeEditDurSecs.set(secs);
     this.timeEditDurText.set(durationHms(secs));

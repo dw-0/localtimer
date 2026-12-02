@@ -244,6 +244,16 @@ export class EntryEditDialog {
       ? new Date(this.entry.startedAt)
       : lastEntryEndForDay(this.store.entries(), this.addDay),
   );
+  /** The day the end time is interpreted on; only the day pickers change it.
+   *  onEndChange uses this instead of the live end day, so a transient
+   *  keystroke that rolls the day forward (time before start) doesn't stick. */
+  private readonly editEndDay = signal<Date>(
+    (() => {
+      const s = this.start();
+      const e = new Date(s.getTime() + (this.entry?.duration ?? 0) * 1000);
+      return new Date(e.getFullYear(), e.getMonth(), e.getDate());
+    })(),
+  );
   readonly tagIds = signal<number[]>([...(this.entry?.tagIds ?? [])]);
   readonly projectId = signal<number | null>(this.entry?.projectId ?? null);
   readonly confirming = signal(false);
@@ -316,6 +326,9 @@ export class EntryEditDialog {
         return n;
       });
     }
+    // the end moves with the start; keep the editing day in sync
+    const e = this.end();
+    this.editEndDay.set(new Date(e.getFullYear(), e.getMonth(), e.getDate()));
   }
 
   onTimeChange(v: string): void {
@@ -353,11 +366,10 @@ export class EntryEditDialog {
   onEndChange(v: string): void {
     const m = /^(\d{2}):(\d{2})$/.exec(v);
     if (!m) return;
-    // keep the picked end day; only roll to the next one when the new time
-    // lands before the start
-    const e = this.end();
-    const day = new Date(e.getFullYear(), e.getMonth(), e.getDate());
-    const secs = retimeEndSeconds(this.start(), day, +m[1], +m[2]);
+    // interpret the typed time on the stable end day; retimeEndSeconds rolls
+    // it forward one day when the time lands before the start, but the roll
+    // does not change editEndDay, so it doesn't stick across keystrokes
+    const secs = retimeEndSeconds(this.start(), this.editEndDay(), +m[1], +m[2]);
     this.durSecs.set(secs);
     this.durText.set(durationHms(secs));
   }
@@ -368,6 +380,7 @@ export class EntryEditDialog {
       this.dateVersion.update((v) => v + 1);
       return;
     }
+    this.editEndDay.set(new Date(d.getFullYear(), d.getMonth(), d.getDate()));
     const e = this.end();
     this.durSecs.set(endSeconds(this.start(), d, e.getHours(), e.getMinutes()));
     this.durText.set(durationHms(this.durSecs()));
