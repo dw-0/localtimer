@@ -1,4 +1,4 @@
-# LocaltimeR — Design Doc
+# Localtimer — Design Doc
 
 This document describes the app **as shipped**. Update it when features land;
 aspirations that are not yet built live in the [Not yet done](#not-yet-done)
@@ -36,7 +36,7 @@ switchable in settings).
 
 ## Brand
 
-- **Name:** `LocaltimeR` — window title only; the UI itself is unbranded.
+- **Name:** `Localtimer` — window title only (with the version: `Localtimer — 1.1.0-beta.1`); the UI itself is unbranded.
 - **No logo.** The accent-dot motif is carried by the total toggle's dot
   stepper (header row 1).
 
