@@ -274,6 +274,52 @@ describe("SettingsDialog (from the header)", () => {
     expect(dialog.textContent).toContain("Core working time");
   });
 
+  describe("about pane", () => {
+    afterEach(() => {
+      (invoke as jest.Mock).mockReset();
+    });
+    it("shows version, build, build date and commit from app_meta", async () => {
+      (invoke as jest.Mock).mockImplementation((cmd: string) => {
+        if (cmd === "app_meta") {
+          return Promise.resolve({
+            version: "1.1.0-beta.1",
+            build: "142",
+            build_date: "2026-07-15",
+            commit: "a1b2c3d4e5f6",
+          });
+        }
+        return Promise.reject(new Error(`unexpected command ${cmd}`));
+      });
+      const { dialog, fixture } = await openSettings();
+      await openPane(dialog, fixture, "About");
+      expect(dialog.textContent).toContain("About Localtimer");
+      expect(dialog.textContent).toContain("1.1.0-beta.1");
+      expect(dialog.textContent).toContain("beta");
+      expect(dialog.textContent).toContain("#142");
+      expect(dialog.textContent).toContain("2026-07-15");
+      expect(dialog.textContent).toContain("a1b2c3d");
+    });
+
+    it("shows no pre-release badge for a plain release version", async () => {
+      (invoke as jest.Mock).mockImplementation((cmd: string) => {
+        if (cmd === "app_meta") {
+          return Promise.resolve({
+            version: "1.0.0",
+            build: null,
+            build_date: null,
+            commit: null,
+          });
+        }
+        return Promise.reject(new Error(`unexpected command ${cmd}`));
+      });
+      const { dialog, fixture } = await openSettings();
+      await openPane(dialog, fixture, "About");
+      expect(dialog.textContent).toContain("1.0.0");
+      expect(dialog.textContent).not.toContain("beta");
+      expect(dialog.textContent).not.toContain("#null");
+    });
+  });
+
   describe("jira mode toggle", () => {
     /** The Brain checkbox renders as a role="checkbox" button, not a native input. */
     function jiraCheckbox(dialog: HTMLElement): HTMLButtonElement {
@@ -819,8 +865,15 @@ describe("SettingsDialog (from the header)", () => {
     (window as Record<string, unknown>).__TAURI_INTERNALS__ = {};
     localStorage.setItem("localtimer.lastExportDir", "/exports");
     (invoke as jest.Mock).mockImplementation(
-      (_cmd: string, args: { defaultPath: string }) =>
-        Promise.resolve(args.defaultPath),
+      (cmd: string, args: { defaultPath: string }) =>
+        cmd === "app_meta"
+          ? Promise.resolve({
+              version: "0.1.0",
+              build: null,
+              build_date: null,
+              commit: null,
+            })
+          : Promise.resolve(args.defaultPath),
     );
 
     await exec.execute(
@@ -834,7 +887,9 @@ describe("SettingsDialog (from the header)", () => {
     exportBtnFrom(dialog).click();
 
     const t0 = Date.now();
-    while ((invoke as jest.Mock).mock.calls.length === 0) {
+    while (
+      !(invoke as jest.Mock).mock.calls.some((c) => c[0] === "export_csv")
+    ) {
       if (Date.now() - t0 > 2000) {
         throw new Error("export_csv never invoked");
       }
@@ -842,10 +897,10 @@ describe("SettingsDialog (from the header)", () => {
     }
     fixture.detectChanges();
 
-    const [cmd, args] = (invoke as jest.Mock).mock.calls[0] as [
-      string,
-      { content: string; defaultPath: string },
-    ];
+    const exportCall = (invoke as jest.Mock).mock.calls.find(
+      (c) => c[0] === "export_csv",
+    ) as [string, { content: string; defaultPath: string }];
+    const [cmd, args] = exportCall;
     expect(cmd).toBe("export_csv");
     expect(args.defaultPath).toMatch(
       /^\/exports\/localtimer-\d{4}-\d{2}-\d{2}-\d{6}\.csv$/,

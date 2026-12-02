@@ -8,6 +8,7 @@
     "sql:default",
     "sql:allow-execute",
     "db-name",
+    "app-meta",
     "db-transaction",
     "jira",
     "export-csv",

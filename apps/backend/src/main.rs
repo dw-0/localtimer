@@ -32,6 +32,25 @@ fn sql_database() -> &'static str {
 fn db_name() -> String {
     sql_database().to_string()
 }
+/// Version + build metadata for the About pane. The version comes from
+/// tauri.conf.json (single source of truth); build number, date and commit
+/// are baked in by build.rs (CI may override them via env vars).
+#[derive(serde::Serialize)]
+struct AppMeta {
+    version: String,
+    build: Option<String>,
+    build_date: Option<String>,
+    commit: Option<String>,
+}
+#[tauri::command]
+fn app_meta(app: tauri::AppHandle) -> AppMeta {
+    AppMeta {
+        version: app.package_info().version.to_string(),
+        build: option_env!("LOCALTIMER_BUILD_NUMBER").map(String::from),
+        build_date: option_env!("LOCALTIMER_BUILD_DATE").map(String::from),
+        commit: option_env!("LOCALTIMER_GIT_SHA").map(String::from),
+    }
+}
 
 // CSV export: the user picks the destination in a native save dialog and
 // the file is written within the same command. The webview holds no
@@ -288,7 +307,7 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
         WebviewUrl::App("index.html".into())
     };
     let window = WebviewWindowBuilder::new(app, "main", url)
-        .title("LocaltimeR")
+        .title(&format!("Localtimer — {}", app.package_info().version))
         .inner_size(1200.0, 800.0)
         .min_inner_size(360.0, 480.0)
         .build()?;
@@ -458,7 +477,7 @@ fn main() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
-            db_name, db_transaction, export_csv, jira_save_pat, jira_pat_status,
+            db_name, app_meta, db_transaction, export_csv, jira_save_pat, jira_pat_status,
             jira_delete_pat,
             jira_test_connection, jira_validate_issue, jira_search_issues,
             jira_add_worklog, jira_update_worklog, jira_delete_worklog, jira_get_avatar

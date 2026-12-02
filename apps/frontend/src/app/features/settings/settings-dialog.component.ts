@@ -14,6 +14,7 @@ import {
   lucideDatabase,
   lucideFileDown,
   lucideFileUp,
+  lucideInfo,
   lucidePalette,
   lucidePlugZap,
   lucideRefreshCw,
@@ -34,6 +35,7 @@ import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmSeparator } from "@spartan-ng/helm/separator";
 import { firstValueFrom } from "rxjs";
 import { filter } from "rxjs/operators";
+import { AppMetaService } from "../../../data/app-meta.service";
 import { MAX_IMPORT_FILE_BYTES } from "../../../data/csv";
 import {
   CsvService,
@@ -64,13 +66,14 @@ export const THEME_OPTIONS: { value: Theme; label: string }[] = [
   { value: "dark", label: "Dark" },
 ];
 
-type PaneKey = "timeline" | "appearance" | "data" | "jira";
+type PaneKey = "timeline" | "appearance" | "data" | "jira" | "about";
 
 const SECTIONS: { key: PaneKey; label: string; icon: string }[] = [
   { key: "timeline", label: "Timeline", icon: "lucideCalendar" },
   { key: "appearance", label: "Appearance", icon: "lucidePalette" },
   { key: "data", label: "Data", icon: "lucideDatabase" },
   { key: "jira", label: "Jira", icon: "lucideTicket" },
+  { key: "about", label: "About", icon: "lucideInfo" },
 ];
 
 /** Directory picked in the last save dialog, offered as the next default. */
@@ -93,6 +96,7 @@ function exportFileName(now = new Date()): string {
       lucideDatabase,
       lucideFileDown,
       lucideFileUp,
+      lucideInfo,
       lucidePalette,
       lucidePlugZap,
       lucideRefreshCw,
@@ -426,6 +430,38 @@ function exportFileName(now = new Date()): string {
                 </div>
               }
             }
+            @case ("about") {
+              <p class="text-xs text-muted-foreground">About Localtimer</p>
+              <div class="flex flex-col gap-2">
+                <div class="flex items-baseline justify-between text-sm">
+                  <span class="text-muted-foreground">Version</span>
+                  <span class="inline-flex items-center gap-1.5 tabular-nums">
+                    {{ meta.version() || "…" }}
+                    @if (meta.preRelease(); as pre) {
+                      <span class="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium leading-none text-primary">{{ pre }}</span>
+                    }
+                  </span>
+                </div>
+                @if (meta.meta()?.build; as build) {
+                  <div class="flex items-baseline justify-between text-sm">
+                    <span class="text-muted-foreground">Build</span>
+                    <span class="tabular-nums">#{{ build }}</span>
+                  </div>
+                }
+                @if (meta.meta()?.buildDate; as date) {
+                  <div class="flex items-baseline justify-between text-sm">
+                    <span class="text-muted-foreground">Build date</span>
+                    <span class="tabular-nums">{{ date }}</span>
+                  </div>
+                }
+                @if (meta.meta()?.commit; as commit) {
+                  <div class="flex items-baseline justify-between text-sm">
+                    <span class="text-muted-foreground">Commit</span>
+                    <span class="tabular-nums">{{ commit.slice(0, 7) }}</span>
+                  </div>
+                }
+              </div>
+            }
           }
         </div>
       </div>
@@ -446,6 +482,7 @@ function exportFileName(now = new Date()): string {
 })
 export class SettingsDialog {
   readonly s = inject(AppSettings);
+  readonly meta = inject(AppMetaService);
   private readonly ref = inject(BrnDialogRef<void>);
   private readonly dialog = inject(HlmDialogService);
   private readonly csv = inject(CsvService);
