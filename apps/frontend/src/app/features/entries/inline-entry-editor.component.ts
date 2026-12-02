@@ -278,7 +278,9 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
       }
     } @else {
       @if (group(); as g) {
-        <span class="ml-auto flex shrink-0 items-center gap-1 text-sm text-foreground tabular-nums">
+        <span
+          class="ml-auto flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-sm text-foreground tabular-nums"
+        >
           @if (groupHasStale(g)) {
             <ng-icon
               name="lucideAlertTriangle"
