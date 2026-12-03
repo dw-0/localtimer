@@ -72,7 +72,7 @@ describe("JiraSyncDialog — billed display", () => {
       billedSeconds: 3600,
     });
     expect(el.textContent).toContain(
-      "Rounding active: The rounded values are what gets logged to Jira",
+      "Rounded values get logged to Jira.",
     );
   });
 

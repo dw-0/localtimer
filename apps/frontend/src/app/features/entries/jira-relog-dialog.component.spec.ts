@@ -57,7 +57,7 @@ describe("JiraRelogDialog — billed display", () => {
     expect(durationValue(el)).toBe("01:00");
     expect(el.textContent).not.toContain("00:59:00");
     expect(el.textContent).toContain(
-      "Rounding active: The rounded values are what gets logged to Jira",
+      "Rounded values get logged to Jira.",
     );
   });
 

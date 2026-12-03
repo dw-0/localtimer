@@ -259,7 +259,7 @@ describe("JiraDayLogDialog — preview phase", () => {
     expect(el.textContent).toContain("1 of 1 units can be logged · 01:00 of 01:00");
     // The amber info row is shown.
     expect(el.textContent).toContain(
-      "Rounding active: The rounded values are what gets logged to Jira",
+      "Rounded values get logged to Jira.",
     );
   });
 
