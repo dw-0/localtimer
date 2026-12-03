@@ -195,6 +195,11 @@ export class EntryList {
   /** The group a right-click context menu was opened on, if any
    *  (edit/delete act on every entry of the group). */
   readonly contextMenuGroup = signal<EntryGroup | null>(null);
+  /** Key of the row the context menu is currently open on (entry id or group
+   *  key), or null. Set on open, cleared on close — keeps the row highlighted
+   *  while the menu is up, since :hover is lost when the mouse moves onto the
+   *  menu. */
+  readonly contextMenuActiveKey = signal<string | number | null>(null);
   /** Two-step delete arming: first click arms (menu stays open, label reads
    *  "Confirm delete"), second click performs the delete. */
   readonly confirmDelete = signal(false);
@@ -243,6 +248,7 @@ export class EntryList {
     this.confirmDelete.set(false);
     this.contextMenuGroup.set(null);
     this.contextMenuEntry.set(entry);
+    this.contextMenuActiveKey.set(entry.id);
     this.openRefMenu({
       ids: [entry.id],
       projectId: entry.projectId,
@@ -255,6 +261,7 @@ export class EntryList {
     this.confirmDelete.set(false);
     this.contextMenuEntry.set(null);
     this.contextMenuGroup.set(group);
+    this.contextMenuActiveKey.set(group.key);
     this.openRefMenu({
       ids: group.entries.map((e) => e.id),
       projectId: group.projectId,
@@ -469,6 +476,11 @@ export class EntryList {
   /** Leaving the item (or closing the menu) dismisses the hint popover. */
   onJiraKeyHintHoverLeave(): void {
     this.jiraKeyHintPopover()?.close();
+  }
+  /** Context menu closed: drop the row highlight and dismiss the hint popover. */
+  onContextMenuClosed(): void {
+    this.contextMenuActiveKey.set(null);
+    this.onJiraKeyHintHoverLeave();
   }
   private readonly deleteInFlight = signal(false);
 

@@ -3616,5 +3616,17 @@ describe("EntryList", () => {
         expect((pop as HTMLElement).textContent).toContain("No Jira key");
       });
     });
+    it("keeps the right-clicked row highlighted while the menu is open", async () => {
+      const fixture = await openEntryMenuFor(null);
+      const c = fixture.componentInstance;
+      const el = fixture.nativeElement as HTMLElement;
+      const row = el.querySelector("[data-entry-row]") as HTMLElement;
+      // the row the menu opened on is highlighted (accent) while the menu is up
+      expect(row.hasAttribute("data-ctx-active")).toBe(true);
+      // closing the menu drops the highlight
+      c.onContextMenuClosed();
+      fixture.detectChanges();
+      expect(row.hasAttribute("data-ctx-active")).toBe(false);
+    });
   });
 });
