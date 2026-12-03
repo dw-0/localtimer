@@ -2,9 +2,10 @@ import {
   DayGroup,
   EntryGroup,
   TimeEntry,
-  classifyDayForLog,
+  classifyDayForSync,
   entryGroupKey,
   groupedByDay,
+  groupSyncState,
   projectTotalsForDay,
 } from "./domain";
 
@@ -311,7 +312,77 @@ describe("projectTotalsForDay", () => {
   });
 });
 
-describe("classifyDayForLog (jira-day-log ticket 01)", () => {
+
+
+describe("groupSyncState (jira-day-sync)", () => {
+  function synced(overrides: Partial<TimeEntry> & { id: number }): TimeEntry {
+    return entry({
+      jiraIssueKey: "ABC-1",
+      jiraWorklogId: "w1",
+      jiraIssueId: "1",
+      jiraSyncedAt: "2026-10-02T18:00:00+02:00",
+      ...overrides,
+    });
+  }
+  function groupOf(entries: TimeEntry[]): EntryGroup {
+    return {
+      key: entryGroupKey(
+        entries[0].description,
+        entries[0].projectId,
+        entries[0].tagIds,
+        entries[0].jiraKey,
+      ),
+      description: entries[0].description,
+      projectId: entries[0].projectId,
+      tagIds: [...entries[0].tagIds],
+      entries,
+      totalSeconds: entries.reduce((s, e) => s + e.duration, 0),
+    };
+  }
+
+  it("is unsynced when not every entry carries a complete sync record", () => {
+    const g = groupOf([entry({ id: 1, jiraKey: "ABC-1" })]);
+    expect(groupSyncState(g)).toBe("unsynced");
+  });
+
+  it("is unsynced for a partially-synced group (some synced, some not)", () => {
+    const g = groupOf([
+      synced({ id: 1, jiraKey: "ABC-1" }),
+      entry({ id: 2, jiraKey: "ABC-1" }),
+    ]);
+    expect(groupSyncState(g)).toBe("unsynced");
+  });
+
+  it("is synced when every entry is synced and none was edited after the sync", () => {
+    const g = groupOf([synced({ id: 1, jiraKey: "ABC-1" })]);
+    expect(groupSyncState(g)).toBe("synced");
+  });
+
+  it("is out-of-date when every entry is synced and at least one was edited after the sync", () => {
+    const g = groupOf([
+      synced({
+        id: 1,
+        jiraKey: "ABC-1",
+        updatedAt: "2026-10-02T19:00:00+02:00",
+      }),
+    ]);
+    expect(groupSyncState(g)).toBe("out-of-date");
+  });
+
+  it("is out-of-date when only one member of a multi-entry group is out of date", () => {
+    const g = groupOf([
+      synced({ id: 1, jiraKey: "ABC-1" }),
+      synced({
+        id: 2,
+        jiraKey: "ABC-1",
+        updatedAt: "2026-10-02T19:00:00+02:00",
+      }),
+    ]);
+    expect(groupSyncState(g)).toBe("out-of-date");
+  });
+});
+
+describe("classifyDayForSync (jira-day-sync)", () => {
   function synced(overrides: Partial<TimeEntry> & { id: number }): TimeEntry {
     return entry({
       jiraIssueKey: "ABC-1",
@@ -344,136 +415,51 @@ describe("classifyDayForLog (jira-day-log ticket 01)", () => {
     };
   }
 
-  it("assigns each group to exactly one bucket", () => {
-    const noKey = groupOf([entry({ id: 1, jiraKey: null })]);
-    const loggable = groupOf([entry({ id: 2, jiraKey: "ABC-1" })]);
-    const logged = groupOf([synced({ id: 3, jiraKey: "ABC-1" })]);
-    const c = classifyDayForLog(dayOf([noKey, loggable, logged]));
-    expect(c.loggable).toEqual([loggable]);
-    expect(c.skipped).toEqual([
-      { group: noKey, reason: "no-key" },
-      { group: logged, reason: "already-logged" },
+  it("puts every keyed group in units with its sync state; keyless groups are skipped", () => {
+    const unsynced = groupOf([entry({ id: 1, jiraKey: "ABC-1" })]);
+    const syncedG = groupOf([synced({ id: 2, jiraKey: "ABC-2" })]);
+    const outOfDate = groupOf([
+      synced({ id: 3, jiraKey: "ABC-3", updatedAt: "2026-10-02T19:00:00+02:00" }),
     ]);
+    const noKey = groupOf([entry({ id: 4, jiraKey: null })]);
+    const c = classifyDayForSync(dayOf([unsynced, syncedG, outOfDate, noKey]));
+    expect(c.units).toEqual([
+      { group: unsynced, state: "unsynced" },
+      { group: syncedG, state: "synced" },
+      { group: outOfDate, state: "out-of-date" },
+    ]);
+    expect(c.skipped).toEqual([{ group: noKey, reason: "no-key" }]);
   });
 
   it("follows day.groups order in both arrays", () => {
     const a = groupOf([entry({ id: 1, jiraKey: "ABC-1" })]);
     const b = groupOf([entry({ id: 2, jiraKey: null })]);
-    const c1 = groupOf([entry({ id: 3, jiraKey: "ABC-2" })]);
-    const d = groupOf([synced({ id: 4, jiraKey: "ABC-3" })]);
-    const c = classifyDayForLog(dayOf([a, b, c1, d]));
-    expect(c.loggable).toEqual([a, c1]);
-    expect(c.skipped).toEqual([
-      { group: b, reason: "no-key" },
-      { group: d, reason: "already-logged" },
-    ]);
-  });
-
-  it("mode on: the key is group identity, so every entry shares it and entries[0] suffices", () => {
-    const day = groupedByDay(
-      [
-        entry({
-          id: 1,
-          jiraKey: "abc-1",
-          startedAt: "2026-10-02T09:00:00+02:00",
-        }),
-        entry({
-          id: 2,
-          jiraKey: "abc-1",
-          startedAt: "2026-10-02T11:00:00+02:00",
-        }),
-      ],
-      true,
-    )[0];
-    const c = classifyDayForLog(day);
-    expect(day.groups).toHaveLength(1);
-    expect(c.loggable).toEqual([day.groups[0]]);
-    expect(c.skipped).toEqual([]);
-  });
-
-  it("mode off: groups merge across keys, so a keyless entries[0] classifies no-key (why the day action needs mode on)", () => {
-    const day = groupedByDay(
-      [
-        // newest first: the keyless entry ends up at entries[0]
-        entry({ id: 1, jiraKey: null, startedAt: "2026-10-02T11:00:00+02:00" }),
-        entry({
-          id: 2,
-          jiraKey: "ABC-1",
-          startedAt: "2026-10-02T09:00:00+02:00",
-        }),
-      ],
-      false,
-    )[0];
-    const c = classifyDayForLog(day);
-    expect(c.loggable).toEqual([]);
-    expect(c.skipped).toEqual([{ group: day.groups[0], reason: "no-key" }]);
+    const c1 = groupOf([synced({ id: 3, jiraKey: "ABC-2" })]);
+    const c = classifyDayForSync(dayOf([a, b, c1]));
+    expect(c.units.map((u) => u.group.key)).toEqual([a.key, c1.key]);
+    expect(c.skipped).toEqual([{ group: b, reason: "no-key" }]);
   });
 
   it("no-key: null, empty, whitespace-only, or a key that fails normalizeJiraKey", () => {
     for (const jiraKey of [null, "", "   ", "abc", "ABC", "1-2"]) {
       const g = groupOf([entry({ id: 1, jiraKey })]);
-      const c = classifyDayForLog(dayOf([g]));
-      expect(c.loggable).toEqual([]);
+      const c = classifyDayForSync(dayOf([g]));
+      expect(c.units).toEqual([]);
       expect(c.skipped).toEqual([{ group: g, reason: "no-key" }]);
     }
   });
 
-  it("a key that normalizes to non-empty is loggable (case-insensitive, multi-word keys)", () => {
-    for (const jiraKey of ["abc-1", "META-INFRA-7"]) {
-      const g = groupOf([entry({ id: 1, jiraKey })]);
-      expect(classifyDayForLog(dayOf([g])).loggable).toEqual([g]);
-    }
-  });
-
-  it("partial-sync safety net: a group with some synced and some unsynced entries is loggable", () => {
+  it("a partially-synced group is an unsynced unit (the log case)", () => {
     const g = groupOf([
-      synced({
-        id: 1,
-        jiraKey: "ABC-1",
-        startedAt: "2026-10-02T09:00:00+02:00",
-      }),
-      entry({
-        id: 2,
-        jiraKey: "ABC-1",
-        startedAt: "2026-10-02T11:00:00+02:00",
-      }),
+      synced({ id: 1, jiraKey: "ABC-1" }),
+      entry({ id: 2, jiraKey: "ABC-1" }),
     ]);
-    const c = classifyDayForLog(dayOf([g]));
-    expect(c.loggable).toEqual([g]);
+    const c = classifyDayForSync(dayOf([g]));
+    expect(c.units).toEqual([{ group: g, state: "unsynced" }]);
     expect(c.skipped).toEqual([]);
   });
 
-  it("single-entry group: unsynced + key = loggable, fully synced = already-logged", () => {
-    const open = groupOf([entry({ id: 1, jiraKey: "ABC-1" })]);
-    expect(classifyDayForLog(dayOf([open])).loggable).toEqual([open]);
-    const done = groupOf([synced({ id: 1, jiraKey: "ABC-1" })]);
-    expect(classifyDayForLog(dayOf([done])).skipped).toEqual([
-      { group: done, reason: "already-logged" },
-    ]);
-  });
-
-  it("multi-entry group with every entry synced is already-logged", () => {
-    const g = groupOf([
-      synced({
-        id: 1,
-        jiraKey: "ABC-1",
-        startedAt: "2026-10-02T09:00:00+02:00",
-      }),
-      synced({
-        id: 2,
-        jiraKey: "ABC-1",
-        startedAt: "2026-10-02T11:00:00+02:00",
-      }),
-    ]);
-    expect(classifyDayForLog(dayOf([g])).skipped).toEqual([
-      { group: g, reason: "already-logged" },
-    ]);
-  });
-
   it("an empty day classifies to empty buckets", () => {
-    expect(classifyDayForLog(dayOf([]))).toEqual({
-      loggable: [],
-      skipped: [],
-    });
+    expect(classifyDayForSync(dayOf([]))).toEqual({ units: [], skipped: [] });
   });
 });

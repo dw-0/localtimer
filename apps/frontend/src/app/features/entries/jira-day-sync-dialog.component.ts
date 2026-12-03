@@ -13,8 +13,9 @@ import {
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
 import {
   type DayGroup,
-  type DayLogClassification,
+  type DaySyncClassification,
   type EntryGroup,
+  type GroupSyncState,
   type SkippedDayUnit,
 } from "../../../data/domain";
 import { normalizeJiraKey } from "../../../data/jira-key";
@@ -23,29 +24,42 @@ import { dayLabel, durationHm, durationHms } from "../../core/time";
 import { JiraSyncService } from "./jira-sync.service";
 
 /**
- * What the opener passes: one dialog instance runs the whole day-log
+ * What the opener passes: one dialog instance runs the whole day-sync
  * session — preview → sending → results, re-send rounds included. The
- * dialog drives the rounds via `JiraSyncService.sendDayUnits` and renders
+ * dialog drives the rounds via `JiraSyncService.sendDayUnits` (log),
+ * `relogDayUnits` (re-log) and `removeDayUnits` (remove) and renders
  * their progress from `JiraSyncService.jiraBusy`.
  */
-export interface DayLogDialogContext {
+export interface DaySyncDialogContext {
   day: DayGroup;
-  classification: DayLogClassification;
+  classification: DaySyncClassification;
 }
 
-export interface DayLogResult {
+export interface DaySyncResult {
   group: EntryGroup;
   ok: boolean;
   error?: { kind: JiraErrorKind; message: string };
 }
 
-export type DayLogPhase = "preview" | "sending" | "results";
+export type DaySyncPhase = "preview" | "sending" | "results";
+
+/** The action the dialog is running. */
+export type DaySyncAction = "sync" | "remove";
+
+/** The per-action labels for the sending/results phases. */
+const ACTION_LABELS: Record<
+  DaySyncAction,
+  { verb: string; gerund: string; past: string }
+> = {
+  sync: { verb: "Sync", gerund: "Syncing", past: "synced" },
+  remove: { verb: "Remove", gerund: "Removing", past: "removed" },
+};
 
 /**
  * Error-kind → message mapping for the results phase, reusing the kind →
  * message style of JiraSyncService.mapFailure. Pure.
  */
-export function dayLogErrorText(err: {
+export function daySyncErrorText(err: {
   kind: JiraErrorKind;
   message: string;
 }): string {
@@ -62,16 +76,17 @@ export function dayLogErrorText(err: {
 }
 
 /**
- * The "log a day to Jira" dialog (jira-day-log design §4.2, updated: the
- * dialog stays open across the run). Preview: checklist of loggable units
- * (checked by default, no per-unit editing, D5) + read-only skipped section
- * with reasons. Sending: the round's units with a live per-row state driven
- * by `jiraBusy` (pending / in flight / done) and a thin progress bar.
- * Results: same rows annotated ✓/✗; failed rows are checkable for a
- * re-send, which starts a new round in the same dialog instance.
+ * The "sync a day with Jira" dialog (the day-header ticket icon). Preview:
+ * checklist of the day's keyed units (checked by default) with a sync-state
+ * badge per unit + read-only skipped section. Three action buttons: Log
+ * (unsynced units), Re-log (out-of-date units), Remove (synced units).
+ * Sending: the round's units with a live per-row state driven by `jiraBusy`
+ * and a thin progress bar. Results: same rows annotated ✓/✗; failed rows are
+ * checkable for a re-send, which starts a new round in the same dialog
+ * instance.
  */
 @Component({
-  selector: "app-jira-day-log-dialog",
+  selector: "app-jira-day-sync-dialog",
   host: { class: "min-w-0" },
   imports: [
     HlmButton,
@@ -83,50 +98,36 @@ export function dayLogErrorText(err: {
     NgIcon,
   ],
   providers: [provideIcons({ lucideInfo })],
-  templateUrl: "./jira-day-log-dialog.component.html",
+  templateUrl: "./jira-day-sync-dialog.component.html",
 })
-export class JiraDayLogDialog {
+export class JiraDaySyncDialog {
   private readonly ref = inject(BrnDialogRef<null>);
   private readonly jiraSync = inject(JiraSyncService);
 
   /** Live run progress for the sending phase (same signal as the toast). */
   readonly jiraBusy = this.jiraSync.jiraBusy;
 
-  readonly ctx = injectBrnDialogContext<DayLogDialogContext>();
+  readonly ctx = injectBrnDialogContext<DaySyncDialogContext>();
 
   readonly dayLabel = dayLabel(this.ctx.day.day);
-  readonly loggable: EntryGroup[] = this.ctx.classification.loggable;
+  readonly units = this.ctx.classification.units;
   readonly skipped: SkippedDayUnit[] = this.ctx.classification.skipped;
-  readonly totalUnits = this.loggable.length + this.skipped.length;
-  readonly loggableSeconds = this.loggable.reduce(
-    (sum, g) => sum + g.totalSeconds,
-    0,
-  );
+  readonly totalUnits = this.units.length + this.skipped.length;
   readonly daySeconds = this.ctx.day.totalSeconds;
   /** True when any group's billed total differs from its exact total — only the rounded values are shown. */
   readonly roundingActive = this.ctx.day.groups.some(
     (g) => this.billedTotalOf(g) !== g.totalSeconds,
   );
-  /** The billed total of the loggable units (what gets logged). */
-  readonly loggableBilledSeconds = this.loggable.reduce(
-    (sum, g) => sum + this.billedTotalOf(g),
-    0,
-  );
-  /** The billed total of the whole day. */
-  readonly dayBilledSeconds = this.ctx.day.groups.reduce(
-    (sum, g) => sum + this.billedTotalOf(g),
-    0,
-  );
-  /** The summary line: rounded values when rounding is active, else exact. */
-  readonly summaryLine = `${this.loggable.length} of ${this.totalUnits} units can be logged · ${this.roundingActive ? durationHm(this.loggableBilledSeconds) : durationHms(this.loggableSeconds)} of ${this.roundingActive ? durationHm(this.dayBilledSeconds) : durationHms(this.daySeconds)}`;
 
   // ---- Session state machine ---------------------------------------------
 
-  readonly phase = signal<DayLogPhase>("preview");
+  readonly phase = signal<DaySyncPhase>("preview");
+  /** The action of the in-flight round. */
+  readonly action = signal<DaySyncAction>("sync");
   /** The units of the in-flight round (sending phase). */
   readonly sendingUnits = signal<EntryGroup[]>([]);
   /** The results of the last finished round. */
-  readonly results = signal<DayLogResult[]>([]);
+  readonly results = signal<DaySyncResult[]>([]);
 
   /** Checked-by-default inverted: re-send checkboxes start unchecked. */
   readonly resendChecked = signal<Record<string, boolean>>({});
@@ -138,11 +139,32 @@ export class JiraDayLogDialog {
   // ---- Preview phase state ------------------------------------------------
 
   readonly checked = signal<Record<string, boolean>>(
-    Object.fromEntries(this.loggable.map((g) => [g.key, true])),
+    Object.fromEntries(this.units.map((u) => [u.group.key, true])),
   );
   readonly checkedCount = computed(
-    () => this.loggable.filter((g) => this.checked()[g.key]).length,
+    () => this.units.filter((u) => this.checked()[u.group.key]).length,
   );
+  /** True when any checked unit has a sync record (synced or out-of-date). */
+  readonly showRemove = computed(() =>
+    this.units.some(
+      (u) => u.state !== "unsynced" && this.checked()[u.group.key],
+    ),
+  );
+  /** Dynamic action button label based on the checked selection. */
+  readonly syncButtonLabel = computed(() => {
+    const checkedUnits = this.units.filter((u) => this.checked()[u.group.key]);
+    const hasUnsynced = checkedUnits.some((u) => u.state === "unsynced");
+    const hasSynced = checkedUnits.some((u) => u.state !== "unsynced");
+    if (hasUnsynced && hasSynced) return "Send & Update";
+    if (hasSynced) return "Update";
+    return "Send";
+  });
+
+  /** The summary line: the checked count. */
+  readonly summaryLine = computed(() => {
+    const count = this.checkedCount();
+    return `${count} of ${this.units.length} selected`;
+  });
 
   // ---- Sending progress (mirrors JiraSyncService.jiraBusy) ---------------
 
@@ -180,9 +202,39 @@ export class JiraDayLogDialog {
       : durationHms(group.totalSeconds);
   }
 
-  errorText(result: DayLogResult): string {
-    return result.error ? dayLogErrorText(result.error) : "Failed";
+  /** The sync-state label for a unit. */
+  stateLabel(state: GroupSyncState): string {
+    switch (state) {
+      case "unsynced":
+        return "unsynced";
+      case "out-of-date":
+        return "out of date";
+      case "synced":
+        return "synced";
+    }
   }
+
+  /** The sync-state CSS class for a unit. */
+  stateClass(state: GroupSyncState): string {
+    switch (state) {
+      case "unsynced":
+        return "bg-muted text-muted-foreground";
+      case "out-of-date":
+        return "bg-amber-500/10 text-amber-600";
+      case "synced":
+        return "bg-green-500/10 text-green-600";
+    }
+  }
+
+  errorText(result: DaySyncResult): string {
+    return result.error ? daySyncErrorText(result.error) : "Failed";
+  }
+
+  // ---- Action labels -------------------------------------------------------
+
+  readonly actionVerb = computed(() => ACTION_LABELS[this.action()].verb);
+  readonly actionGerund = computed(() => ACTION_LABELS[this.action()].gerund);
+  readonly actionPast = computed(() => ACTION_LABELS[this.action()].past);
 
   // ---- Actions --------------------------------------------------------------
 
@@ -194,8 +246,22 @@ export class JiraDayLogDialog {
     this.resendChecked.update((c) => ({ ...c, [groupKey]: value }));
   }
 
-  onSend(): void {
-    void this.startRound(this.loggable.filter((g) => this.checked()[g.key]));
+  onSync(): void {
+    const units = this.units
+      .filter((u) => this.checked()[u.group.key])
+      .map((u) => u.group);
+    void this.startRound("sync", units);
+  }
+
+  onRemove(): void {
+    const units = this.units
+      .filter(
+        (u) =>
+          (u.state === "synced" || u.state === "out-of-date") &&
+          this.checked()[u.group.key],
+      )
+      .map((u) => u.group);
+    void this.startRound("remove", units);
   }
 
   onResend(): void {
@@ -203,7 +269,7 @@ export class JiraDayLogDialog {
       .filter((r) => this.resendChecked()[r.group.key])
       .map((r) => r.group);
     this.resendChecked.set({});
-    void this.startRound(units);
+    void this.startRound(this.action(), units);
   }
 
   onCancel(): void {
@@ -217,17 +283,29 @@ export class JiraDayLogDialog {
   /**
    * Run one round: sending phase with live progress, then the results
    * phase. One summary toast per round (the per-unit feedback is the
-   * results phase itself). `sendDayUnits` is best-effort per unit and
-   * never rejects; the finally covers the structural edge only.
+   * results phase itself). The round methods are best-effort per unit and
+   * never reject; the finally covers the structural edge only.
    */
-  private async startRound(units: EntryGroup[]): Promise<void> {
+  private async startRound(
+    action: DaySyncAction,
+    units: EntryGroup[],
+  ): Promise<void> {
+    this.action.set(action);
     this.sendingUnits.set(units);
     this.phase.set("sending");
     try {
-      const results = (await this.jiraSync.sendDayUnits(units)) ?? [];
-      this.results.set(results);
-      const ok = results.filter((r) => r.ok).length;
-      if (ok > 0) toast.success(`Logged ${ok} of ${units.length} units`);
+      const results =
+        action === "sync"
+          ? await this.jiraSync.syncDayUnits(units)
+          : await this.jiraSync.removeDayUnits(units);
+      const list = results ?? [];
+      this.results.set(list);
+      const ok = list.filter((r) => r.ok).length;
+      if (ok > 0) {
+        toast.success(
+          `${ok} of ${units.length} ${ACTION_LABELS[action].past}`,
+        );
+      }
     } finally {
       this.phase.set("results");
     }

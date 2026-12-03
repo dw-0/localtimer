@@ -141,8 +141,16 @@ describe("JiraSyncService.guardedDelete (ticket 05)", () => {
  * lives in the dialog (see its spec).
  */
 describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
-  let jira: { addWorklog: jest.Mock; patStatus: jest.Mock };
-  let entries: { markGroupSynced: jest.Mock };
+  let jira: {
+    addWorklog: jest.Mock;
+    updateWorklog: jest.Mock;
+    deleteWorklog: jest.Mock;
+    patStatus: jest.Mock;
+  };
+  let entries: {
+    markGroupSynced: jest.Mock;
+    clearGroupSync: jest.Mock;
+  };
   let store: { refresh: jest.Mock };
   let dialog: { open: jest.Mock };
   let closeQueue: unknown[];
@@ -184,11 +192,16 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     jest.clearAllMocks();
     jira = {
       addWorklog: jest.fn().mockResolvedValue({ worklogId: "w", issueId: "i" }),
+      updateWorklog: jest.fn().mockResolvedValue(undefined),
+      deleteWorklog: jest.fn().mockResolvedValue(undefined),
       patStatus: jest
         .fn()
         .mockResolvedValue({ connected: true, last4: "7890" }),
     };
-    entries = { markGroupSynced: jest.fn().mockResolvedValue(undefined) };
+    entries = {
+      markGroupSynced: jest.fn().mockResolvedValue(undefined),
+      clearGroupSync: jest.fn().mockResolvedValue(undefined),
+    };
     store = { refresh: jest.fn().mockResolvedValue(undefined) };
     closeQueue = [];
     dialog = {
@@ -228,7 +241,8 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     expect(dialog.open).toHaveBeenCalledTimes(1);
     const ctx = openContext(0);
     expect(ctx.day).toMatchObject({ day: "2026-01-01" });
-    expect(ctx.classification.loggable.map((g: any) => g.key)).toEqual(["a"]);
+    expect(ctx.classification.units.map((u: any) => u.group.key)).toEqual(["a"]);
+    expect(ctx.classification.units[0].state).toBe("unsynced");
     expect(jira.addWorklog).not.toHaveBeenCalled();
     expect(entries.markGroupSynced).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
@@ -311,6 +325,147 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
       "PROJ-1",
       expect.objectContaining({ timeSpentSeconds: 1800, comment: "desc-a" }),
     );
+  });
+
+  // ---- relogDayUnits -------------------------------------------------------
+
+  const syncedGroup = (key: string, id: number, jiraKey: string) => ({
+    key,
+    description: `desc-${key}`,
+    projectId: null,
+    tagIds: [],
+    entries: [
+      {
+        ...entry(id, jiraKey),
+        jiraIssueKey: jiraKey,
+        jiraWorklogId: `wl-${key}`,
+        jiraIssueId: `iss-${key}`,
+        jiraSyncedAt: "2026-01-01T10:00:00",
+      },
+    ],
+    totalSeconds: 1800,
+  });
+
+  it("relogDayUnits: updates each unit's worklog; 404 re-creates", async () => {
+    const g1 = syncedGroup("a", 1, "PROJ-1");
+    const g2 = syncedGroup("b", 2, "PROJ-2");
+    // g1: update succeeds; g2: update 404s, then re-create succeeds
+    jira.updateWorklog
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce({ kind: "worklogNotFound", message: "gone" });
+    jira.addWorklog.mockResolvedValueOnce({ worklogId: "wl-new", issueId: "iss-new" });
+    const results = await svc.relogDayUnits([g1, g2]);
+    expect(jira.updateWorklog).toHaveBeenCalledTimes(2);
+    expect(jira.updateWorklog).toHaveBeenCalledWith(
+      "https://x",
+      "PROJ-1",
+      "wl-a",
+      expect.objectContaining({ timeSpentSeconds: 1800, comment: "desc-a" }),
+    );
+    // 404 on g2 triggers a re-create
+    expect(jira.addWorklog).toHaveBeenCalledTimes(1);
+    expect(jira.addWorklog).toHaveBeenCalledWith(
+      "https://x",
+      "PROJ-2",
+      expect.objectContaining({ timeSpentSeconds: 1800, comment: "desc-b" }),
+    );
+    // local sync state updated for both
+    expect(entries.markGroupSynced).toHaveBeenCalledTimes(2);
+    // store refreshed so the entry list reflects the update (g2's 404
+    // re-create refreshes via sendUnit, plus the round's final refresh)
+    expect(store.refresh).toHaveBeenCalledTimes(2);
+    expect(results.map((r) => [r.ok, r.group.key])).toEqual([
+      [true, "a"],
+      [true, "b"],
+    ]);
+  });
+
+  it("relogDayUnits: continues after a failure; failed unit stays synced", async () => {
+    const g1 = syncedGroup("a", 1, "PROJ-1");
+    const g2 = syncedGroup("b", 2, "PROJ-2");
+    jira.updateWorklog
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce({ kind: "network", message: "no" });
+    const results = await svc.relogDayUnits([g1, g2]);
+    expect(jira.updateWorklog).toHaveBeenCalledTimes(2);
+    // local sync state only for the successful unit
+    expect(entries.markGroupSynced).toHaveBeenCalledTimes(1);
+    // store refreshed once for the round (the successful unit changed it)
+    expect(store.refresh).toHaveBeenCalledTimes(1);
+    expect(entries.markGroupSynced).toHaveBeenCalledWith(
+      [1],
+      expect.objectContaining({ issueKey: "PROJ-1", worklogId: "wl-a" }),
+    );
+    expect(results.map((r) => [r.ok, r.error?.kind, r.group.key])).toEqual([
+      [true, undefined, "a"],
+      [false, "network", "b"],
+    ]);
+  });
+
+  it("relogDayUnits: empty list performs no API calls", async () => {
+    await expect(svc.relogDayUnits([])).resolves.toEqual([]);
+    expect(jira.updateWorklog).not.toHaveBeenCalled();
+  });
+
+  // ---- removeDayUnits ------------------------------------------------------
+
+  it("removeDayUnits: deletes each unit's worklog; clears local sync", async () => {
+    const g1 = syncedGroup("a", 1, "PROJ-1");
+    const g2 = syncedGroup("b", 2, "PROJ-2");
+    jira.deleteWorklog.mockResolvedValue(undefined);
+    const results = await svc.removeDayUnits([g1, g2]);
+    expect(jira.deleteWorklog).toHaveBeenCalledTimes(2);
+    expect(jira.deleteWorklog).toHaveBeenCalledWith("https://x", "PROJ-1", "wl-a");
+    expect(jira.deleteWorklog).toHaveBeenCalledWith("https://x", "PROJ-2", "wl-b");
+    // local sync state cleared for both
+    expect(entries.clearGroupSync).toHaveBeenCalledTimes(2);
+    expect(entries.clearGroupSync).toHaveBeenCalledWith([1]);
+    expect(entries.clearGroupSync).toHaveBeenCalledWith([2]);
+    // store refreshed so the entry list drops the "synced" state
+    expect(store.refresh).toHaveBeenCalledTimes(1);
+    expect(results.map((r) => [r.ok, r.group.key])).toEqual([
+      [true, "a"],
+      [true, "b"],
+    ]);
+  });
+
+  it("removeDayUnits: 404 is treated as already removed", async () => {
+    const g1 = syncedGroup("a", 1, "PROJ-1");
+    jira.deleteWorklog.mockRejectedValueOnce({
+      kind: "worklogNotFound",
+      message: "gone",
+    });
+    const results = await svc.removeDayUnits([g1]);
+    expect(jira.deleteWorklog).toHaveBeenCalledTimes(1);
+    // local sync state still cleared
+    expect(entries.clearGroupSync).toHaveBeenCalledTimes(1);
+    expect(entries.clearGroupSync).toHaveBeenCalledWith([1]);
+    expect(store.refresh).toHaveBeenCalledTimes(1);
+    expect(results.map((r) => [r.ok, r.group.key])).toEqual([[true, "a"]]);
+  });
+
+  it("removeDayUnits: continues after a failure; failed unit stays synced", async () => {
+    const g1 = syncedGroup("a", 1, "PROJ-1");
+    const g2 = syncedGroup("b", 2, "PROJ-2");
+    jira.deleteWorklog
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce({ kind: "network", message: "no" });
+    const results = await svc.removeDayUnits([g1, g2]);
+    expect(jira.deleteWorklog).toHaveBeenCalledTimes(2);
+    // local sync state only cleared for the successful unit
+    expect(entries.clearGroupSync).toHaveBeenCalledTimes(1);
+    expect(entries.clearGroupSync).toHaveBeenCalledWith([1]);
+    // store refreshed once for the round (the successful unit changed it)
+    expect(store.refresh).toHaveBeenCalledTimes(1);
+    expect(results.map((r) => [r.ok, r.error?.kind, r.group.key])).toEqual([
+      [true, undefined, "a"],
+      [false, "network", "b"],
+    ]);
+  });
+
+  it("removeDayUnits: empty list performs no API calls", async () => {
+    await expect(svc.removeDayUnits([])).resolves.toEqual([]);
+    expect(jira.deleteWorklog).not.toHaveBeenCalled();
   });
 });
 

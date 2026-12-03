@@ -241,40 +241,62 @@ export interface SkippedDayUnit {
 }
 
 /**
- * The classification of a day's groups for "log day to Jira" (design §3).
+ * The sync state of a group: `unsynced` (not every entry carries a complete
+ * sync record), `out-of-date` (every entry is synced and at least one was
+ * edited after its last sync), or `synced` (every entry is synced and current).
  */
-export interface DayLogClassification {
-  loggable: EntryGroup[];
+export type GroupSyncState = "unsynced" | "out-of-date" | "synced";
+
+/**
+ * The sync state of a group. A group is unsynced when not every entry carries
+ * a complete sync record; out-of-date when every entry is synced and at least
+ * one was edited after its last sync; else synced. Pure — reuses
+ * {@link jiraSynced} and {@link jiraOutOfDate}.
+ */
+export function groupSyncState(group: EntryGroup): GroupSyncState {
+  if (!group.entries.every((e) => jiraSynced(e))) return "unsynced";
+  if (group.entries.some((e) => jiraOutOfDate(e))) return "out-of-date";
+  return "synced";
+}
+
+/** A unit of the day Jira sync: a group with a Jira key and its sync state. */
+export interface DaySyncUnit {
+  group: EntryGroup;
+  state: GroupSyncState;
+}
+
+/**
+ * The classification of a day's groups for the day Jira sync action (the
+ * day-header ticket icon): every group with a Jira key is a unit carrying its
+ * sync state; groups without a key are skipped.
+ */
+export interface DaySyncClassification {
+  /** Groups with a Jira key, each with its sync state. */
+  units: DaySyncUnit[];
+  /** Groups without a Jira key (skipped). */
   skipped: SkippedDayUnit[];
 }
 
 /**
- * Classify a day's groups for the "log day to Jira" action (jira-day-log
- * design §3). Pure — reuses {@link normalizeJiraKey} and {@link jiraSynced}.
- * Both arrays follow `day.groups` order. Buckets:
- *  - loggable: `normalizeJiraKey(g.entries[0].jiraKey)` is non-empty AND not
- *    every entry is synced (`g.entries.some((e) => !jiraSynced(e))`);
- *  - already-logged: every entry carries a complete sync record;
- *  - no-key: key null/empty or fails `normalizeJiraKey`.
- * Mode on, the key is part of the group identity, so every entry shares the
- * same key — reading `g.entries[0].jiraKey` is well-defined. The group-level
- * invariant (`markGroupSynced` is all-or-nothing) means a group is fully
- * synced or fully unsynced; the per-entry check is a safety net.
+ * Classify a day's groups for the day Jira sync action. Pure — reuses
+ * {@link normalizeJiraKey} and {@link groupSyncState}. Both arrays follow
+ * `day.groups` order. Buckets:
+ *  - units: `normalizeJiraKey(g.entries[0].jiraKey)` is non-empty, each with
+ *    its sync state (unsynced / out-of-date / synced);
+ *  - skipped: key null/empty or fails `normalizeJiraKey` (reason "no-key").
  */
-export function classifyDayForLog(day: DayGroup): DayLogClassification {
-  const loggable: EntryGroup[] = [];
+export function classifyDayForSync(day: DayGroup): DaySyncClassification {
+  const units: DaySyncUnit[] = [];
   const skipped: SkippedDayUnit[] = [];
   for (const g of day.groups) {
     const key = normalizeJiraKey(g.entries[0].jiraKey);
     if (key === null) {
       skipped.push({ group: g, reason: "no-key" });
-    } else if (g.entries.every((e) => jiraSynced(e))) {
-      skipped.push({ group: g, reason: "already-logged" });
     } else {
-      loggable.push(g);
+      units.push({ group: g, state: groupSyncState(g) });
     }
   }
-  return { loggable, skipped };
+  return { units, skipped };
 }
 
 /**

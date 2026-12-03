@@ -6,7 +6,7 @@ import {
   DayGroup,
   EntryGroup,
   TimeEntry,
-  classifyDayForLog,
+  classifyDayForSync,
   groupRepresentative,
   jiraSyncRecord,
   jiraSynced,
@@ -37,9 +37,9 @@ import { reportFailure } from "../../shared/errors";
 import { AppSettings } from "../settings/app-settings";
 import { SettingsDialog } from "../settings/settings-dialog.component";
 import {
-  JiraDayLogDialog,
-  type DayLogResult,
-} from "./jira-day-log-dialog.component";
+  JiraDaySyncDialog,
+  type DaySyncResult,
+} from "./jira-day-sync-dialog.component";
 import {
   JiraDeleteGuardDialog,
   type JiraDeleteGuardResult,
@@ -287,10 +287,11 @@ export class JiraSyncService {
     }
   }
   /**
-   * "Log day to Jira" (jira-day-log design §4.1, §5). Guard, then one
+   * "Sync day with Jira" (the day-header ticket icon). Guard, then one
    * dialog instance runs the whole session: preview → sending (progress
    * from {@link jiraBusy}) → results, with re-send rounds inside the same
-   * dialog. The dialog drives the rounds via {@link sendDayUnits}; this
+   * dialog. The dialog drives the rounds via {@link sendDayUnits} (log),
+   * {@link relogDayUnits} (re-log) and {@link removeDayUnits} (remove); this
    * method only awaits the dialog closing. Best-effort (D6): a failed unit
    * leaves its entries untouched, the run continues.
    */
@@ -301,21 +302,22 @@ export class JiraSyncService {
     }
     // One dialog instance runs the whole session (preview → sending →
     // results, re-send rounds included) and drives the rounds via
-    // sendDayUnits; the service only awaits the dialog closing.
-    const ref = this.dialog.open(JiraDayLogDialog, {
-      context: { day, classification: classifyDayForLog(day) },
+    // sendDayUnits / relogDayUnits / removeDayUnits; the service only awaits
+    // the dialog closing.
+    const ref = this.dialog.open(JiraDaySyncDialog, {
+      context: { day, classification: classifyDayForSync(day) },
     });
     await firstValueFrom(ref.closed$);
   }
 
   /**
-   * Sequential send loop over a day's units (design §5): one worklog per
+   * Sequential send loop over a day's units (log / create): one worklog per
    * group via {@link sendUnit}; a failure records the mapped error and the
    * run continues. Returns results in units order for the dialog's results
    * phase. Called by the dialog — public on purpose.
    */
-  async sendDayUnits(groups: EntryGroup[]): Promise<DayLogResult[]> {
-    const results: DayLogResult[] = [];
+  async sendDayUnits(groups: EntryGroup[]): Promise<DaySyncResult[]> {
+    const results: DaySyncResult[] = [];
     const run = this.beginRun(groups.length);
     for (const group of groups) {
       const key = normalizeJiraKey(group.entries[0].jiraKey) ?? "";
@@ -332,6 +334,185 @@ export class JiraSyncService {
         });
       }
     }
+    return results;
+  }
+
+  /**
+   * Sequential re-log loop over a day's units (update): one worklog update
+   * per group via the stored sync record; a 404 (worklog deleted out-of-band)
+   * re-creates the worklog as new. A failure records the mapped error and the
+   * run continues. Returns results in units order for the dialog's results
+   * phase. Called by the dialog — public on purpose.
+   */
+  async relogDayUnits(groups: EntryGroup[]): Promise<DaySyncResult[]> {
+    const results: DaySyncResult[] = [];
+    const run = this.beginRun(groups.length);
+    for (const group of groups) {
+      const rep = groupRepresentative(group);
+      const sync = jiraSyncRecord(rep);
+      if (sync === null) {
+        results.push({
+          group,
+          ok: false,
+          error: { kind: "server", message: "No sync record" },
+        });
+        continue;
+      }
+      const key = sync.issueKey;
+      try {
+        await run.unit(key, "update", async () => {
+          const base = this.settings.jiraBase();
+          const body = {
+            started: toJiraStarted(new Date(rep.startedAt)),
+            timeSpentSeconds: groupBilledTotal(group),
+            comment: rep.description,
+          };
+          try {
+            await this.jira.updateWorklog(base, key, sync.worklogId, body);
+          } catch (err) {
+            if (isJiraError(err) && err.kind === "worklogNotFound") {
+              // The remote worklog is gone: re-create it as new.
+              await this.sendUnit(group, key, rep.description);
+              return;
+            }
+            throw err;
+          }
+          await this.entries.markGroupSynced(
+            group.entries.map((e) => e.id),
+            {
+              issueKey: key,
+              worklogId: sync.worklogId,
+              issueId: sync.issueId,
+              syncedAt: toLocalIso(new Date()),
+            },
+          );
+        });
+        results.push({ group, ok: true });
+      } catch (err) {
+        results.push({
+          group,
+          ok: false,
+          error: this.describeDayLogError(err),
+        });
+      }
+    }
+    // The DB is updated but the in-memory store still holds the old sync
+    // state: refresh so the entry list reflects the update.
+    await this.store.refresh();
+    return results;
+  }
+
+  /**
+   * Combined sync loop: for each group, creates a new worklog (unsynced)
+   * or updates the existing one (synced/out-of-date) in a single pass.
+   * A 404 on update re-creates the worklog as new. A failure records the
+   * mapped error and the run continues. Returns results in units order.
+   * Called by the dialog — public on purpose.
+   */
+  async syncDayUnits(groups: EntryGroup[]): Promise<DaySyncResult[]> {
+    const results: DaySyncResult[] = [];
+    const run = this.beginRun(groups.length);
+    for (const group of groups) {
+      const rep = groupRepresentative(group);
+      const sync = jiraSyncRecord(rep);
+      const key = sync
+        ? sync.issueKey
+        : normalizeJiraKey(group.entries[0].jiraKey) ?? "";
+      try {
+        await run.unit(key, sync ? "update" : "create", async () => {
+          if (sync) {
+            const base = this.settings.jiraBase();
+            const body = {
+              started: toJiraStarted(new Date(rep.startedAt)),
+              timeSpentSeconds: groupBilledTotal(group),
+              comment: rep.description,
+            };
+            try {
+              await this.jira.updateWorklog(base, key, sync.worklogId, body);
+            } catch (err) {
+              if (isJiraError(err) && err.kind === "worklogNotFound") {
+                await this.sendUnit(group, key, rep.description);
+                return;
+              }
+              throw err;
+            }
+            await this.entries.markGroupSynced(
+              group.entries.map((e) => e.id),
+              {
+                issueKey: key,
+                worklogId: sync.worklogId,
+                issueId: sync.issueId,
+                syncedAt: toLocalIso(new Date()),
+              },
+            );
+          } else {
+            await this.sendUnit(group, key, group.description);
+          }
+        });
+        results.push({ group, ok: true });
+      } catch (err) {
+        results.push({
+          group,
+          ok: false,
+          error: this.describeDayLogError(err),
+        });
+      }
+    }
+    // The DB is updated but the in-memory store still holds the old sync
+    // state: refresh so the entry list reflects the sync. (The create path
+    // already refreshes via sendUnit; this covers the update path.)
+    await this.store.refresh();
+    return results;
+  }
+
+  /**
+   * Sequential remove loop over a day's units (delete): one worklog delete
+   * per group via the stored sync record; a 404 (worklog deleted out-of-band)
+   * is treated as already removed. A failure records the mapped error and the
+   * run continues. Returns results in units order for the dialog's results
+   * phase. Called by the dialog — public on purpose.
+   */
+  async removeDayUnits(groups: EntryGroup[]): Promise<DaySyncResult[]> {
+    const results: DaySyncResult[] = [];
+    const run = this.beginRun(groups.length);
+    for (const group of groups) {
+      const rep = groupRepresentative(group);
+      const sync = jiraSyncRecord(rep);
+      if (sync === null) {
+        results.push({
+          group,
+          ok: false,
+          error: { kind: "server", message: "No sync record" },
+        });
+        continue;
+      }
+      const key = sync.issueKey;
+      try {
+        await run.unit(key, "delete", async () => {
+          const base = this.settings.jiraBase();
+          try {
+            await this.jira.deleteWorklog(base, key, sync.worklogId);
+          } catch (err) {
+            if (isJiraError(err) && err.kind === "worklogNotFound") {
+              // Already gone: the remote is clean.
+            } else {
+              throw err;
+            }
+          }
+          await this.entries.clearGroupSync(group.entries.map((e) => e.id));
+        });
+        results.push({ group, ok: true });
+      } catch (err) {
+        results.push({
+          group,
+          ok: false,
+          error: this.describeDayLogError(err),
+        });
+      }
+    }
+    // The DB is updated but the in-memory store still holds the old sync
+    // state: refresh so the entry list reflects the removal.
+    await this.store.refresh();
     return results;
   }
   /** Map a send rejection to the dialog's error shape (fallback: server). */
