@@ -19,7 +19,7 @@ import {
 } from "../../../data/domain";
 import { normalizeJiraKey } from "../../../data/jira-key";
 import { type JiraErrorKind } from "../../../data/jira.service";
-import { dayLabel, durationHms } from "../../core/time";
+import { dayLabel, durationHm, durationHms } from "../../core/time";
 import { JiraSyncService } from "./jira-sync.service";
 
 /**
@@ -103,7 +103,22 @@ export class JiraDayLogDialog {
     0,
   );
   readonly daySeconds = this.ctx.day.totalSeconds;
-  readonly summaryLine = `${this.loggable.length} of ${this.totalUnits} units can be logged · ${durationHms(this.loggableSeconds)} of ${durationHms(this.daySeconds)}`;
+  /** True when any group's billed total differs from its exact total — only the rounded values are shown. */
+  readonly roundingActive = this.ctx.day.groups.some(
+    (g) => this.billedTotalOf(g) !== g.totalSeconds,
+  );
+  /** The billed total of the loggable units (what gets logged). */
+  readonly loggableBilledSeconds = this.loggable.reduce(
+    (sum, g) => sum + this.billedTotalOf(g),
+    0,
+  );
+  /** The billed total of the whole day. */
+  readonly dayBilledSeconds = this.ctx.day.groups.reduce(
+    (sum, g) => sum + this.billedTotalOf(g),
+    0,
+  );
+  /** The summary line: rounded values when rounding is active, else exact. */
+  readonly summaryLine = `${this.loggable.length} of ${this.totalUnits} units can be logged · ${this.roundingActive ? durationHm(this.loggableBilledSeconds) : durationHms(this.loggableSeconds)} of ${this.roundingActive ? durationHm(this.dayBilledSeconds) : durationHms(this.daySeconds)}`;
 
   // ---- Session state machine ---------------------------------------------
 
@@ -152,8 +167,17 @@ export class JiraDayLogDialog {
     return normalizeJiraKey(group.entries[0].jiraKey) ?? "";
   }
 
+  /** The group's billed total — exactly what Jira receives: the sum of each entry's billed snapshot, falling back to its exact duration when an entry has none. */
+  billedTotalOf(group: EntryGroup): number {
+    return group.entries.reduce((sum, e) => sum + (e.billed ?? e.duration), 0);
+  }
+
+  /** Row duration: the billed total (what gets logged) when rounding changed it, else the exact total. */
   durationOf(group: EntryGroup): string {
-    return durationHms(group.totalSeconds);
+    const billed = this.billedTotalOf(group);
+    return billed !== group.totalSeconds
+      ? durationHm(billed)
+      : durationHms(group.totalSeconds);
   }
 
   errorText(result: DayLogResult): string {

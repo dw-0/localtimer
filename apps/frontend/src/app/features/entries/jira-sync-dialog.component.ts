@@ -1,4 +1,6 @@
 import { Component, inject, signal } from "@angular/core";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideInfo } from "@ng-icons/lucide";
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog";
 import { HlmButton } from "@spartan-ng/helm/button";
 import {
@@ -15,12 +17,18 @@ import {
   isJiraError,
   type IssueSummary,
 } from "../../../data/jira.service";
-import { durationHms } from "../../core/time";
+import { durationHm, durationHms } from "../../core/time";
 import { AppSettings } from "../settings/app-settings";
 
 /** What the opener passes: the entry to log (the guard already ran). */
 export interface JiraSyncContext {
   entry: TimeEntry;
+  /**
+   * The exact seconds sent to Jira as timeSpentSeconds: the entry's billed
+   * snapshot (single entry) or the group's billed total. Equals the raw
+   * duration when rounding is off.
+   */
+  billedSeconds: number;
 }
 
 /**
@@ -43,6 +51,7 @@ export interface JiraSyncResult {
 @Component({
   selector: "app-jira-sync-dialog",
   host: { class: "min-w-0" },
+  providers: [provideIcons({ lucideInfo })],
   imports: [
     HlmButton,
     HlmDialogFooter,
@@ -50,6 +59,7 @@ export interface JiraSyncResult {
     HlmDialogTitle,
     HlmInput,
     HlmLabel,
+    NgIcon,
   ],
   templateUrl: "./jira-sync-dialog.component.html",
 })
@@ -60,6 +70,7 @@ export class JiraSyncDialog {
 
   readonly ctx = injectBrnDialogContext<JiraSyncContext>();
   readonly entry = this.ctx.entry;
+  readonly billedSeconds = this.ctx.billedSeconds;
 
   readonly issue = signal(this.entry.jiraKey ?? "");
   readonly comment = signal(this.entry.description);
@@ -68,6 +79,14 @@ export class JiraSyncDialog {
   readonly issueError = signal<string | null>(null);
 
   readonly durationLabel = durationHms(this.entry.duration);
+  /** The billed (rounded) value sent to Jira, in billed style (no seconds). */
+  readonly billedLabel = durationHm(this.billedSeconds);
+  /** True when rounding changed the value — only the rounded value is shown. */
+  readonly roundingActive = this.billedSeconds !== this.entry.duration;
+  /** The value shown in the Duration field: the rounded value when rounding is active, else the exact duration. */
+  readonly displayDuration = this.roundingActive
+    ? this.billedLabel
+    : this.durationLabel;
   /** The entry's start rendered in the device local time (design §5.1). */
   readonly startLabel = new Date(this.entry.startedAt).toLocaleString();
 

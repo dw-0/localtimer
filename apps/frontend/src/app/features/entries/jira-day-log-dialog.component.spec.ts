@@ -244,6 +244,31 @@ describe("JiraDayLogDialog — preview phase", () => {
     };
     expect(ref.close).toHaveBeenCalledWith(null);
   });
+
+  it("shows only the rounded value when rounding changed the value", async () => {
+    // A group whose entries carry a billed snapshot that differs from the exact duration.
+    const rounded = group(5, "Rounded", "TPROJ-5", 3540); // 00:59:00 exact
+    rounded.entries.forEach((e) => (e.billed = 3600)); // billed 01:00
+    const { el } = await host({
+      day: { day: "2025-01-01", groups: [rounded], totalSeconds: 3540 },
+      classification: { loggable: [rounded], skipped: [] },
+    });
+    // Only the rounded value is shown — the raw 00:59:00 is not.
+    expect(el.textContent).not.toContain("00:59:00");
+    // The summary line uses the rounded total.
+    expect(el.textContent).toContain("1 of 1 units can be logged · 01:00 of 01:00");
+    // The amber info row is shown.
+    expect(el.textContent).toContain(
+      "Rounding active: The rounded values are what gets logged to Jira",
+    );
+  });
+
+  it("shows only the exact total when no entry has a billed value", async () => {
+    const { el } = await host();
+    // Alpha is 3600 s exact with no billed snapshot — no info row.
+    expect(el.textContent).toContain("01:00:00");
+    expect(el.textContent).not.toContain("Rounding is active");
+  });
 });
 
 describe("JiraDayLogDialog — sending phase", () => {

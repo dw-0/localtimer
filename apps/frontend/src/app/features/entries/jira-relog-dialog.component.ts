@@ -1,4 +1,6 @@
 import { Component, inject } from "@angular/core";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideInfo } from "@ng-icons/lucide";
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog";
 import { HlmButton } from "@spartan-ng/helm/button";
 import {
@@ -9,7 +11,7 @@ import {
 import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { TimeEntry, jiraOutOfDate, jiraSynced } from "../../../data/domain";
-import { durationHms } from "../../core/time";
+import { durationHm, durationHms } from "../../core/time";
 
 /** What the opener passes: a synced entry (the guard already ran). */
 export interface JiraRelogContext {
@@ -20,6 +22,12 @@ export interface JiraRelogContext {
    * or re-create the worklog as new) instead of update / remove.
    */
   recovery?: boolean;
+  /**
+   * The exact seconds sent to Jira as timeSpentSeconds on Update: the entry's
+   * billed snapshot (single entry) or the group's billed total. Equals the raw
+   * duration when rounding is off.
+   */
+  billedSeconds: number;
 }
 
 /**
@@ -46,6 +54,7 @@ export interface JiraRelogResult {
 @Component({
   selector: "app-jira-relog-dialog",
   host: { class: "min-w-0" },
+  providers: [provideIcons({ lucideInfo })],
   imports: [
     HlmButton,
     HlmDialogFooter,
@@ -53,6 +62,7 @@ export interface JiraRelogResult {
     HlmDialogTitle,
     HlmInput,
     HlmLabel,
+    NgIcon,
   ],
   templateUrl: "./jira-relog-dialog.component.html",
 })
@@ -66,6 +76,14 @@ export class JiraRelogDialog {
   /** Snapshot of the issue the stored worklog was logged on. */
   readonly issueKey = this.entry.jiraIssueKey ?? "";
   readonly durationLabel = durationHms(this.entry.duration);
+  /** The billed (rounded) value sent to Jira on Update, in billed style (no seconds). */
+  readonly billedLabel = durationHm(this.ctx.billedSeconds);
+  /** True when rounding changed the value — only the rounded value is shown. */
+  readonly roundingActive = this.ctx.billedSeconds !== this.entry.duration;
+  /** The value shown in the Duration field: the rounded value when rounding is active, else the exact duration. */
+  readonly displayDuration = this.roundingActive
+    ? this.billedLabel
+    : this.durationLabel;
   /** The stored sync timestamp rendered in the device local time. */
   readonly syncedAtLabel =
     this.entry.jiraSyncedAt !== null

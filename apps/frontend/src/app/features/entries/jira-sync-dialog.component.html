@@ -7,10 +7,20 @@
     </p>
   </hlm-dialog-header>
 
+  @if (roundingActive) {
+    <div
+      class="flex min-w-0 items-center gap-2 rounded-md border border-primary/20 bg-primary/10 px-3 py-2 text-sm text-primary">
+      <ng-icon name="lucideInfo" class="size-4 shrink-0 text-primary" />
+      <span>
+        Rounding active: The rounded values are what gets logged to Jira
+      </span>
+    </div>
+  }
+
   <div class="grid grid-cols-2 gap-x-4 gap-y-3">
     <label class="flex min-w-0 flex-col gap-1.5 text-sm">
       <span hlmLabel>Duration</span>
-      <input hlmInput class="h-8 min-w-0" [value]="durationLabel" disabled />
+      <input hlmInput class="h-8 min-w-0" [value]="displayDuration" disabled />
     </label>
     <label class="flex min-w-0 flex-col gap-1.5 text-sm">
       <span hlmLabel>Start (local time)</span>

@@ -356,7 +356,7 @@ export class JiraSyncService {
       return;
     }
     const ref = this.dialog.open(JiraSyncDialog, {
-      context: { entry: rep },
+      context: { entry: rep, billedSeconds: groupBilledTotal(group) },
     });
     const result = (await firstValueFrom(ref.closed$)) as
       JiraSyncResult | undefined;
@@ -380,7 +380,7 @@ export class JiraSyncService {
     let recovery = false;
     for (;;) {
       const ref = this.dialog.open(JiraRelogDialog, {
-        context: { entry: rep, recovery },
+        context: { entry: rep, recovery, billedSeconds: groupBilledTotal(group) },
       });
       const result = (await firstValueFrom(ref.closed$)) as
         JiraRelogResult | undefined;
@@ -504,7 +504,7 @@ export class JiraSyncService {
       return;
     }
     const ref = this.dialog.open(JiraSyncDialog, {
-      context: { entry },
+      context: { entry, billedSeconds: entry.billed ?? entry.duration },
     });
     const result = (await firstValueFrom(ref.closed$)) as
       JiraSyncResult | undefined;
@@ -532,7 +532,7 @@ export class JiraSyncService {
     let recovery = false;
     for (;;) {
       const ref = this.dialog.open(JiraRelogDialog, {
-        context: { entry, recovery },
+        context: { entry, recovery, billedSeconds: entry.billed ?? entry.duration },
       });
       const result = (await firstValueFrom(ref.closed$)) as
         JiraRelogResult | undefined;
