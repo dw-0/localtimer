@@ -329,10 +329,10 @@
             </button>
             @if (jiraMode()) {
               <button
-                class="mr-2 flex size-8 shrink-0 items-center justify-center self-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                [class]="dayJiraButtonClass(day)"
                 [attr.aria-label]="'Log day to Jira: ' + dayLabel(day.day)"
                 (click)="logDayToJira(day)">
-                <ng-icon name="lucideTicket" class="size-4" />
+                <ng-icon [name]="dayJiraIcon(day)" class="size-4" />
               </button>
             }
             @if (dayHasStale(day)) {

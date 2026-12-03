@@ -25,6 +25,8 @@ import {
   lucideRefreshCw,
   lucideTag,
   lucideTicket,
+  lucideTicketCheck,
+  lucideTicketSlash,
   lucideTrash2,
 } from "@ng-icons/lucide";
 import { BrnPopover } from "@spartan-ng/brain/popover";
@@ -50,11 +52,13 @@ import {
   EntryGroup,
   groupedByDay,
   groupRepresentative,
+  jiraOutOfDate,
   jiraSynced,
   projectTotalsForDay,
   TimeEntry,
 } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
+import { normalizeJiraKey } from "../../../data/jira-key";
 import { isStale, type RoundingRate } from "../../../data/rounding";
 import { RoundingService } from "../../../data/rounding.service";
 import { TimeStore } from "../../../data/time-store";
@@ -141,6 +145,8 @@ export interface RefTarget {
       lucideRefreshCw,
       lucideTag,
       lucideTicket,
+      lucideTicketCheck,
+      lucideTicketSlash,
       lucideTrash2,
     }),
   ],
@@ -529,6 +535,50 @@ export class EntryList {
   dayHasStale(day: DayGroup): boolean {
     const rate = this.currentRate();
     return day.groups.some((g) => g.entries.some((e) => isStale(e, rate)));
+  }
+  /** The day's entries that carry a valid Jira ticket key. Entries without a
+   *  ticket have no effect on the day's sync status. */
+  dayTicketedEntries(day: DayGroup): TimeEntry[] {
+    return day.groups
+      .flatMap((g) => g.entries)
+      .filter((e) => normalizeJiraKey(e.jiraKey) !== null);
+  }
+  /** A ticketed entry is "good" when it is synced and not out of date (edited
+   *  after its last sync). */
+  private entrySyncedGood(e: TimeEntry): boolean {
+    return jiraSynced(e) && !jiraOutOfDate(e);
+  }
+  /** True when the day has at least one ticketed entry and every ticketed entry
+   *  is synced and not out of date. */
+  dayFullyLogged(day: DayGroup): boolean {
+    const t = this.dayTicketedEntries(day);
+    return t.length > 0 && t.every((e) => this.entrySyncedGood(e));
+  }
+  /** True when the day has at least one ticketed entry and at least one is not
+   *  synced yet or is out of date — the day is not fully synced. */
+  dayNotFullySynced(day: DayGroup): boolean {
+    const t = this.dayTicketedEntries(day);
+    return t.length > 0 && t.some((e) => !this.entrySyncedGood(e));
+  }
+  /** The log-day button's icon for the day's Jira sync state: not fully synced
+   *  (a ticketed entry missing or out of date) → amber slash; fully logged
+   *  (every ticketed entry synced and current) → green check; no ticketed
+   *  entries → the plain ticket. */
+  dayJiraIcon(day: DayGroup): string {
+    if (this.dayNotFullySynced(day)) return "lucideTicketSlash";
+    if (this.dayFullyLogged(day)) return "lucideTicketCheck";
+    return "lucideTicket";
+  }
+  /** The log-day button's full class list for the day's Jira sync state. */
+  dayJiraButtonClass(day: DayGroup): string {
+    const base =
+      "mr-2 flex size-8 shrink-0 items-center justify-center self-center rounded transition-colors hover:bg-muted";
+    const color = this.dayNotFullySynced(day)
+      ? "text-amber-500 hover:text-amber-600"
+      : this.dayFullyLogged(day)
+        ? "text-green-500 hover:text-green-600"
+        : "text-muted-foreground hover:text-foreground";
+    return `${base} ${color}`;
   }
 
   /** Recompute billed for every entry in the day under the current rate. */

@@ -23,7 +23,7 @@ import {
   lucideSettings,
   lucideSquare,
   lucideTags,
-  lucideTicket,
+  lucideTickets,
   lucideX,
 } from "@ng-icons/lucide";
 import { HlmButton } from "@spartan-ng/helm/button";
@@ -90,7 +90,7 @@ function assignedRow(i: AssignedIssue): { key: string; label?: string } {
       lucideSettings,
       lucideFolders,
       lucideX,
-      lucideTicket,
+      lucideTickets,
     }),
   ],
   imports: [
