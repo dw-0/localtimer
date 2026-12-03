@@ -230,6 +230,40 @@ describe("EntryList", () => {
     expect(days[1].textContent).toContain("00:20:00");
   });
 
+  it("shows the day's billed total in brackets, in front of the raw total", async () => {
+    const id1 = await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    const id2 = await seedEntry(exec, "focus", isoAt(0, "10:10"), 1830);
+    await exec.execute(
+      "UPDATE time_entries SET billed = ?, billed_increment = 15, billed_mode = 'nearest' WHERE id = ?",
+      [3600, id1],
+    );
+    await exec.execute(
+      "UPDATE time_entries SET billed = ?, billed_increment = 15, billed_mode = 'nearest' WHERE id = ?",
+      [1800, id2],
+    );
+
+    const el = (await createList()).nativeElement as HTMLElement;
+    const day = el.querySelector("section") as HTMLElement;
+    // Billed total (3600 + 1800 = 5400s = 01:30) in brackets, in front of the raw total (5430s = 01:30:30).
+    expect(day.textContent).toContain("(01:30)");
+    expect(day.textContent).toContain("01:30:30");
+  });
+
+  it("omits the day's billed total when any entry has no billed value", async () => {
+    const id1 = await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    await seedEntry(exec, "focus", isoAt(0, "10:10"), 1830);
+    await exec.execute(
+      "UPDATE time_entries SET billed = ?, billed_increment = 15, billed_mode = 'nearest' WHERE id = ?",
+      [3600, id1],
+    );
+
+    const el = (await createList()).nativeElement as HTMLElement;
+    const day = el.querySelector("section") as HTMLElement;
+    // Only one entry carries a billed value, so the day's billed total is not shown.
+    expect(day.textContent).not.toContain("(01:30)");
+    expect(day.textContent).toContain("01:30:30");
+  });
+
   it("collapses entries with the same description + tag set into one group; a different tag set splits", async () => {
     await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work");
     await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work");

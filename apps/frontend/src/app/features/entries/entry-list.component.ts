@@ -58,7 +58,7 @@ import { EntriesService } from "../../../data/entries.service";
 import { isStale, type RoundingRate } from "../../../data/rounding";
 import { RoundingService } from "../../../data/rounding.service";
 import { TimeStore } from "../../../data/time-store";
-import { dayLabel, durationHms } from "../../core/time";
+import { dayLabel, durationHm, durationHms } from "../../core/time";
 import { reportFailure, safeRun } from "../../shared/errors";
 import { ReferenceCreateDialog } from "../../shared/reference-create-dialog.component";
 import { ProjectBadge } from "../projects/project-badge.component";
@@ -542,6 +542,20 @@ export class EntryList {
   /** Per-day summary, same 00:00:00 format. */
   dayTotalFmt(seconds: number): string {
     return durationHms(seconds);
+  }
+  /** The day's billed total, or null when any entry has no billed value. */
+  dayBilledTotal(day: DayGroup): number | null {
+    if (day.groups.some((g) => g.entries.some((e) => e.billed === null))) {
+      return null;
+    }
+    return day.groups.reduce(
+      (sum, g) => sum + g.entries.reduce((s, e) => s + (e.billed ?? 0), 0),
+      0,
+    );
+  }
+  /** Billed style (no seconds) for the day's rounded total. */
+  dayBilledFmt(seconds: number): string {
+    return durationHm(seconds);
   }
   /** UI-only group collapse state (not persisted). Multi-entry rows start collapsed. */
   private readonly openState = signal<Record<string, boolean>>({});
