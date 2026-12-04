@@ -14,23 +14,160 @@
     }
   </hlm-dialog-header>
 
-  <div class="flex min-w-0 flex-col gap-1.5 text-sm">
-    <!-- eslint-disable @angular-eslint/template/label-has-associated-control -->
-    <!-- the input lives inside app-desc-suggestion, which this rule can't see -->
-    <label class="flex min-w-0 flex-col gap-1.5">
-      <span hlmLabel>Description</span>
-      <app-desc-suggestion
-        [text]="desc()"
-        (textChange)="onDescInput($event)"
-        [history]="store.suggestionHistory()"
-        [inputClass]="descInputClass"
-        [multiline]="true"
-        [showJiraKey]="jiraMode()"
-        placeholder="(no description)"
-        (pick)="pickSuggestion($event)"
-        (enter)="onDescEnter($event)" />
-    </label>
-    <!-- eslint-enable @angular-eslint/template/label-has-associated-control -->
+  <!-- Description hero: no label — you just opened the entry, its text is
+       what you're editing. The suggestion list still rides along. -->
+  <div class="flex min-w-0 flex-col text-sm">
+    <app-desc-suggestion
+      [text]="desc()"
+      (textChange)="onDescInput($event)"
+      [history]="store.suggestionHistory()"
+      [inputClass]="descInputClass"
+      [multiline]="true"
+      [showJiraKey]="jiraMode()"
+      [ariaLabel]="'Description'"
+      placeholder="(no description)"
+      (pick)="pickSuggestion($event)"
+      (enter)="onDescEnter($event)" />
+  </div>
+
+  <!-- The time row reads as an equation: Start → End = Duration. Editing any
+       side updates the others (same handlers as before). A 3-row grid keeps the
+       → and = separators in the same row as the inputs, so items-center centers
+       them on the input fields exactly (no magic margin). Day labels sit under
+       their own field, so multi-day entries show both dates where they matter. -->
+  <div
+    class="grid w-fit min-w-0 grid-cols-[7rem_auto_7rem_auto_6rem_auto] items-center gap-x-2 gap-y-1.5 text-sm">
+    <!-- Row 1: labels -->
+    <span hlmLabel>Start</span>
+    <span aria-hidden="true"></span>
+    <span hlmLabel>End</span>
+    <span aria-hidden="true"></span>
+    <span hlmLabel>Duration</span>
+    <span aria-hidden="true"></span>
+    <!-- Row 2: inputs + separators (items-center centers the separators on the inputs) -->
+    <hlm-popover class="block min-w-0">
+      <hlm-input-group class="min-w-0">
+        <input
+          hlmInputGroupInput
+          type="time"
+          class="min-w-0"
+          aria-label="start time"
+          [value]="timeValue()"
+          (input)="onTimeChange($any($event.target).value)" />
+        <hlm-input-group-addon align="inline-end">
+          <button
+            hlmInputGroupButton
+            size="icon-xs"
+            hlmPopoverTrigger
+            [attr.aria-label]="'Pick start day'">
+            <ng-icon name="lucideCalendar" />
+          </button>
+        </hlm-input-group-addon>
+      </hlm-input-group>
+      <hlm-popover-content *hlmPopoverPortal class="w-fit p-0">
+        <hlm-calendar
+          captionLayout="dropdown"
+          class="rounded-md"
+          [date]="datePart()"
+          [max]="maxDate"
+          (dateChange)="onDatePick($event)" />
+      </hlm-popover-content>
+    </hlm-popover>
+    <span class="text-muted-foreground" aria-hidden="true">→</span>
+    <hlm-popover class="block min-w-0">
+      <hlm-input-group class="min-w-0">
+        <input
+          hlmInputGroupInput
+          type="time"
+          class="min-w-0"
+          aria-label="end time"
+          [value]="endClock()"
+          (input)="onEndChange($any($event.target).value)" />
+        <hlm-input-group-addon align="inline-end">
+          <button
+            hlmInputGroupButton
+            size="icon-xs"
+            hlmPopoverTrigger
+            [attr.aria-label]="'Pick end day'">
+            <ng-icon name="lucideCalendar" />
+          </button>
+        </hlm-input-group-addon>
+      </hlm-input-group>
+      <hlm-popover-content *hlmPopoverPortal class="w-fit p-0">
+        <hlm-calendar
+          captionLayout="dropdown"
+          class="rounded-md"
+          [date]="endDay()"
+          [max]="maxDate"
+          (dateChange)="onEndDatePick($event)" />
+      </hlm-popover-content>
+    </hlm-popover>
+    <span class="text-muted-foreground" aria-hidden="true">=</span>
+    <input
+      hlmInput
+      autocomplete="off"
+      autocorrect="off"
+      class="h-8 w-full min-w-0 font-semibold tabular-nums"
+      placeholder="HH:MM:SS"
+      aria-label="duration"
+      [value]="durText()"
+      (input)="onDurInput($event)"
+      (change)="onDurChange()" />
+    <!-- Row 2, col 6: Billed — same row as the duration input, to its right -->
+    @if (isEdit && entryBilledText(); as bt) {
+      <div class="flex min-w-0 items-center gap-2">
+        <span hlmLabel>Billed</span>
+        <span class="tabular-nums">{{ bt }}</span>
+        @if (entryStale()) {
+          <span
+            class="shrink-0"
+            title="Billed time is out of date — recompute"
+            aria-label="Billed time is out of date">
+            <ng-icon name="lucideAlertTriangle" class="size-3.5 text-amber-500" />
+          </span>
+          <button
+            hlmBtn
+            variant="ghost"
+            size="sm"
+            (click)="refreshBilled()">
+            <ng-icon name="lucideRefreshCw" />
+            Refresh billed
+          </button>
+        }
+      </div>
+    } @else {
+      <span aria-hidden="true"></span>
+    }
+    <!-- Row 3: day texts -->
+    <span class="pl-4 text-xs text-muted-foreground tabular-nums">{{
+      startDayText()
+    }}</span>
+    <span aria-hidden="true"></span>
+    <span class="pl-4 text-xs text-muted-foreground tabular-nums">{{
+      endDayText()
+    }}</span>
+    <span aria-hidden="true"></span>
+    <span aria-hidden="true"></span>
+    <span aria-hidden="true"></span>
+  </div>
+
+  <!-- Project + tags on one row. The tag column is flex-1 min-w-0, so when
+       enough tags are selected they wrap onto the next line inside the column
+       instead of pushing the dialog wider. -->
+  <div class="flex min-w-0 items-start gap-3">
+    <div class="flex min-w-0 flex-col gap-1.5 text-sm">
+      <span hlmLabel>Project</span>
+      <app-project-picker
+        [projectId]="projectId()"
+        (projectIdChange)="projectId.set($event)" />
+    </div>
+    <div class="flex min-w-0 flex-1 flex-col gap-1.5 text-sm">
+      <span hlmLabel>Tags</span>
+      <app-tag-picker
+        class="min-w-0"
+        [tagIds]="tagIds()"
+        (tagIdsChange)="tagIds.set($event)" />
+    </div>
   </div>
 
   @if (jiraMode()) {
@@ -115,127 +252,6 @@
         </div>
       }
       <!-- eslint-enable @angular-eslint/template/label-has-associated-control -->
-    </div>
-  }
-
-  <div class="flex min-w-0 flex-col gap-1.5 text-sm">
-    <span hlmLabel>Project</span>
-    <app-project-picker
-      [projectId]="projectId()"
-      (projectIdChange)="projectId.set($event)" />
-  </div>
-
-  <div class="flex min-w-0 flex-col gap-1.5 text-sm">
-    <span hlmLabel>Tags</span>
-    <app-tag-picker [tagIds]="tagIds()" (tagIdsChange)="tagIds.set($event)" />
-  </div>
-
-  <div class="flex min-w-0 items-start gap-2">
-    <label class="flex w-28 flex-col gap-1.5 text-sm">
-      <span hlmLabel>Start</span>
-      <hlm-popover class="block min-w-0">
-        <hlm-input-group class="min-w-0">
-          <input
-            hlmInputGroupInput
-            type="time"
-            class="min-w-0"
-            aria-label="start time"
-            [value]="timeValue()"
-            (input)="onTimeChange($any($event.target).value)" />
-          <hlm-input-group-addon align="inline-end">
-            <button
-              hlmInputGroupButton
-              size="icon-xs"
-              hlmPopoverTrigger
-              [attr.aria-label]="'Pick start day'">
-              <ng-icon name="lucideCalendar" />
-            </button>
-          </hlm-input-group-addon>
-        </hlm-input-group>
-        <hlm-popover-content *hlmPopoverPortal class="w-fit p-0">
-          <hlm-calendar
-            captionLayout="dropdown"
-            class="rounded-md"
-            [date]="datePart()"
-            [max]="maxDate"
-            (dateChange)="onDatePick($event)" />
-        </hlm-popover-content>
-      </hlm-popover>
-      <span class="pl-4 text-xs text-muted-foreground tabular-nums">{{
-        startDayText()
-      }}</span>
-    </label>
-
-    <label class="flex w-28 flex-col gap-1.5 text-sm">
-      <span hlmLabel>End</span>
-      <hlm-popover class="block min-w-0">
-        <hlm-input-group class="min-w-0">
-          <input
-            hlmInputGroupInput
-            type="time"
-            class="min-w-0"
-            aria-label="end time"
-            [value]="endClock()"
-            (input)="onEndChange($any($event.target).value)" />
-          <hlm-input-group-addon align="inline-end">
-            <button
-              hlmInputGroupButton
-              size="icon-xs"
-              hlmPopoverTrigger
-              [attr.aria-label]="'Pick end day'">
-              <ng-icon name="lucideCalendar" />
-            </button>
-          </hlm-input-group-addon>
-        </hlm-input-group>
-        <hlm-popover-content *hlmPopoverPortal class="w-fit p-0">
-          <hlm-calendar
-            captionLayout="dropdown"
-            class="rounded-md"
-            [date]="endDay()"
-            [max]="maxDate"
-            (dateChange)="onEndDatePick($event)" />
-        </hlm-popover-content>
-      </hlm-popover>
-      <span class="pl-4 text-xs text-muted-foreground tabular-nums">{{
-        endDayText()
-      }}</span>
-    </label>
-
-    <label class="flex w-24 flex-col gap-1.5 text-sm">
-      <span hlmLabel>Duration</span>
-      <input
-        hlmInput
-        autocomplete="off"
-        autocorrect="off"
-        class="h-8 w-full min-w-0 tabular-nums"
-        placeholder="HH:MM:SS"
-        aria-label="duration"
-        [value]="durText()"
-        (input)="onDurInput($event)"
-        (change)="onDurChange()" />
-    </label>
-  </div>
-
-  @if (isEdit && entryBilledText(); as bt) {
-    <div class="flex min-w-0 items-center gap-2 text-sm">
-      <span hlmLabel>Billed</span>
-      <span class="tabular-nums">{{ bt }}</span>
-      @if (entryStale()) {
-        <span
-          class="shrink-0"
-          title="Billed time is out of date — recompute"
-          aria-label="Billed time is out of date">
-          <ng-icon name="lucideAlertTriangle" class="size-3.5 text-amber-500" />
-        </span>
-        <button
-          hlmBtn
-          variant="ghost"
-          size="sm"
-          (click)="refreshBilled()">
-          <ng-icon name="lucideRefreshCw" />
-          Refresh billed
-        </button>
-      }
     </div>
   }
 
