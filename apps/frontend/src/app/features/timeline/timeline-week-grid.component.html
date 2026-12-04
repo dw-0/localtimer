@@ -105,18 +105,76 @@
               @for (b of d.tl.blocks; track b.entry.id) {
                 <button
                   type="button"
-                  class="absolute z-10 block overflow-hidden rounded text-left"
-                  [style.top.px]="top(b.startSec) - 1"
-                  [style.height.px]="blockHeight(b.endSec - b.startSec)"
+                  class="absolute z-10 block touch-none select-none overflow-hidden rounded text-left transition-opacity duration-150 has-[.cursor-ns-resize:hover]:opacity-60"
+                  [class.z-20]="drag.preview()?.entryId === b.entry.id"
+                  [style.top.px]="top(bStart(b)) - 1"
+                  [style.height.px]="blockHeight(bEnd(b) - bStart(b))"
                   [style.left.%]="b.lane * (100 / d.tl.laneCount) + 0.5"
                   [style.width.%]="100 / d.tl.laneCount - 1"
                   [style.background]="bgOf(b.entry.projectId)"
                   [style.border-left]="borderOf(b.entry.projectId)"
+                  [style.cursor]="
+                    drag.preview()?.entryId === b.entry.id ? 'grabbing' : 'grab'
+                  "
                   [class.bg-muted-foreground/15]="b.entry.projectId === null"
                   [attr.title]="blockLabel(b)"
                   [attr.aria-label]="blockLabel(b)"
-                  (click)="openEdit(b.entry)">
-                  @if (blockHeight(b.endSec - b.startSec) >= 14) {
+                  (pointerdown)="
+                    drag.begin(
+                      'move',
+                      $event.currentTarget,
+                      b.entry.id,
+                      bStart(b),
+                      bEnd(b),
+                      hourPx,
+                      $event
+                    )
+                  "
+                  (pointermove)="drag.onMove($event)"
+                  (pointerup)="drag.end((s, e) => commitDrag(b.entry, s, e))"
+                  (pointercancel)="drag.cancel()"
+                  (click)="onBlockClick(b)">
+                  <div
+                    class="group/handle absolute inset-x-0 top-0 h-1.5 cursor-ns-resize"
+                    (pointerdown)="
+                      drag.begin(
+                        'resize-top',
+                        $event.currentTarget,
+                        b.entry.id,
+                        bStart(b),
+                        bEnd(b),
+                        hourPx,
+                        $event
+                      );
+                      $event.stopPropagation()
+                    "
+                    (pointermove)="drag.onMove($event)"
+                    (pointerup)="drag.end((s, e) => commitDrag(b.entry, s, e))"
+                    (pointercancel)="drag.cancel()">
+                    <div
+                      class="pointer-events-none absolute left-1/2 top-1/2 h-0.5 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/40 opacity-0 transition-opacity duration-150 group-hover/handle:opacity-100"></div>
+                  </div>
+                  <div
+                    class="group/handle absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize"
+                    (pointerdown)="
+                      drag.begin(
+                        'resize-bottom',
+                        $event.currentTarget,
+                        b.entry.id,
+                        bStart(b),
+                        bEnd(b),
+                        hourPx,
+                        $event
+                      );
+                      $event.stopPropagation()
+                    "
+                    (pointermove)="drag.onMove($event)"
+                    (pointerup)="drag.end((s, e) => commitDrag(b.entry, s, e))"
+                    (pointercancel)="drag.cancel()">
+                    <div
+                      class="pointer-events-none absolute left-1/2 top-1/2 h-0.5 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/40 opacity-0 transition-opacity duration-150 group-hover/handle:opacity-100"></div>
+                  </div>
+                  @if (blockHeight(bEnd(b) - bStart(b)) >= 14) {
                     <span class="block truncate px-1.5 pt-0.5 text-[11px]">
                       {{ b.entry.description }}
                     </span>
@@ -137,6 +195,7 @@
   }
 
   <div class="shrink-0 border-t px-4 py-1.5 text-xs text-muted-foreground">
-    Click a block to edit it.
+    Click a block to edit it · drag to move · drag an edge to resize (5 min
+    steps).
   </div>
 </div>

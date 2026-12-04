@@ -21,6 +21,7 @@ import {
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { TimeEntry } from "../../../data/domain";
+import { EntriesService } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
 import {
   dayLabel,
@@ -30,7 +31,9 @@ import {
   durationHms,
   pad2,
   plainDayLabel,
+  toLocalIso,
 } from "../../core/time";
+import { safeRun } from "../../shared/errors";
 import { EntryEditDialog } from "../entries/entry-edit-dialog.component";
 import { AppSettings } from "../settings/app-settings";
 import {
@@ -41,9 +44,11 @@ import {
   weekDays,
   weekendStats,
   windowForDays,
+  type TimelineBlock,
   type TimelineVariant,
   type TimeWindow,
 } from "./timeline";
+import { TimelineDrag } from "./timeline-drag";
 import { VariantSwitcher } from "./variant-switcher.component";
 
 /** 48px per hour. */
@@ -69,7 +74,12 @@ export class TimelineWeekGrid {
   readonly variantChange = output<TimelineVariant>();
   readonly store = inject(TimeStore);
   readonly s = inject(AppSettings);
+  private readonly entries = inject(EntriesService);
   private readonly dialog = inject(HlmDialogService);
+  /** Vertical drag/resize state; the template renders from `drag.preview`. */
+  readonly drag = new TimelineDrag();
+  /** Pixels per hour, exposed for the template's drag handlers. */
+  readonly hourPx = HOUR_PX;
   private readonly scrollEl =
     viewChild.required<ElementRef<HTMLDivElement>>("scroll");
 
@@ -204,12 +214,41 @@ export class TimelineWeekGrid {
     return c ? `3px solid ${c}` : "3px solid transparent";
   }
 
-  blockLabel(b: {
-    entry: TimeEntry;
-    startSec: number;
-    endSec: number;
-  }): string {
-    return `${b.entry.description} · ${secClock(b.startSec)}–${secClock(b.endSec)}`;
+  blockLabel(b: TimelineBlock): string {
+    return `${b.entry.description} · ${secClock(this.bStart(b))}–${secClock(this.bEnd(b))}`;
+  }
+  /** Preview-aware block edges: the dragged block follows the pointer. */
+  bStart(b: TimelineBlock): number {
+    const p = this.drag.preview();
+    return p?.entryId === b.entry.id ? p.startSec : b.startSec;
+  }
+  bEnd(b: TimelineBlock): number {
+    const p = this.drag.preview();
+    return p?.entryId === b.entry.id ? p.endSec : b.endSec;
+  }
+  /** Click still opens the editor — unless a drag just ended. */
+  onBlockClick(b: TimelineBlock): void {
+    if (this.drag.consumeClick()) return;
+    this.openEdit(b.entry);
+  }
+  /** Commit a drag: new day-local start + duration, then reload. */
+  commitDrag(entry: TimeEntry, startSec: number, endSec: number): void {
+    const start = new Date(entry.startedAt);
+    start.setHours(
+      Math.floor(startSec / 3600),
+      Math.floor((startSec % 3600) / 60),
+      startSec % 60,
+      0,
+    );
+    safeRun("Failed to move entry", () =>
+      (async () => {
+        await this.entries.update(entry.id, {
+          startedAt: toLocalIso(start),
+          duration: endSec - startSec,
+        });
+        await this.store.refresh();
+      })(),
+    );
   }
 
   olderNote(): string | null {
