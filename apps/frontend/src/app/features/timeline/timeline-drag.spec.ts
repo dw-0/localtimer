@@ -125,7 +125,7 @@ describe("TimelineDrag", () => {
     expect(drag.consumeClick()).toBe(true);
   });
 
-  it("a drag that snaps back to the original position commits nothing", () => {
+  it("a drag that snaps back to the original position commits nothing but still suppresses the click", () => {
     const drag = new TimelineDrag();
     begin(drag, "move");
     drag.onMove(pointerEvent(108)); // 7.5 min -> snaps to 5 min
@@ -133,7 +133,7 @@ describe("TimelineDrag", () => {
     const commits: unknown[] = [];
     drag.end((s, e) => commits.push([s, e]));
     expect(commits).toEqual([]);
-    expect(drag.consumeClick()).toBe(false);
+    expect(drag.consumeClick()).toBe(true);
   });
 
   it("resize-bottom commits the new duration", () => {

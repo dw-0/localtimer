@@ -110,22 +110,26 @@ export class TimelineDrag {
   }
 
   /**
-   * Release: commit the preview when the drag moved, then clear it.
+   * Release: suppress the block's click whenever a real drag happened (so a
+   * drag that ends back at the original position doesn't open the editor),
+   * and commit the preview only when the position actually changed.
    * `commit` receives the day-local start/end in seconds.
    */
   end(commit: (startSec: number, endSec: number) => void): void {
     if (this.mode === null || this.entryId === null) return;
     const p = this.preview();
-    const didDrag =
-      this.moved &&
+    const didDrag = this.moved;
+    const changed =
       p !== null &&
       (p.startSec !== this.origStart || p.endSec !== this.origEnd);
     this.mode = null;
     this.entryId = null;
     this.preview.set(null);
-    if (didDrag && p) {
+    if (didDrag) {
       this.suppressClick = true;
-      commit(p.startSec, p.endSec);
+      if (changed && p) {
+        commit(p.startSec, p.endSec);
+      }
     }
   }
 
