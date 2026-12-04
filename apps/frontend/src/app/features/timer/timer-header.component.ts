@@ -132,11 +132,19 @@ export class TimerHeader {
     effect(() => {
       const key = this.jiraKey();
       if (key.trim() === "" || !isValidJiraKey(key)) return;
+      // When the key changes to a different key, clear the old validation
+      // so the new key's info can be displayed.
+      if (this.displayedKey !== null && this.displayedKey !== key) {
+        this.keyValidation.set(null);
+        this.displayedKey = null;
+      }
       void this.jira
         .cachedIssue(key)
         .then((v) => {
-          if (v !== null && this.keyValidation() === null)
+          if (v !== null && this.keyValidation() === null) {
             this.keyValidation.set(v);
+            this.displayedKey = key;
+          }
         })
         .catch(() => undefined);
     });
@@ -162,12 +170,14 @@ export class TimerHeader {
    *  status, "not found", or a connection error. Cleared on any keystroke. */
   readonly keyValidation = signal<JiraKeyValidation | null>(null);
   private lastValidatedKey: string | null = null;
+  private displayedKey: string | null = null;
 
   onJiraKeyInput(v: string): void {
     this.timer.setJiraKey(v);
     // a keystroke makes the resolved identity stale
     this.keyValidation.set(null);
     this.lastValidatedKey = null;
+    this.displayedKey = null;
   }
 
   /** On blur, resolve the key against the instance (ticket 05): a no-op for an
@@ -183,7 +193,10 @@ export class TimerHeader {
       .issueValidation(this.settings.jiraBase(), key)
       .then((v) => {
         // apply only if the key is still the one that was checked
-        if (this.jiraKey() === key) this.keyValidation.set(v);
+        if (this.jiraKey() === key) {
+          this.keyValidation.set(v);
+          this.displayedKey = key;
+        }
       })
       .catch(() => this.keyValidation.set(null));
   }
