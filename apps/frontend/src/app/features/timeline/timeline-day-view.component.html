@@ -85,7 +85,7 @@
               "
               [class.bg-muted-foreground/15]="b.entry.projectId === null"
               [attr.title]="blockTitle(b)"
-              [attr.aria-label]="b.entry.description"
+              [attr.aria-label]="blockText(b.entry, s.jiraMode())"
               (pointerdown)="
                 drag.begin(
                   'move',
@@ -143,7 +143,7 @@
               </div>
               <div class="flex items-baseline gap-2 py-0.5">
                 <span class="min-w-0 truncate text-sm">
-                  {{ b.entry.description }}
+                  {{ blockText(b.entry, s.jiraMode()) }}
                 </span>
                 <span
                   class="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">

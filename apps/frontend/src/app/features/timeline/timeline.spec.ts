@@ -1,5 +1,6 @@
 import { TimeEntry } from "../../../data/domain";
 import {
+  blockText,
   isWeekendDay,
   timeToSec,
   weekendStats,
@@ -46,6 +47,24 @@ describe("timeToSec", () => {
   });
 });
 
+describe("blockText", () => {
+  it("returns the plain description when Jira mode is off", () => {
+    const e = entry("2025-10-02", "10:00", 3600);
+    e.jiraKey = "ABC-123";
+    expect(blockText(e, false)).toBe("e");
+  });
+  it("prefixes the Jira key when Jira mode is on and a key exists", () => {
+    const e = entry("2025-10-02", "10:00", 3600);
+    e.jiraKey = "ABC-123";
+    e.description = "Fix the bug";
+    expect(blockText(e, true)).toBe("ABC-123 | Fix the bug");
+  });
+  it("returns the plain description when Jira mode is on but no key", () => {
+    const e = entry("2025-10-02", "10:00", 3600);
+    e.jiraKey = null;
+    expect(blockText(e, true)).toBe("e");
+  });
+});
 describe("isWeekendDay", () => {
   it("marks Saturday and Sunday, not weekdays", () => {
     expect(isWeekendDay("2025-10-04")).toBe(true); // Saturday

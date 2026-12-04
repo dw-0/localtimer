@@ -28,6 +28,7 @@ import { safeRun } from "../../shared/errors";
 import { EntryEditDialog } from "../entries/entry-edit-dialog.component";
 import { AppSettings } from "../settings/app-settings";
 import {
+  blockText,
   isWeekendDay,
   secClock,
   timelineForDay,
@@ -69,6 +70,7 @@ export class TimelineDayView {
   readonly todayDay = dayOf(new Date());
   readonly dayLabel = dayLabel;
   readonly secClock = secClock;
+  readonly blockText = blockText;
   readonly fmt = durationHms;
 
   readonly tl = computed(() =>
@@ -156,9 +158,9 @@ export class TimelineDayView {
     if (this.drag.consumeClick()) return;
     this.openEdit(b.entry);
   }
-  /** Live title: description + the (preview-aware) time range. */
+  /** Live title: block text + the (preview-aware) time range. */
   blockTitle(b: TimelineBlock): string {
-    return `${b.entry.description} · ${secClock(this.bStart(b))}–${secClock(this.bEnd(b))}`;
+    return `${this.blockText(b.entry, this.s.jiraMode())} · ${secClock(this.bStart(b))}–${secClock(this.bEnd(b))}`;
   }
   /** Commit a drag: new day-local start + duration, then reload. */
   commitDrag(entry: TimeEntry, startSec: number, endSec: number): void {

@@ -212,6 +212,14 @@ export function weekendStats(
 export function secClock(sec: number): string {
   return `${pad2(Math.floor(sec / 3600))}:${pad2(Math.floor((sec % 3600) / 60))}`;
 }
+/**
+ * A block's display text: the Jira key in front of the description when Jira
+ * mode is on (`ABC-123 | Fix the bug`), the plain description otherwise.
+ */
+export function blockText(entry: TimeEntry, jiraMode: boolean): string {
+  const key = jiraMode ? entry.jiraKey : null;
+  return key ? `${key} | ${entry.description}` : entry.description;
+}
 
 export type TimelineVariant = "week" | "day" | "month";
 

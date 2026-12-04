@@ -176,7 +176,7 @@
                   </div>
                   @if (blockHeight(bEnd(b) - bStart(b)) >= 14) {
                     <span class="block truncate px-1.5 pt-0.5 text-[11px]">
-                      {{ b.entry.description }}
+                      {{ blockText(b.entry, s.jiraMode()) }}
                     </span>
                   }
                 </button>

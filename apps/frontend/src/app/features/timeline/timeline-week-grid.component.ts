@@ -37,6 +37,7 @@ import { safeRun } from "../../shared/errors";
 import { EntryEditDialog } from "../entries/entry-edit-dialog.component";
 import { AppSettings } from "../settings/app-settings";
 import {
+  blockText,
   isoWeekOf,
   isWeekendDay,
   secClock,
@@ -103,6 +104,7 @@ export class TimelineWeekGrid {
   readonly weekendHidden = computed(() => !this.weekendVisible());
   readonly isWeekend = isWeekendDay;
   readonly daySummary = daySummary;
+  readonly blockText = blockText;
   readonly days = computed<DayCell[]>(() => {
     const all = this.week().map((day) => ({
       day,
@@ -215,7 +217,7 @@ export class TimelineWeekGrid {
   }
 
   blockLabel(b: TimelineBlock): string {
-    return `${b.entry.description} · ${secClock(this.bStart(b))}–${secClock(this.bEnd(b))}`;
+    return `${this.blockText(b.entry, this.s.jiraMode())} · ${secClock(this.bStart(b))}–${secClock(this.bEnd(b))}`;
   }
   /** Preview-aware block edges: the dragged block follows the pointer. */
   bStart(b: TimelineBlock): number {
