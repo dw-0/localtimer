@@ -701,7 +701,7 @@ describe("EntryList", () => {
 
     const fixture = await createList();
     const c = fixture.componentInstance;
-    c.view.openEntryMenu(store.entries()[0]);
+    c.view.openMenu(store.entries()[0]);
     c.setEntryProject(null); // the right-click menu's project item
     await flush();
 
@@ -742,7 +742,7 @@ describe("EntryList", () => {
         ["2020-01-01T00:00:00+01:00", id],
       );
     }
-    c.view.openEntryMenu(store.entries()[0]);
+    c.view.openMenu(store.entries()[0]);
     c.setEntryProject(p[0].id);
     await flush();
     const rows = await exec.select<{ updated_at: string | null }>(
@@ -2080,7 +2080,7 @@ describe("EntryList", () => {
       .mockRejectedValue(new Error("disk full"));
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
 
-    c.view.openEntryMenu(store.entries()[0]);
+    c.view.openMenu(store.entries()[0]);
     c.onDeleteClick(); // the arming click writes nothing
     expect(remove).not.toHaveBeenCalled();
 
@@ -3526,8 +3526,8 @@ describe("EntryList", () => {
       await seedEntry(exec, "no key", isoAt(0, "09:00"), 1800, undefined, null);
       const fixture = await createList();
       const c = fixture.componentInstance;
-      c.view.openEntryMenu(store.entries()[0]);
-      expect(c.view.menuEntryHasJiraKey()).toBe(false);
+      c.view.openMenu(store.entries()[0]);
+      expect(c.view.menuHasJiraKey()).toBe(false);
     });
 
     it("is enabled when the right-clicked entry has a Jira key", async () => {
@@ -3541,15 +3541,15 @@ describe("EntryList", () => {
       );
       const fixture = await createList();
       const c = fixture.componentInstance;
-      c.view.openEntryMenu(store.entries()[0]);
-      expect(c.view.menuEntryHasJiraKey()).toBe(true);
+      c.view.openMenu(store.entries()[0]);
+      expect(c.view.menuHasJiraKey()).toBe(true);
     });
 
     it("opens the hint popover on hover when the key is missing", async () => {
       await seedEntry(exec, "no key", isoAt(0, "09:00"), 1800, undefined, null);
       const fixture = await createList();
       const c = fixture.componentInstance;
-      c.view.openEntryMenu(store.entries()[0]);
+      c.view.openMenu(store.entries()[0]);
       const popover = c.jiraKeyHintPopover();
       expect(popover).toBeDefined();
       const originSpy = jest.spyOn(popover!, "setOrigin");
@@ -3572,7 +3572,7 @@ describe("EntryList", () => {
       );
       const fixture = await createList();
       const c = fixture.componentInstance;
-      c.view.openEntryMenu(store.entries()[0]);
+      c.view.openMenu(store.entries()[0]);
       const popover = c.jiraKeyHintPopover();
       const openSpy = jest.spyOn(popover!, "open");
       c.onJiraKeyHintHoverEnter({ currentTarget: document.body } as MouseEvent);
@@ -3584,7 +3584,7 @@ describe("EntryList", () => {
       await seedEntry(exec, "no key", isoAt(0, "09:00"), 1800, undefined, null);
       const fixture = await createList();
       const c = fixture.componentInstance;
-      c.view.openEntryMenu(store.entries()[0]);
+      c.view.openMenu(store.entries()[0]);
       const popover = c.jiraKeyHintPopover();
       const closeSpy = jest.spyOn(popover!, "close");
       c.onJiraKeyHintHoverLeave();
@@ -3715,10 +3715,10 @@ describe("EntryList", () => {
       const g = c.days()[0].groups[0];
       // opening one menu clears the other's target, so read each right after
       // it is set.
-      c.view.openEntryMenu(g.entries[0]);
+      c.view.openMenu(g.entries[0]);
       const entry = c.logToJiraLabel();
-      c.view.openGroupMenu(g);
-      return { group: c.groupLogToJiraLabel(), entry };
+      c.view.openMenu(g);
+      return { group: c.logToJiraLabel(), entry };
     }
 
     it("reads Re-log for a group whose every entry is synced and current", async () => {

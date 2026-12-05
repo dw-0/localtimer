@@ -7,8 +7,6 @@ import {
   EntryGroup,
   TimeEntry,
   classifyDayForSync,
-  groupRepresentative,
-  groupSyncState,
   jiraSyncRecord,
   jiraSynced,
 } from "../../../data/domain";
@@ -42,6 +40,7 @@ import {
   JiraSyncDialog,
   type JiraSyncResult,
 } from "./jira-sync-dialog.component";
+import { LedgerSubject, ledgerSubject } from "./ledger-subject";
 import { WorklogUnitService } from "./worklog-unit.service";
 
 /**
@@ -183,12 +182,11 @@ export class JiraSyncService {
    * entries of the group.
    */
   async openJiraSyncGroup(group: EntryGroup): Promise<void> {
-    const rep = groupRepresentative(group);
-    const ids = group.entries.map((e) => e.id);
-    if (groupSyncState(group) !== "unsynced") {
-      await this.openRelogGroup(group, rep, ids);
+    const subject = ledgerSubject(group);
+    if (subject.syncState !== "unsynced") {
+      await this.openRelogGroup(subject);
     } else {
-      await this.openSyncGroup(group, rep, ids);
+      await this.openSyncGroup(subject);
     }
   }
   /**
@@ -226,16 +224,17 @@ export class JiraSyncService {
     const results: DaySyncResult[] = [];
     const run = this.units.run(groups.length);
     for (const group of groups) {
-      const rep = groupRepresentative(group);
+      const subject = ledgerSubject(group);
+      const rep = subject.representative;
       const sync = jiraSyncRecord(rep);
       const base = {
         key: sync
           ? sync.issueKey
           : (normalizeJiraKey(group.entries[0].jiraKey) ?? ""),
         startedAt: rep.startedAt,
-        billedSeconds: billedTotalForJira(group.entries),
+        billedSeconds: billedTotalForJira(subject.entries),
         comment: rep.description,
-        ids: group.entries.map((e) => e.id),
+        ids: subject.ids,
         scope: "group" as const,
       };
       try {
@@ -270,7 +269,8 @@ export class JiraSyncService {
     const results: DaySyncResult[] = [];
     const run = this.units.run(groups.length);
     for (const group of groups) {
-      const rep = groupRepresentative(group);
+      const subject = ledgerSubject(group);
+      const rep = subject.representative;
       const sync = jiraSyncRecord(rep);
       if (sync === null) {
         results.push({
@@ -285,9 +285,9 @@ export class JiraSyncService {
           key: sync.issueKey,
           action: "delete",
           startedAt: rep.startedAt,
-          billedSeconds: billedTotalForJira(group.entries),
+          billedSeconds: billedTotalForJira(subject.entries),
           comment: rep.description,
-          ids: group.entries.map((e) => e.id),
+          ids: subject.ids,
           scope: "group",
           sync,
           // A worklog deleted out-of-band is already removed.
@@ -319,33 +319,28 @@ export class JiraSyncService {
     };
   }
 
-  private async openSyncGroup(
-    group: EntryGroup,
-    rep: TimeEntry,
-    _ids: number[],
-  ): Promise<void> {
+  private async openSyncGroup(subject: LedgerSubject): Promise<void> {
     if (!(await this.canSync())) {
       this.guardToast();
       return;
     }
     const ref = this.dialog.open(JiraSyncDialog, {
-      context: { entry: rep, billedSeconds: billedTotalForJira(group.entries) },
+      context: {
+        entry: subject.representative,
+        billedSeconds: billedTotalForJira(subject.entries),
+      },
     });
     const result = (await firstValueFrom(ref.closed$)) as
       JiraSyncResult | undefined;
     if (!result) return;
     try {
-      await this.sendGroup(group, result);
+      await this.sendGroup(subject, result);
     } catch (err) {
       this.mapFailure(err);
     }
   }
 
-  private async openRelogGroup(
-    group: EntryGroup,
-    rep: TimeEntry,
-    ids: number[],
-  ): Promise<void> {
+  private async openRelogGroup(subject: LedgerSubject): Promise<void> {
     if (!(await this.canSync())) {
       this.guardToast();
       return;
@@ -354,18 +349,18 @@ export class JiraSyncService {
     for (;;) {
       const ref = this.dialog.open(JiraRelogDialog, {
         context: {
-          entry: rep,
+          entry: subject.representative,
           recovery,
-          billedSeconds: billedTotalForJira(group.entries),
+          billedSeconds: billedTotalForJira(subject.entries),
         },
       });
       const result = (await firstValueFrom(ref.closed$)) as
         JiraRelogResult | undefined;
       if (!result) return;
       try {
-        await this.performRelogGroup(group, rep, ids, result.action);
+        await this.performRelogGroup(subject, result.action);
         await this.store.refresh();
-        this.relogToast(rep, result.action);
+        this.relogToast(subject.representative, result.action);
         return;
       } catch (err) {
         if (isJiraError(err) && err.kind === "worklogNotFound") {
@@ -379,7 +374,7 @@ export class JiraSyncService {
   }
 
   private async sendGroup(
-    group: EntryGroup,
+    subject: LedgerSubject,
     opts: { issueKey: string; comment: string },
   ): Promise<void> {
     const key = normalizeJiraKey(opts.issueKey);
@@ -387,33 +382,32 @@ export class JiraSyncService {
     await this.units.perform(this.units.run(1), {
       key,
       action: "create",
-      startedAt: groupRepresentative(group).startedAt,
-      billedSeconds: billedTotalForJira(group.entries),
+      startedAt: subject.representative.startedAt,
+      billedSeconds: billedTotalForJira(subject.entries),
       comment: opts.comment,
-      ids: group.entries.map((e) => e.id),
+      ids: subject.ids,
       scope: "group",
     });
     await this.store.refresh();
     toast.success(
-      `Logged ${durationHms(billedTotalForJira(group.entries))} to ${key}`,
+      `Logged ${durationHms(billedTotalForJira(subject.entries))} to ${key}`,
     );
   }
 
   private async performRelogGroup(
-    group: EntryGroup,
-    rep: TimeEntry,
-    ids: number[],
+    subject: LedgerSubject,
     action: JiraRelogAction,
   ): Promise<void> {
+    const rep = subject.representative;
     const sync = jiraSyncRecord(rep);
     if (sync === null)
       throw new Error("Group has no complete Jira sync record");
     const base = {
       key: sync.issueKey,
       startedAt: rep.startedAt,
-      billedSeconds: billedTotalForJira(group.entries),
+      billedSeconds: billedTotalForJira(subject.entries),
       comment: rep.description,
-      ids,
+      ids: subject.ids,
       scope: "group" as const,
     };
     switch (action) {
@@ -425,7 +419,7 @@ export class JiraSyncService {
         });
         break;
       case "recreate":
-        await this.sendGroup(group, {
+        await this.sendGroup(subject, {
           issueKey: sync.issueKey,
           comment: rep.description,
         });
@@ -438,7 +432,7 @@ export class JiraSyncService {
         });
         break;
       case "clear-local":
-        await this.units.clearLocal(ids, "group");
+        await this.units.clearLocal(subject.ids, "group");
         break;
     }
   }

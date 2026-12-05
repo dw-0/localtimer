@@ -20,14 +20,7 @@ import {
 import { toast } from "@spartan-ng/brain/sonner";
 import { HlmCalendar } from "@spartan-ng/helm/calendar";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
-import {
-  EntryGroup,
-  TimeEntry,
-  groupRepresentative,
-  groupSyncState,
-  jiraOutOfDate,
-  jiraSynced,
-} from "../../../data/domain";
+import { EntryGroup, TimeEntry } from "../../../data/domain";
 import { HistoryStore } from "../../../data/history-store";
 import { isValidJiraKey } from "../../../data/jira-key";
 import {
@@ -53,6 +46,7 @@ import { type Suggestion } from "../timer/description-suggestions";
 import { type KeySuggestion } from "../timer/jira-key-suggestions";
 import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
 import { LedgerCommitService } from "./ledger-commit.service";
+import { LedgerRow, ledgerSubject } from "./ledger-subject";
 
 /**
  * One inline row editor for a single entry (or a multi-entry group row):
@@ -342,17 +336,11 @@ export class InlineEntryEditor {
 
   /** Multi-entry group (shared description, no time editing) or a single
    *  entry (child row, or a group with exactly one entry). */
-  readonly subject = input.required<EntryGroup | TimeEntry>();
-  /** A group subject has an `entries` array; an entry subject does not. */
-  readonly isGroup = computed(() => "entries" in this.subject());
-  readonly group = computed<EntryGroup | null>(() => {
-    const s = this.subject();
-    return "entries" in s ? s : null;
-  });
-  readonly entry = computed<TimeEntry | null>(() => {
-    const s = this.subject();
-    return "entries" in s ? null : s;
-  });
+  readonly subject = input.required<LedgerRow>();
+  /** The row read as one subject — ids, key, sync state, badge. */
+  private readonly row = computed(() => ledgerSubject(this.subject()));
+  readonly group = computed<EntryGroup | null>(() => this.row().group);
+  readonly entry = computed<TimeEntry | null>(() => this.row().entry);
   /** The list's "at most one description editor" rule, driven by its anchor. */
   readonly descEditing = input(false);
   /** The list's "at most one key editor" rule, driven by the same anchor.
@@ -387,23 +375,10 @@ export class InlineEntryEditor {
   private readonly timeStartInput =
     viewChild<ElementRef<HTMLInputElement>>("timeStartInput");
 
-  /** Both subjects carry the description shown in the row. */
-  readonly desc = computed(() => this.subject().description);
+  readonly desc = computed(() => this.row().description);
 
-  /** The subject's key: an entry's own key; a group's only when every
-   *  child shares the same one (mixed keys show no key — groups hide nothing). */
-  readonly subjectKey = computed(() => {
-    const s = this.subject();
-    if ("entries" in s) {
-      const first = s.entries[0]?.jiraKey;
-      return s.entries.length > 0 &&
-        first !== null &&
-        s.entries.every((e) => e.jiraKey === first)
-        ? first
-        : "";
-    }
-    return s.jiraKey ?? "";
-  });
+  /** The row's key; a group shows none of it while its members mix keys. */
+  readonly subjectKey = computed(() => this.row().jiraKey);
 
   /** Whether the "open in browser" button shows: Jira mode, a resolved key,
    *  and a configured base URL (so the button can never open an empty URL). */
@@ -414,38 +389,19 @@ export class InlineEntryEditor {
       this.settings.jiraBase().trim() !== "",
   );
 
-  /** Whether the subject's Jira link is active (worklog synced). A synced
-   *  subject's key is locked — change it by removing the link first (Re-log → Remove).
-   *  A group reads as synced only when every member is (groupSyncState). */
-  readonly subjectSynced = computed(() => {
-    if (!this.jiraMode()) return false;
-    const e = this.entry();
-    if (e) return jiraSynced(e);
-    const g = this.group();
-    return g !== null && groupSyncState(g) !== "unsynced";
-  });
+  /** Whether the row's Jira link is active (worklog synced) — a synced key is
+   *  locked, change it by removing the link first (Re-log → Remove). */
+  readonly subjectSynced = computed(
+    () => this.jiraMode() && this.row().keyLocked,
+  );
 
   /**
    * The synced badge (ticket 03): "→ {KEY} · synced" — or "out of date" when
-   *  the subject was edited after the last sync (ticket 04). Both single
-   *  entries and groups read their state off the same rule the "Log to Jira"
-   *  label uses. Only in Jira mode.
+   *  the row was edited after the last sync (ticket 04). Only in Jira mode.
    */
-  readonly syncBadge = computed(() => {
-    if (!this.jiraMode()) return null;
-    const e = this.entry();
-    if (e) {
-      if (!jiraSynced(e)) return null;
-      return `→ ${e.jiraIssueKey} · ${jiraOutOfDate(e) ? "out of date" : "synced"}`;
-    }
-    const g = this.group();
-    if (!g) return null;
-    const state = groupSyncState(g);
-    if (state === "unsynced") return null;
-    return `→ ${groupRepresentative(g).jiraIssueKey} · ${
-      state === "out-of-date" ? "out of date" : "synced"
-    }`;
-  });
+  readonly syncBadge = computed(() =>
+    this.jiraMode() ? this.row().syncBadge : null,
+  );
 
   readonly keyText = signal("");
   private readonly keyOriginal = signal("");
@@ -599,8 +555,7 @@ export class InlineEntryEditor {
   }
 
   private ids(): number[] {
-    const s = this.subject();
-    return "entries" in s ? s.entries.map((e) => e.id) : [s.id];
+    return this.row().ids;
   }
 
   // --- inline time edit (single entries only) ------------------------------

@@ -95,45 +95,46 @@ describe("LedgerViewState (the Ledger's view state)", () => {
   describe("entry context menu targeting", () => {
     it("remembers the entry and highlights its row", () => {
       const e = entry(3);
-      v.openEntryMenu(e);
-      expect(v.contextMenuEntry()).toBe(e);
+      v.openMenu(e);
+      expect(v.contextMenu()).toBe(e);
+      expect(v.menuSubject()?.entry).toBe(e);
       expect(v.contextMenuActiveKey()).toBe(3);
-      expect(v.contextMenuGroup()).toBeNull();
     });
 
-    it("excludes the group while an entry menu is up", () => {
-      v.openGroupMenu(group("g", entry(1)));
-      v.openEntryMenu(entry(2));
-      expect(v.contextMenuGroup()).toBeNull();
-      expect(v.contextMenuEntry()?.id).toBe(2);
+    it("replaces the previous row while an entry menu is up", () => {
+      v.openMenu(group("g", entry(1)));
+      v.openMenu(entry(2));
+      expect(v.menuSubject()?.group).toBeNull();
+      expect(v.menuSubject()?.entry?.id).toBe(2);
     });
 
     it("aims the project/tag menus at that entry alone", () => {
       const e = { ...entry(2), projectId: 9, tagIds: [4, 5] };
-      v.openEntryMenu(e);
+      v.openMenu(e);
       expect(v.refTarget()).toEqual({ ids: [2], projectId: 9, tagIds: [4, 5] });
     });
 
     it("disarms a delete armed on a previous menu", () => {
       v.clickDelete();
-      v.openEntryMenu(entry(2));
+      v.openMenu(entry(2));
       expect(v.confirmDelete()).toBe(false);
     });
   });
 
   describe("group context menu targeting", () => {
-    it("remembers the group, highlights its row and drops the entry", () => {
+    it("remembers the group, highlights its row and replaces the entry", () => {
       const g = group("k", entry(1), entry(2));
-      v.openEntryMenu(entry(3));
-      v.openGroupMenu(g);
-      expect(v.contextMenuGroup()).toBe(g);
-      expect(v.contextMenuEntry()).toBeNull();
+      v.openMenu(entry(3));
+      v.openMenu(g);
+      expect(v.contextMenu()).toBe(g);
+      expect(v.menuSubject()?.group).toBe(g);
+      expect(v.menuSubject()?.entry).toBeNull();
       expect(v.contextMenuActiveKey()).toBe("k");
     });
 
     it("aims the project/tag menus at every entry of the group", () => {
       const g = group("k", entry(1), entry(2));
-      v.openGroupMenu(g);
+      v.openMenu(g);
       expect(v.refTarget()).toEqual({
         ids: [1, 2],
         projectId: null,
@@ -142,29 +143,29 @@ describe("LedgerViewState (the Ledger's view state)", () => {
     });
 
     it("reports the group's Jira key for the menu item's enabled state", () => {
-      expect(v.groupMenuHasJiraKey()).toBe(false); // no menu open
-      v.openGroupMenu(group("k", entry(1, "ABC-1")));
-      expect(v.groupMenuHasJiraKey()).toBe(true);
-      v.openGroupMenu(group("k", entry(1, "")));
-      expect(v.groupMenuHasJiraKey()).toBe(false);
+      expect(v.menuHasJiraKey()).toBe(false); // no menu open
+      v.openMenu(group("k", entry(1, "ABC-1")));
+      expect(v.menuHasJiraKey()).toBe(true);
+      v.openMenu(group("k", entry(1, "")));
+      expect(v.menuHasJiraKey()).toBe(false);
     });
 
     it("closing drops only the row highlight, not the menu's target", () => {
       const g = group("k", entry(1));
-      v.openGroupMenu(g);
+      v.openMenu(g);
       v.closeContextMenu();
       expect(v.contextMenuActiveKey()).toBeNull();
-      expect(v.contextMenuGroup()).toBe(g);
+      expect(v.contextMenu()).toBe(g);
     });
   });
 
   describe("the entry menu's Jira key", () => {
     it("is false with no menu open, true with a key, false with an empty key", () => {
-      expect(v.menuEntryHasJiraKey()).toBe(false);
-      v.openEntryMenu(entry(1, "ABC-1"));
-      expect(v.menuEntryHasJiraKey()).toBe(true);
-      v.openEntryMenu(entry(1, ""));
-      expect(v.menuEntryHasJiraKey()).toBe(false);
+      expect(v.menuHasJiraKey()).toBe(false);
+      v.openMenu(entry(1, "ABC-1"));
+      expect(v.menuHasJiraKey()).toBe(true);
+      v.openMenu(entry(1, ""));
+      expect(v.menuHasJiraKey()).toBe(false);
     });
   });
 

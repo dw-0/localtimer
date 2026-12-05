@@ -1,5 +1,5 @@
 import { computed, signal } from "@angular/core";
-import { EntryGroup, TimeEntry } from "../../../data/domain";
+import { ledgerSubject, type LedgerRow } from "./ledger-subject";
 
 /** The project/tag menu's act-on target: one entry, or a whole group. */
 export interface RefTarget {
@@ -29,12 +29,14 @@ export class LedgerViewState {
    *  editor at a time). "d:g:<key>" / "d:e:<id>" arm the description-only
    *  editor, "k:g:<key>" / "k:e:<id>" the key-only editor. */
   readonly inlineEditAnchor = signal<string | null>(null);
-  /** The entry a right-click context menu was opened on, if any
-   *  (duplicate/delete act on the whole entry). */
-  readonly contextMenuEntry = signal<TimeEntry | null>(null);
-  /** The group a right-click context menu was opened on, if any
-   *  (edit/delete act on every entry of the group). */
-  readonly contextMenuGroup = signal<EntryGroup | null>(null);
+  /** The row a right-click context menu was opened on, if any — an entry or
+   *  a whole group; edit, duplicate, sync and delete act on that row. */
+  readonly contextMenu = signal<LedgerRow | null>(null);
+  /** The open row read as one subject, or null while no menu is open. */
+  readonly menuSubject = computed(() => {
+    const row = this.contextMenu();
+    return row === null ? null : ledgerSubject(row);
+  });
   /** Key of the row the context menu is currently open on (entry id or group
    *  key), or null. Set on open, cleared on close — keeps the row highlighted
    *  while the menu is up, since :hover is lost when the mouse moves onto the
@@ -56,31 +58,18 @@ export class LedgerViewState {
   /** The target's current tag ids — the menu checkmarks. */
   readonly menuTagIds = computed(() => this.refTarget()?.tagIds ?? []);
 
-  /** Right-click on an entry row: remember which entry the shared menu acts on,
-   *  and aim the project/tag submenus and delete at that entry alone. */
-  openEntryMenu(entry: TimeEntry): void {
+  /** Right-click on a row (an entry, or a group row): remember what the shared
+   *  menu acts on — the project/tag submenus and the delete target that row
+   *  alone, i.e. one entry or every entry of the group. */
+  openMenu(row: LedgerRow): void {
+    const s = ledgerSubject(row);
     this.confirmDelete.set(false);
-    this.contextMenuGroup.set(null);
-    this.contextMenuEntry.set(entry);
-    this.contextMenuActiveKey.set(entry.id);
+    this.contextMenu.set(row);
+    this.contextMenuActiveKey.set(s.group !== null ? s.group.key : s.ids[0]);
     this.openRefMenu({
-      ids: [entry.id],
-      projectId: entry.projectId,
-      tagIds: entry.tagIds,
-    });
-  }
-
-  /** Right-click on a group row: remember which group the shared menu acts on;
-   *  the project/tag submenus and delete target every entry of the group. */
-  openGroupMenu(group: EntryGroup): void {
-    this.confirmDelete.set(false);
-    this.contextMenuEntry.set(null);
-    this.contextMenuGroup.set(group);
-    this.contextMenuActiveKey.set(group.key);
-    this.openRefMenu({
-      ids: group.entries.map((e) => e.id),
-      projectId: group.projectId,
-      tagIds: group.tagIds,
+      ids: s.ids,
+      projectId: s.projectId,
+      tagIds: s.tagIds,
     });
   }
 
@@ -95,17 +84,10 @@ export class LedgerViewState {
     this.refTarget.set(target);
   }
 
-  /** The right-clicked entry carries a Jira key, i.e. "Log to Jira" is usable.
+  /** The open row carries a Jira key, i.e. "Log to Jira" is usable.
    *  Without a key the menu item is disabled and hovering it explains why. */
-  menuEntryHasJiraKey(): boolean {
-    const e = this.contextMenuEntry();
-    return e !== null && e.jiraKey !== null && e.jiraKey !== "";
-  }
-  /** The group carries a Jira key, i.e. "Log to Jira" is usable. */
-  groupMenuHasJiraKey(): boolean {
-    const g = this.contextMenuGroup();
-    if (!g) return false;
-    return g.entries[0].jiraKey !== null && g.entries[0].jiraKey !== "";
+  menuHasJiraKey(): boolean {
+    return this.menuSubject()?.hasJiraKey ?? false;
   }
 
   /** Arm the description-only ("d:…") or key-only ("k:…") inline editor for

@@ -14,7 +14,7 @@ import {
   HlmDialogTitle,
 } from "@spartan-ng/helm/dialog";
 import { HlmLabel } from "@spartan-ng/helm/label";
-import { EntryGroup, TimeEntry, groupSyncState } from "../../../data/domain";
+import { EntryGroup, TimeEntry } from "../../../data/domain";
 import { HistoryStore } from "../../../data/history-store";
 import { isValidJiraKey } from "../../../data/jira-key";
 import { JiraKeyField } from "../../../data/jira-key-field";
@@ -41,6 +41,7 @@ import { type Suggestion } from "../timer/description-suggestions";
 import { type KeySuggestion } from "../timer/jira-key-suggestions";
 import { JiraSyncService } from "./jira-sync.service";
 import { LedgerCommitService } from "./ledger-commit.service";
+import { ledgerSubject } from "./ledger-subject";
 
 /** What the opener (group row in the entry list) passes to the dialog. */
 export interface EntryGroupEditContext {
@@ -96,13 +97,11 @@ export class EntryGroupEditDialog {
    *  identity), so the first entry's key seeds the field. */
   readonly jiraMode = this.settings.jiraMode;
   readonly jiraKey = signal(this.ctx.group.entries[0].jiraKey ?? "");
+  /** The group read as one subject — its ids and its action label. */
+  private readonly row = ledgerSubject(this.ctx.group);
   /** "Log to Jira" for an unsynced group, "Re-log to Jira" once the whole
    *  group is synced (ticket 03/04) — the same all-members rule as the list. */
-  readonly logToJiraLabel = computed(() =>
-    groupSyncState(this.ctx.group) !== "unsynced"
-      ? "Re-log to Jira"
-      : "Log to Jira",
-  );
+  readonly logToJiraLabel = this.row.logToJiraLabel;
   logToJira(): void {
     void this.jiraSync.openJiraSyncGroup(this.ctx.group);
   }
@@ -124,7 +123,7 @@ export class EntryGroupEditDialog {
 
   /** The group's entries as they live in the store (so a recompute updates them). */
   readonly liveEntries = computed<TimeEntry[]>(() => {
-    const ids = new Set(this.ctx.group.entries.map((e) => e.id));
+    const ids = new Set(this.row.ids);
     return this.store.entries().filter((e) => ids.has(e.id));
   });
 
@@ -146,7 +145,7 @@ export class EntryGroupEditDialog {
 
   /** Recompute billed for every entry in the group under the current rate. */
   refreshBilled(): void {
-    const ids = this.ctx.group.entries.map((e) => e.id);
+    const ids = this.row.ids;
     safeRun("Recompute failed", async () => {
       await this.rounding.recomputeGroup(ids);
       await this.store.refresh();
@@ -200,7 +199,7 @@ export class EntryGroupEditDialog {
   }
 
   async save(): Promise<void> {
-    const entryIds = this.ctx.group.entries.map((e) => e.id);
+    const entryIds = this.row.ids;
     try {
       await this.ledger.editGroup(entryIds, {
         description: this.desc(),
@@ -219,7 +218,7 @@ export class EntryGroupEditDialog {
   }
 
   async confirmDelete(): Promise<void> {
-    const entryIds = this.ctx.group.entries.map((e) => e.id);
+    const entryIds = this.row.ids;
     try {
       const ok = await this.ledger.remove(entryIds);
       if (ok) {

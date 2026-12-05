@@ -19,7 +19,7 @@ import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmInputGroupImports } from "@spartan-ng/helm/input-group";
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
-import { TimeEntry, jiraOutOfDate, jiraSynced } from "../../../data/domain";
+import { TimeEntry } from "../../../data/domain";
 import { HistoryStore } from "../../../data/history-store";
 import { isValidJiraKey } from "../../../data/jira-key";
 import { JiraKeyField } from "../../../data/jira-key-field";
@@ -53,6 +53,7 @@ import { type Suggestion } from "../timer/description-suggestions";
 import { type KeySuggestion } from "../timer/jira-key-suggestions";
 import { JiraSyncService } from "./jira-sync.service";
 import { LedgerCommitService } from "./ledger-commit.service";
+import { ledgerSubject } from "./ledger-subject";
 
 /**
  * What the opener passes to the dialog: with `entry` it edits that entry;
@@ -151,34 +152,31 @@ export class EntryEditDialog {
 
   /** The entry under edit (add mode: undefined). */
   private readonly entry = this.ctx.entry;
+  /** The row being edited, read as one subject (add mode: nothing yet). */
+  private readonly row = computed(() =>
+    this.entry === undefined ? null : ledgerSubject(this.entry),
+  );
   /** Add mode: the day the new entry appends to (from the opener, default today). */
   private readonly addDay = this.ctx.day ?? dayOf(new Date());
 
   /** Jira mode: the optional key field (hidden when off; the stored key is untouched). */
   readonly jiraMode = this.settings.jiraMode;
   /** Synced badge (ticket 03): the entry's logged worklog, if any — shown in
-   *  Jira mode, next to the key field. `jiraSynced` enforces the invariant;
-   *  an edit after the last sync (ticket 04) switches the suffix to
-   *  "out of date". */
-  readonly syncBadge = computed(() => {
-    if (this.entry === undefined) return null;
-    if (!this.jiraMode() || !jiraSynced(this.entry)) return null;
-    const suffix = jiraOutOfDate(this.entry) ? "out of date" : "synced";
-    return `→ ${this.entry.jiraIssueKey} · ${suffix}`;
-  });
+   *  Jira mode, next to the key field. Only in Jira mode. */
+  readonly syncBadge = computed(() =>
+    this.jiraMode() ? (this.row()?.syncBadge ?? null) : null,
+  );
   /** Locked key (KISS model): a synced entry's key can't be edited — change it
    *  by removing the Jira link first (Re-log to Jira → Remove). */
-  readonly keyLocked = computed(() => {
-    const e = this.entry;
-    return e !== undefined && this.jiraMode() && jiraSynced(e);
-  });
+  readonly keyLocked = computed(
+    () => this.jiraMode() && (this.row()?.keyLocked ?? false),
+  );
   /** "Log to Jira" for an unsynced entry, "Re-log to Jira" for a synced one
    *  (ticket 04). Guarded by JiraSyncService (mode on + PAT connected, else a
    *  deep-link snackbar into the Jira settings pane). */
-  readonly logToJiraLabel = computed(() => {
-    if (this.entry === undefined) return "Log to Jira";
-    return jiraSynced(this.entry) ? "Re-log to Jira" : "Log to Jira";
-  });
+  readonly logToJiraLabel = computed(
+    () => this.row()?.logToJiraLabel ?? "Log to Jira",
+  );
   logToJira(): void {
     if (this.entry === undefined) return;
     void this.jiraSync.openJiraSync(this.entry);

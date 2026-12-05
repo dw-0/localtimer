@@ -51,7 +51,6 @@ import {
   daySyncStatus,
   EntryGroup,
   groupedByDay,
-  groupSyncState,
   projectTotalsForDay,
   TimeEntry,
 } from "../../../data/domain";
@@ -75,6 +74,7 @@ import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
 import { InlineEntryEditor } from "./inline-entry-editor.component";
 import { JiraSyncService } from "./jira-sync.service";
 import { LedgerCommitService } from "./ledger-commit.service";
+import { ledgerSubject } from "./ledger-subject";
 import { LedgerViewState, type RefTarget } from "./ledger-view-state";
 import { HlmDropdownMenuItemKeepOpen } from "./menu-item-keep-open.directive";
 import { ProjectDayDialog } from "./project-day-dialog.component";
@@ -296,20 +296,20 @@ export class EntryList {
 
   /** Open the editor for the right-clicked entry. */
   editEntry(): void {
-    const e = this.view.contextMenuEntry();
+    const e = this.view.menuSubject()?.entry;
     if (!e) return;
     this.openEdit(e);
   }
   /** Open the group editor for the right-clicked group; its description, project
    *  and tags apply to every entry of the group. */
   editGroup(): void {
-    const g = this.view.contextMenuGroup();
+    const g = this.view.menuSubject()?.group;
     if (!g) return;
     this.openEditGroup(g);
   }
   /** New entry that is an exact copy of the right-clicked entry (same day + group). */
   async duplicateEntry(): Promise<void> {
-    const e = this.view.contextMenuEntry();
+    const e = this.view.menuSubject()?.entry;
     if (!e) return;
     await this.ledger.add({
       description: e.description,
@@ -322,44 +322,30 @@ export class EntryList {
   }
 
   /** "Log to Jira" (ticket 03) / "Re-log to Jira" (ticket 04): guarded by
-   *  JiraSyncService — the label depends on the group's sync state, so a
-   *  multi-entry group and its rows never disagree. */
+   *  JiraSyncService. Both menus read the GROUP's sync state — an entry row
+   *  logs its whole group — so a multi-entry group and its rows never
+   *  disagree. */
   readonly logToJiraLabel = computed(() => {
-    const e = this.view.contextMenuEntry();
-    if (!e) return "Log to Jira";
-    const group = this.findGroupForEntry(e);
-    return group && groupSyncState(group) !== "unsynced"
-      ? "Re-log to Jira"
-      : "Log to Jira";
+    const group = this.menuGroup();
+    return group ? ledgerSubject(group).logToJiraLabel : "Log to Jira";
   });
   logToJira(): void {
-    const e = this.view.contextMenuEntry();
-    if (!e) return;
-    const group = this.findGroupForEntry(e);
+    const s = this.view.menuSubject();
+    if (!s) return;
+    const group = this.findGroupForEntry(s.entries[0]);
     if (group && group.entries.length > 1) {
       void this.jiraSync.openJiraSyncGroup(group);
     } else {
-      void this.jiraSync.openJiraSync(e);
+      void this.jiraSync.openJiraSync(s.entries[0]);
     }
   }
 
-  /** Group-level "Log to Jira" label (for the group row context menu). */
-  readonly groupLogToJiraLabel = computed(() => {
-    const g = this.view.contextMenuGroup();
-    if (!g) return "Log to Jira";
-    return groupSyncState(g) !== "unsynced" ? "Re-log to Jira" : "Log to Jira";
-  });
-  groupLogToJira(): void {
-    const g = this.view.contextMenuGroup();
-    if (!g) return;
-    void this.jiraSync.openJiraSyncGroup(g);
-  }
-  onGroupJiraKeyHintHoverEnter(event: MouseEvent): void {
-    if (this.view.groupMenuHasJiraKey()) return;
-    const popover = this.jiraKeyHintPopover();
-    if (!popover) return;
-    popover.setOrigin(event.currentTarget as HTMLElement);
-    popover.open();
+  /** The group the open context menu acts on: the row's own group, or the
+   *  group holding the right-clicked entry. */
+  private menuGroup(): EntryGroup | null {
+    const s = this.view.menuSubject();
+    if (!s) return null;
+    return s.group ?? this.findGroupForEntry(s.entries[0]);
   }
 
   /** Find the group that contains the given entry, or null. */
@@ -375,7 +361,7 @@ export class EntryList {
   /** Hovering the disabled "Log to Jira" item opens the hint popover, anchored
    *  to the item itself. */
   onJiraKeyHintHoverEnter(event: MouseEvent): void {
-    if (this.view.menuEntryHasJiraKey()) return;
+    if (this.view.menuSubject()?.hasJiraKey) return;
     const popover = this.jiraKeyHintPopover();
     if (!popover) return;
     popover.setOrigin(event.currentTarget as HTMLElement);
@@ -401,18 +387,12 @@ export class EntryList {
       })
       .finally(() => this.view.endDelete());
   }
-  /** Delete the armed target: the whole group if a group menu was opened, else one entry. */
+  /** Delete the armed target: every entry of the row's group, or the row's entry. */
   private async performDelete(): Promise<void> {
-    const g = this.view.contextMenuGroup();
-    if (g) {
-      await this.ledger.remove(g.entries.map((e) => e.id));
-      this.view.contextMenuGroup.set(null);
-      return;
-    }
-    const e = this.view.contextMenuEntry();
-    if (!e) return;
-    await this.ledger.remove([e.id]);
-    this.view.contextMenuEntry.set(null);
+    const s = this.view.menuSubject();
+    if (!s) return;
+    await this.ledger.remove(s.ids);
+    this.view.contextMenu.set(null);
   }
 
   readonly days = computed(() =>

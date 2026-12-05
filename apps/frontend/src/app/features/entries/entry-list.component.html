@@ -219,7 +219,7 @@
               (mouseleave)="onJiraKeyHintHoverLeave()">
               <button
                 hlmDropdownMenuItem
-                [disabled]="!view.menuEntryHasJiraKey()"
+                [disabled]="!view.menuHasJiraKey()"
                 (click)="logToJira()">
                 <ng-icon name="lucideTicket" />
                 {{ logToJiraLabel() }}
@@ -265,14 +265,14 @@
             </button>
             <span
               class="block w-full"
-              (mouseenter)="onGroupJiraKeyHintHoverEnter($event)"
+              (mouseenter)="onJiraKeyHintHoverEnter($event)"
               (mouseleave)="onJiraKeyHintHoverLeave()">
               <button
                 hlmDropdownMenuItem
-                [disabled]="!view.groupMenuHasJiraKey()"
-                (click)="groupLogToJira()">
+                [disabled]="!view.menuHasJiraKey()"
+                (click)="logToJira()">
                 <ng-icon name="lucideTicket" />
-                {{ groupLogToJiraLabel() }}
+                {{ logToJiraLabel() }}
               </button>
             </span>
             <hlm-dropdown-menu-separator />
@@ -363,7 +363,7 @@
                         view.contextMenuActiveKey() === g.key ? '' : null
                       "
                       [hlmContextMenuTrigger]="groupRowMenu"
-                      (contextmenu)="view.openGroupMenu(g)"
+                      (contextmenu)="view.openMenu(g)"
                       (hlmContextMenuClosed)="onContextMenuClosed()">
                       <button
                         class="flex size-7 shrink-0 items-center justify-center rounded border text-xs tabular-nums transition-colors"
@@ -434,7 +434,7 @@
                               view.contextMenuActiveKey() === e.id ? '' : null
                             "
                             [hlmContextMenuTrigger]="entryMenu"
-                            (contextmenu)="view.openEntryMenu(e)"
+                            (contextmenu)="view.openMenu(e)"
                             (hlmContextMenuClosed)="onContextMenuClosed()">
                             <app-inline-entry-editor
                               [subject]="e"
@@ -496,7 +496,7 @@
                         : null
                     "
                     [hlmContextMenuTrigger]="entryMenu"
-                    (contextmenu)="view.openEntryMenu(g.entries[0])"
+                    (contextmenu)="view.openMenu(g.entries[0])"
                     (hlmContextMenuClosed)="onContextMenuClosed()">
                     <app-inline-entry-editor
                       [subject]="g.entries[0]"
