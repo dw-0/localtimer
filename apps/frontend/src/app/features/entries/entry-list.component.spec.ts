@@ -713,6 +713,45 @@ describe("EntryList", () => {
     errorSpy.mockRestore();
   });
 
+  it("a chip edit marks the synced group out of date (the group path invalidates too)", async () => {
+    await exec.execute(
+      "INSERT OR IGNORE INTO projects (name, color) VALUES (?, ?)",
+      ["ACME", "#22c55e"],
+    );
+    const p = await exec.select<{ id: number }>(
+      "SELECT id FROM projects WHERE name = ?",
+      ["ACME"],
+    );
+    await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800);
+    await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800);
+    const ids = store.entries().map((e) => e.id);
+    await TestBed.inject(EntriesService).markGroupSynced(ids, {
+      issueKey: "TPROJ-1",
+      worklogId: "wl-1",
+      issueId: "10",
+      syncedAt: toLocalIso(new Date()),
+    });
+    // A known older stamp: the wall-clock stamp could land in the same second.
+    for (const id of ids) {
+      await exec.execute(
+        "UPDATE time_entries SET updated_at = ? WHERE id = ?",
+        ["2020-01-01T00:00:00+01:00", id],
+      );
+    }
+    const fixture = await createList();
+    const c = fixture.componentInstance;
+    c.setContextMenuEntry(store.entries()[0]);
+    c.setEntryProject(p[0].id);
+    await flush();
+    const rows = await exec.select<{ updated_at: string | null }>(
+      `SELECT updated_at FROM time_entries WHERE id IN (${ids.map(() => "?").join(",")})`,
+      ids,
+    );
+    for (const r of rows) {
+      expect(r.updated_at).not.toBe("2020-01-01T00:00:00+01:00");
+    }
+  });
+
   it("the group context menu targets every entry of the group (project/tag/delete)", async () => {
     await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800);
     await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800);

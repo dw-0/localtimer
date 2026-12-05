@@ -881,6 +881,46 @@ describe("EntriesService updated_at stamping (ticket 04)", () => {
     }
   });
 
+  it("invalidateSyncedGroup stamps the whole synced group, not just the edited entry", async () => {
+    const [a, b] = await Promise.all(
+      ["a", "b"].map((d) =>
+        entries.create({
+          description: d,
+          startedAt: at("2026-10-02", "09:00"),
+          duration: 60,
+        }),
+      ),
+    );
+    await entries.markGroupSynced([a.id, b.id], {
+      issueKey: "TPROJ-6023",
+      worklogId: "wl-987",
+      issueId: "10450",
+      syncedAt: at("2026-10-02", "10:00"),
+    });
+    // A known older stamp: the wall-clock stamp could land in the same second.
+    for (const id of [a.id, b.id]) {
+      await exec.execute(
+        "UPDATE time_entries SET updated_at = ? WHERE id = ?",
+        ["2020-01-01T00:00:00+01:00", id],
+      );
+    }
+    await entries.invalidateSyncedGroup([a.id]);
+    // b keeps the worklog, so it is out of date too.
+    expect(await rawUpdatedAt(a.id)).not.toBe("2020-01-01T00:00:00+01:00");
+    expect(await rawUpdatedAt(b.id)).not.toBe("2020-01-01T00:00:00+01:00");
+  });
+
+  it("invalidateSyncedGroup is a no-op for an unsynced group", async () => {
+    const e = await entries.create({
+      description: "t",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+    });
+    const before = await rawUpdatedAt(e.id);
+    await entries.invalidateSyncedGroup([e.id]);
+    expect(await rawUpdatedAt(e.id)).toBe(before);
+  });
+
   it("markSynced and clearSync never touch updated_at (sync is not an edit)", async () => {
     const e = await entries.create({
       description: "t",

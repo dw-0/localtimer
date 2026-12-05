@@ -21,7 +21,6 @@ import {
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { TimeEntry } from "../../../data/domain";
-import { EntriesService } from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
 import {
   dayLabel,
@@ -35,6 +34,7 @@ import {
 } from "../../core/time";
 import { safeRun } from "../../shared/errors";
 import { EntryEditDialog } from "../entries/entry-edit-dialog.component";
+import { LedgerCommitService } from "../entries/ledger-commit.service";
 import { AppSettings } from "../settings/app-settings";
 import {
   blockText,
@@ -75,7 +75,7 @@ export class TimelineWeekGrid {
   readonly variantChange = output<TimelineVariant>();
   readonly store = inject(TimeStore);
   readonly s = inject(AppSettings);
-  private readonly entries = inject(EntriesService);
+  private readonly ledger = inject(LedgerCommitService);
   private readonly dialog = inject(HlmDialogService);
   /** Vertical drag/resize state; the template renders from `drag.preview`. */
   readonly drag = new TimelineDrag();
@@ -243,13 +243,10 @@ export class TimelineWeekGrid {
       0,
     );
     safeRun("Failed to move entry", () =>
-      (async () => {
-        await this.entries.update(entry.id, {
-          startedAt: toLocalIso(start),
-          duration: endSec - startSec,
-        });
-        await this.store.refresh();
-      })(),
+      this.ledger.edit(entry.id, {
+        startedAt: toLocalIso(start),
+        duration: endSec - startSec,
+      }),
     );
   }
 

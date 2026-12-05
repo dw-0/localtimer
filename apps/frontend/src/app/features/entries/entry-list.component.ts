@@ -56,7 +56,6 @@ import {
   projectTotalsForDay,
   TimeEntry,
 } from "../../../data/domain";
-import { EntriesService } from "../../../data/entries.service";
 import {
   displayBilledTotal,
   isStale,
@@ -76,6 +75,7 @@ import { EntryEditDialog } from "./entry-edit-dialog.component";
 import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
 import { InlineEntryEditor } from "./inline-entry-editor.component";
 import { JiraSyncService } from "./jira-sync.service";
+import { LedgerCommitService } from "./ledger-commit.service";
 import { HlmDropdownMenuItemKeepOpen } from "./menu-item-keep-open.directive";
 import { ProjectDayDialog } from "./project-day-dialog.component";
 
@@ -179,7 +179,7 @@ export interface RefTarget {
 export class EntryList {
   readonly store = inject(TimeStore);
   private readonly settings = inject(AppSettings);
-  private readonly entries = inject(EntriesService);
+  private readonly ledger = inject(LedgerCommitService);
   private readonly dialog = inject(HlmDialogService);
   private readonly timer = inject(Timer);
   private readonly jiraSync = inject(JiraSyncService);
@@ -290,11 +290,7 @@ export class EntryList {
   setEntryProject(projectId: number | null): void {
     const t = this.refTarget();
     if (!t || t.projectId === projectId) return;
-    safeRun("Update failed", () =>
-      this.entries
-        .updateGroup(t.ids, { projectId })
-        .then(() => this.store.refresh()),
-    );
+    safeRun("Update failed", () => this.ledger.editGroup(t.ids, { projectId }));
   }
 
   /** Toggle one tag on the target. The toggle re-keys the row's group,
@@ -306,22 +302,16 @@ export class EntryList {
     const tagIds = has
       ? t.tagIds.filter((id) => id !== tagId)
       : [...t.tagIds, tagId];
-    safeRun("Update failed", () =>
-      this.entries
-        .updateGroup(t.ids, { tagIds })
-        .then(() => this.store.refresh()),
-    );
+    safeRun("Update failed", () => this.ledger.editGroup(t.ids, { tagIds }));
   }
 
   /** The chip's × removes that tag from the row's entry (or every group entry). */
   removeTagFrom(target: RefTarget, tagId: number): void {
     if (!target.tagIds.includes(tagId)) return;
     safeRun("Update failed", () =>
-      this.entries
-        .updateGroup(target.ids, {
-          tagIds: target.tagIds.filter((id) => id !== tagId),
-        })
-        .then(() => this.store.refresh()),
+      this.ledger.editGroup(target.ids, {
+        tagIds: target.tagIds.filter((id) => id !== tagId),
+      }),
     );
   }
 
@@ -329,9 +319,7 @@ export class EntryList {
   removeProjectFrom(target: RefTarget): void {
     if (target.projectId === null) return;
     safeRun("Update failed", () =>
-      this.entries
-        .updateGroup(target.ids, { projectId: null })
-        .then(() => this.store.refresh()),
+      this.ledger.editGroup(target.ids, { projectId: null }),
     );
   }
 
@@ -343,8 +331,7 @@ export class EntryList {
       context: {
         kind: "projects",
         onCreated: async (id: number) => {
-          await this.entries.updateGroup(t.ids, { projectId: id });
-          await this.store.refresh();
+          await this.ledger.editGroup(t.ids, { projectId: id });
         },
       },
       contentClass: "sm:max-w-xs",
@@ -360,11 +347,13 @@ export class EntryList {
         kind: "tags",
         onCreated: async (id: number) => {
           if (!t.tagIds.includes(id)) {
-            await this.entries.updateGroup(t.ids, {
+            await this.ledger.editGroup(t.ids, {
               tagIds: [...t.tagIds, id],
             });
+          } else {
+            // the created tag must still reach the store, tag row or not
+            await this.store.refresh();
           }
-          await this.store.refresh();
         },
       },
       contentClass: "sm:max-w-xs",
@@ -388,7 +377,7 @@ export class EntryList {
   async duplicateEntry(): Promise<void> {
     const e = this.contextMenuEntry();
     if (!e) return;
-    await this.entries.create({
+    await this.ledger.add({
       description: e.description,
       startedAt: e.startedAt,
       duration: e.duration,
@@ -396,7 +385,6 @@ export class EntryList {
       tagIds: e.tagIds,
       jiraKey: e.jiraKey,
     });
-    await this.store.refresh();
   }
 
   /** "Log to Jira" (ticket 03) / "Re-log to Jira" (ticket 04): guarded by
@@ -507,21 +495,14 @@ export class EntryList {
   private async performDelete(): Promise<void> {
     const g = this.contextMenuGroup();
     if (g) {
-      const ids = g.entries.map((e) => e.id);
-      const ok = await this.jiraSync.guardedDelete(ids, () =>
-        this.entries.deleteGroup(ids),
-      );
+      await this.ledger.remove(g.entries.map((e) => e.id));
       this.contextMenuGroup.set(null);
-      if (ok) await this.store.refresh();
       return;
     }
     const e = this.contextMenuEntry();
     if (!e) return;
-    const ok = await this.jiraSync.guardedDelete([e.id], () =>
-      this.entries.remove(e.id),
-    );
+    await this.ledger.remove([e.id]);
     this.contextMenuEntry.set(null);
-    if (ok) await this.store.refresh();
   }
 
   readonly days = computed(() =>

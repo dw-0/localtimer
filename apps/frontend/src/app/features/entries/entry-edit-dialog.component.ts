@@ -20,7 +20,6 @@ import { HlmInputGroupImports } from "@spartan-ng/helm/input-group";
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
 import { TimeEntry, jiraOutOfDate, jiraSynced } from "../../../data/domain";
-import { EntriesService } from "../../../data/entries.service";
 import { HistoryStore } from "../../../data/history-store";
 import { isValidJiraKey } from "../../../data/jira-key";
 import { JiraKeyField } from "../../../data/jira-key-field";
@@ -53,6 +52,7 @@ import { TagPicker } from "../tags/tag-picker.component";
 import { type Suggestion } from "../timer/description-suggestions";
 import { type KeySuggestion } from "../timer/jira-key-suggestions";
 import { JiraSyncService } from "./jira-sync.service";
+import { LedgerCommitService } from "./ledger-commit.service";
 
 /**
  * What the opener passes to the dialog: with `entry` it edits that entry;
@@ -100,7 +100,7 @@ export interface EntryEditContext {
 export class EntryEditDialog {
   private readonly ref = inject(BrnDialogRef<void>);
   readonly ctx = injectBrnDialogContext<EntryEditContext>();
-  private readonly entries = inject(EntriesService);
+  private readonly ledger = inject(LedgerCommitService);
   readonly store = inject(TimeStore);
   readonly historyStore = inject(HistoryStore);
   private readonly settings = inject(AppSettings);
@@ -398,11 +398,10 @@ export class EntryEditDialog {
     };
     try {
       if (this.entry !== undefined) {
-        await this.entries.update(this.entry.id, fields);
+        await this.ledger.edit(this.entry.id, fields);
       } else {
-        await this.entries.create(fields);
+        await this.ledger.add(fields);
       }
-      await this.store.refresh();
     } catch (err) {
       // the dialog stays open on failure; the toast is the user-visible cue
       reportFailure("Save failed", err);
@@ -415,11 +414,8 @@ export class EntryEditDialog {
     if (this.entry === undefined) return;
     const id = this.entry.id;
     try {
-      const ok = await this.jiraSync.guardedDelete([id], () =>
-        this.entries.remove(id),
-      );
+      const ok = await this.ledger.remove([id]);
       if (ok) {
-        await this.store.refresh();
         this.ref.close();
         return;
       }

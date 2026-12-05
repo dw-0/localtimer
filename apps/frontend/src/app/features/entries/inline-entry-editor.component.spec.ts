@@ -1,11 +1,11 @@
 import { signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { EntryGroup, TimeEntry } from "../../../data/domain";
-import { EntriesService } from "../../../data/entries.service";
 import { HistoryStore } from "../../../data/history-store";
 import { TimeStore } from "../../../data/time-store";
 import { AppSettings } from "../settings/app-settings";
 import { InlineEntryEditor } from "./inline-entry-editor.component";
+import { LedgerCommitService } from "./ledger-commit.service";
 
 function entry(over: Partial<TimeEntry> & { id: number }): TimeEntry {
   return {
@@ -88,7 +88,7 @@ describe("InlineEntryEditor group sync badge", () => {
           provide: HistoryStore,
           useValue: { suggestionHistory: () => [], keyHistory: () => [] },
         },
-        { provide: EntriesService, useValue: {} },
+        { provide: LedgerCommitService, useValue: {} },
       ],
     }).compileComponents();
   });

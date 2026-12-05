@@ -28,7 +28,6 @@ import {
   jiraOutOfDate,
   jiraSynced,
 } from "../../../data/domain";
-import { EntriesService } from "../../../data/entries.service";
 import { HistoryStore } from "../../../data/history-store";
 import { isValidJiraKey } from "../../../data/jira-key";
 import {
@@ -53,6 +52,7 @@ import { AppSettings } from "../settings/app-settings";
 import { type Suggestion } from "../timer/description-suggestions";
 import { type KeySuggestion } from "../timer/jira-key-suggestions";
 import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
+import { LedgerCommitService } from "./ledger-commit.service";
 
 /**
  * One inline row editor for a single entry (or a multi-entry group row):
@@ -308,7 +308,7 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
 })
 export class InlineEntryEditor {
   private readonly injector = inject(Injector);
-  private readonly entries = inject(EntriesService);
+  private readonly ledger = inject(LedgerCommitService);
   readonly store = inject(TimeStore);
   readonly historyStore = inject(HistoryStore);
   private readonly settings = inject(AppSettings);
@@ -507,8 +507,7 @@ export class InlineEntryEditor {
     this.keyEditEnd.emit();
     const raw = picked ?? this.keyText();
     if (raw === this.keyOriginal()) return;
-    await this.entries.updateGroup(this.ids(), { jiraKey: raw });
-    await this.store.refresh();
+    await this.ledger.editGroup(this.ids(), { jiraKey: raw });
     this.changed.emit();
   }
 
@@ -584,14 +583,13 @@ export class InlineEntryEditor {
       adoptJiraKey === undefined
     )
       return;
-    await this.entries.updateGroup(this.ids(), {
+    await this.ledger.editGroup(this.ids(), {
       description: v,
       ...(adoptJiraKey !== undefined ? { jiraKey: adoptJiraKey } : {}),
       ...(picked !== undefined
         ? { projectId: picked.projectId, tagIds: picked.tagIds }
         : {}),
     });
-    await this.store.refresh();
     this.changed.emit();
   }
 
@@ -799,11 +797,10 @@ export class InlineEntryEditor {
       this.timeEditDurSecs() === entry.duration
     )
       return;
-    await this.entries.update(row.id, {
+    await this.ledger.edit(row.id, {
       startedAt,
       duration: this.timeEditDurSecs(),
     });
-    await this.store.refresh();
     this.changed.emit();
   }
 

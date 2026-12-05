@@ -15,7 +15,6 @@ import {
 } from "@spartan-ng/helm/dialog";
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { EntryGroup, TimeEntry, groupSyncState } from "../../../data/domain";
-import { EntriesService } from "../../../data/entries.service";
 import { HistoryStore } from "../../../data/history-store";
 import { isValidJiraKey } from "../../../data/jira-key";
 import { JiraKeyField } from "../../../data/jira-key-field";
@@ -41,6 +40,7 @@ import { TagPicker } from "../tags/tag-picker.component";
 import { type Suggestion } from "../timer/description-suggestions";
 import { type KeySuggestion } from "../timer/jira-key-suggestions";
 import { JiraSyncService } from "./jira-sync.service";
+import { LedgerCommitService } from "./ledger-commit.service";
 
 /** What the opener (group row in the entry list) passes to the dialog. */
 export interface EntryGroupEditContext {
@@ -84,7 +84,7 @@ export interface EntryGroupEditContext {
 export class EntryGroupEditDialog {
   private readonly ref = inject(BrnDialogRef<void>);
   readonly ctx = injectBrnDialogContext<EntryGroupEditContext>();
-  private readonly entries = inject(EntriesService);
+  private readonly ledger = inject(LedgerCommitService);
   readonly store = inject(TimeStore);
   readonly historyStore = inject(HistoryStore);
   private readonly jiraSync = inject(JiraSyncService);
@@ -202,7 +202,7 @@ export class EntryGroupEditDialog {
   async save(): Promise<void> {
     const entryIds = this.ctx.group.entries.map((e) => e.id);
     try {
-      await this.entries.updateGroup(entryIds, {
+      await this.ledger.editGroup(entryIds, {
         description: this.desc(),
         projectId: this.projectId(),
         tagIds: this.tagIds(),
@@ -210,7 +210,6 @@ export class EntryGroupEditDialog {
         // invalid input: the service drops the key, the rest still saves.
         ...(this.jiraMode() ? { jiraKey: this.jiraKey() } : {}),
       });
-      await this.store.refresh();
     } catch (err) {
       // the dialog stays open on failure; the toast is the user-visible cue
       reportFailure("Save failed", err);
@@ -222,11 +221,8 @@ export class EntryGroupEditDialog {
   async confirmDelete(): Promise<void> {
     const entryIds = this.ctx.group.entries.map((e) => e.id);
     try {
-      const ok = await this.jiraSync.guardedDelete(entryIds, () =>
-        this.entries.deleteGroup(entryIds),
-      );
+      const ok = await this.ledger.remove(entryIds);
       if (ok) {
-        await this.store.refresh();
         this.ref.close();
         return;
       }

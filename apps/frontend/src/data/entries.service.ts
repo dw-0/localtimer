@@ -51,6 +51,17 @@ const rowToEntry = (r: EntryRow): TimeEntry => ({
   billedMode: r.billed_mode ?? null,
 });
 
+/** The fields a committed edit may patch; presence (not value) drives the
+ * write, the billed re-stamp and the group-identity change detection. */
+export interface EntryPatch {
+  description?: string;
+  startedAt?: string;
+  duration?: number;
+  projectId?: number | null;
+  tagIds?: number[];
+  jiraKey?: string | null;
+}
+
 /**
  * The save boundary for the key: empty or invalid input is dropped (null),
  * a valid key is UPPERCASE-normalized. Every save path (timer stop, entry
@@ -213,17 +224,7 @@ export class EntriesService {
     return entry;
   }
 
-  async update(
-    id: number,
-    patch: {
-      description?: string;
-      startedAt?: string;
-      duration?: number;
-      projectId?: number | null;
-      tagIds?: number[];
-      jiraKey?: string | null;
-    },
-  ): Promise<void> {
+  async update(id: number, patch: EntryPatch): Promise<void> {
     // Detect group-identity changes: any field that affects the group key.
     const groupIdentityChanged =
       patch.description !== undefined ||
@@ -258,10 +259,12 @@ export class EntriesService {
     // duration) skips the re-stamp; the UPDATE below matches nothing anyway.
     const duration =
       patch.duration ??
-      (await this.exec.select<{ duration: number }>(
-        "SELECT duration FROM time_entries WHERE id = ?",
-        [id],
-      ))[0]?.duration;
+      (
+        await this.exec.select<{ duration: number }>(
+          "SELECT duration FROM time_entries WHERE id = ?",
+          [id],
+        )
+      )[0]?.duration;
     const billedSets: string[] = [];
     const billedParams: SqlParam[] = [];
     if (duration !== undefined) {
@@ -508,6 +511,26 @@ export class EntriesService {
       worklogId: r.worklog_id,
     }));
   }
+  /**
+   * Mark the synced group(s) these entries belong to out of date, after an
+   * edit that changed the group identity (ticket 04). Public seam: the commit
+   * protocol (LedgerCommitService) owns the sequencing, this owns the SQL —
+   * the group edit patches members one by one and cannot evaluate the group
+   * identity as a whole.
+   */
+  async invalidateSyncedGroup(entryIds: number[]): Promise<void> {
+    if (entryIds.length === 0) return;
+    const ph = entryIds.map(() => "?").join(",");
+    const rows = await this.exec.select<{ jira_worklog_id: string }>(
+      `SELECT DISTINCT jira_worklog_id FROM time_entries
+       WHERE id IN (${ph}) AND jira_worklog_id IS NOT NULL`,
+      entryIds,
+    );
+    for (const r of rows) {
+      await this.stampOutdatedByWorklogId(r.jira_worklog_id);
+    }
+  }
+
   /** Stamp updatedAt on all entries sharing the given worklog ID, marking them out of date. */
   private async stampOutdatedByWorklogId(worklogId: string): Promise<void> {
     const now = toLocalIso(new Date());
