@@ -32,6 +32,7 @@ import {
   type RoundingRate,
 } from "../../../data/rounding";
 import { RoundingService } from "../../../data/rounding.service";
+import { HistoryStore } from "../../../data/history-store";
 import { TimeStore, lastEntryEndForDay } from "../../../data/time-store";
 import {
   clock,
@@ -103,6 +104,7 @@ export class EntryEditDialog {
   readonly ctx = injectBrnDialogContext<EntryEditContext>();
   private readonly entries = inject(EntriesService);
   readonly store = inject(TimeStore);
+  readonly historyStore = inject(HistoryStore);
   private readonly settings = inject(AppSettings);
   private readonly jiraSync = inject(JiraSyncService);
   private readonly jira = inject(JiraService);

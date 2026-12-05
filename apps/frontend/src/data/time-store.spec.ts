@@ -331,15 +331,4 @@ describe("TimeStore windowed loading", () => {
     ]);
     expect(store.oldestLoadedDay()).toBe(rangeStart(1));
   });
-
-  it("refresh populates suggestionHistory with full-history pairs, newest first", async () => {
-    const { store, exec } = await setup();
-    await seed(exec, "ancient", WINDOW_DAYS * 2 + 10);
-    await seed(exec, "recent", 1);
-    await store.refresh();
-    expect(store.suggestionHistory().map((e) => e.description)).toEqual([
-      "recent",
-      "ancient",
-    ]);
-  });
 });

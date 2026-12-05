@@ -79,7 +79,7 @@
           #keySuggestion
           [text]="jiraKey()"
           (textChange)="onJiraKeyInput($event)"
-          [history]="keyHistory()"
+          [history]="historyStore.keyHistory()"
           [limit]="5"
           [invalid]="jiraKeyInvalid()"
           [inputClass]="keyInputClass()"
@@ -100,7 +100,7 @@
         #descSuggestion
         [text]="timer.description()"
         (textChange)="timer.setDescription($event)"
-        [history]="history()"
+        [history]="historyStore.suggestionHistory()"
         [showJiraKey]="jiraMode()"
         [placeholder]="running() ? 'no description ...' : 'Description'"
         [inputClass]="descInputClass()"

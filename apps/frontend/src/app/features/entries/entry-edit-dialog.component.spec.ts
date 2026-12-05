@@ -5,6 +5,7 @@ import { BrnDialogRef } from "@spartan-ng/brain/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { type TimeEntry } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
+import { HistoryStore } from "../../../data/history-store";
 import { EXECUTOR } from "../../../data/executor";
 import { JiraService } from "../../../data/jira.service";
 import { RoundingService } from "../../../data/rounding.service";
@@ -50,9 +51,14 @@ async function host(e: TimeEntry): Promise<EntryEditDialog> {
         provide: TimeStore,
         useValue: {
           entries: signal([e]),
+          refresh: jest.fn(),
+        },
+      },
+      {
+        provide: HistoryStore,
+        useValue: {
           suggestionHistory: signal([]),
           keyHistory: signal([]),
-          refresh: jest.fn(),
         },
       },
       {

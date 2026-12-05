@@ -2,6 +2,7 @@ import { signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { EntryGroup, TimeEntry } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
+import { HistoryStore } from "../../../data/history-store";
 import { TimeStore } from "../../../data/time-store";
 import { AppSettings } from "../settings/app-settings";
 import { InlineEntryEditor } from "./inline-entry-editor.component";
@@ -82,8 +83,9 @@ describe("InlineEntryEditor group sync badge", () => {
             roundingMode: () => "nearest",
           },
         },
+        { provide: TimeStore, useValue: {} },
         {
-          provide: TimeStore,
+          provide: HistoryStore,
           useValue: { suggestionHistory: () => [], keyHistory: () => [] },
         },
         { provide: EntriesService, useValue: {} },

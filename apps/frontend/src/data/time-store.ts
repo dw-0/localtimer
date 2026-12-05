@@ -35,10 +35,6 @@ export class TimeStore {
   readonly loadingOlder = signal(false);
   /** Whether the DB has any entries at all (the loaded window may be empty). */
   readonly hasEntries = signal(false);
-  /** Newest entry per (description, project) pair, full history — autocomplete source. */
-  readonly suggestionHistory = signal<TimeEntry[]>([]);
-  /** Newest entry per non-empty Jira key, full history — key autocomplete source. */
-  readonly keyHistory = signal<TimeEntry[]>([]);
 
   private readonly tagIndex = computed(
     () => new Map(this.tags().map((t) => [t.id, t])),
@@ -116,16 +112,13 @@ export class TimeStore {
     const id = ++this.loadId;
     const fromDay =
       this.oldestLoadedDay() ?? dayShift(dayOf(new Date()), -(WINDOW_DAYS - 1));
-    const [entries, tags, projects, older, anyEntry, history, keyHistory] =
-      await Promise.all([
-        this.entriesService.listRange(fromDay),
-        this.tagsService.list(),
-        this.projectsService.list(),
-        this.entriesService.hasOlder(fromDay),
-        this.entriesService.hasAny(),
-        this.entriesService.suggestionHistory(),
-        this.entriesService.keyHistory(),
-      ]);
+    const [entries, tags, projects, older, anyEntry] = await Promise.all([
+      this.entriesService.listRange(fromDay),
+      this.tagsService.list(),
+      this.projectsService.list(),
+      this.entriesService.hasOlder(fromDay),
+      this.entriesService.hasAny(),
+    ]);
     if (id !== this.loadId) return;
     this.entries.set(entries);
     this.tags.set(tags);
@@ -135,8 +128,6 @@ export class TimeStore {
     this.oldestLoadedDay.set(fromDay);
     this.hasOlder.set(older);
     this.hasEntries.set(anyEntry);
-    this.suggestionHistory.set(history);
-    this.keyHistory.set(keyHistory);
   }
 
   /**

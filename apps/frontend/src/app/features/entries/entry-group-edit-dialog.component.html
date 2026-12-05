@@ -11,7 +11,7 @@
       <app-desc-suggestion
         [text]="desc()"
         (textChange)="onDescInput($event)"
-        [history]="store.suggestionHistory()"
+        [history]="historyStore.suggestionHistory()"
         [inputClass]="descInputClass"
         [multiline]="true"
         [showJiraKey]="jiraMode()"
@@ -33,7 +33,7 @@
             class="min-w-0 flex-2"
             [text]="jiraKey()"
             (textChange)="onJiraKeyInput($event)"
-            [history]="store.keyHistory()"
+            [history]="historyStore.keyHistory()"
             [invalid]="jiraKeyInvalid()"
             [inputClass]="keyInputClass"
             ariaLabel="Jira key"

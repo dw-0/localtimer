@@ -35,6 +35,7 @@ import {
   type AssignedIssue,
   type JiraKeyValidation,
 } from "../../../data/jira.service";
+import { HistoryStore } from "../../../data/history-store";
 import { TimeStore } from "../../../data/time-store";
 import {
   dayOf,
@@ -110,6 +111,7 @@ export class TimerHeader {
   readonly viewChange = output<AppView>();
   readonly timer = inject(Timer);
   readonly store = inject(TimeStore);
+  readonly historyStore = inject(HistoryStore);
   private readonly dialog = inject(HlmDialogService);
   private readonly settings = inject(AppSettings);
   private readonly jira = inject(JiraService);
@@ -232,10 +234,6 @@ export class TimerHeader {
   }
   /** elapsed() is ms; the shared formatter takes whole seconds. */
   readonly fmtHms = (ms: number) => durationHms(Math.round(ms / 1000));
-
-  readonly history = this.store.suggestionHistory;
-  /** Key-autocomplete source: deduped by jira_key, so keys survive shared descriptions. */
-  readonly keyHistory = this.store.keyHistory;
 
   // --- the day / week / month total ----------------------------------------
 

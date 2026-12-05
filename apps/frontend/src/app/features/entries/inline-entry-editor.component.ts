@@ -36,6 +36,7 @@ import {
   rateFromSettings,
   type RoundingRate,
 } from "../../../data/rounding";
+import { HistoryStore } from "../../../data/history-store";
 import { TimeStore } from "../../../data/time-store";
 import {
   clock,
@@ -103,7 +104,7 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
           #descSuggestion
           [text]="descText()"
           (textChange)="onDescText($event)"
-          [history]="store.suggestionHistory()"
+          [history]="historyStore.suggestionHistory()"
           ariaLabel="Edit description"
           inputClass="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
           [stopClick]="true"
@@ -118,7 +119,7 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
           #keySuggestion
           [text]="keyText()"
           (textChange)="onKeyText($event)"
-          [history]="store.keyHistory()"
+          [history]="historyStore.keyHistory()"
           [invalid]="keyInvalid()"
           inputClass="w-full rounded border border-border bg-background px-1 py-0.5 text-sm text-foreground"
           ariaLabel="Jira key"
@@ -308,6 +309,7 @@ export class InlineEntryEditor {
   private readonly injector = inject(Injector);
   private readonly entries = inject(EntriesService);
   readonly store = inject(TimeStore);
+  readonly historyStore = inject(HistoryStore);
   private readonly settings = inject(AppSettings);
 
   /** The current rate derived from the settings signals (null when off). */
