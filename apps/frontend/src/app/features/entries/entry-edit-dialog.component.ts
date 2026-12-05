@@ -21,6 +21,7 @@ import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
 import { TimeEntry, jiraOutOfDate, jiraSynced } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
+import { HistoryStore } from "../../../data/history-store";
 import { isValidJiraKey } from "../../../data/jira-key";
 import {
   JiraService,
@@ -32,7 +33,6 @@ import {
   type RoundingRate,
 } from "../../../data/rounding";
 import { RoundingService } from "../../../data/rounding.service";
-import { HistoryStore } from "../../../data/history-store";
 import { TimeStore, lastEntryEndForDay } from "../../../data/time-store";
 import {
   clock,
@@ -376,7 +376,12 @@ export class EntryEditDialog {
     // interpret the typed time on the stable end day; retimeEndSeconds rolls
     // it forward one day when the time lands before the start, but the roll
     // does not change editEndDay, so it doesn't stick across keystrokes
-    const secs = retimeEndSeconds(this.start(), this.editEndDay(), +m[1], +m[2]);
+    const secs = retimeEndSeconds(
+      this.start(),
+      this.editEndDay(),
+      +m[1],
+      +m[2],
+    );
     this.durSecs.set(secs);
     this.durText.set(durationHms(secs));
   }

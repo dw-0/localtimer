@@ -14,12 +14,9 @@ import {
   HlmDialogTitle,
 } from "@spartan-ng/helm/dialog";
 import { HlmLabel } from "@spartan-ng/helm/label";
-import {
-  EntryGroup,
-  TimeEntry,
-  groupSyncState,
-} from "../../../data/domain";
+import { EntryGroup, TimeEntry, groupSyncState } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
+import { HistoryStore } from "../../../data/history-store";
 import { isValidJiraKey } from "../../../data/jira-key";
 import {
   JiraService,
@@ -32,7 +29,6 @@ import {
   type RoundingRate,
 } from "../../../data/rounding";
 import { RoundingService } from "../../../data/rounding.service";
-import { HistoryStore } from "../../../data/history-store";
 import { TimeStore } from "../../../data/time-store";
 import { durationHm, durationHms } from "../../core/time";
 import {

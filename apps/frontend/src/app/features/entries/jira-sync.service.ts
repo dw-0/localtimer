@@ -407,7 +407,7 @@ export class JiraSyncService {
       const sync = jiraSyncRecord(rep);
       const key = sync
         ? sync.issueKey
-        : normalizeJiraKey(group.entries[0].jiraKey) ?? "";
+        : (normalizeJiraKey(group.entries[0].jiraKey) ?? "");
       try {
         await run.unit(key, sync ? "update" : "create", async () => {
           if (sync) {
@@ -551,7 +551,11 @@ export class JiraSyncService {
     let recovery = false;
     for (;;) {
       const ref = this.dialog.open(JiraRelogDialog, {
-        context: { entry: rep, recovery, billedSeconds: billedTotalForJira(group.entries) },
+        context: {
+          entry: rep,
+          recovery,
+          billedSeconds: billedTotalForJira(group.entries),
+        },
       });
       const result = (await firstValueFrom(ref.closed$)) as
         JiraRelogResult | undefined;
@@ -581,7 +585,9 @@ export class JiraSyncService {
     await this.beginRun(1).unit(key, "create", () =>
       this.sendUnit(group, key, opts.comment),
     );
-    toast.success(`Logged ${durationHms(billedTotalForJira(group.entries))} to ${key}`);
+    toast.success(
+      `Logged ${durationHms(billedTotalForJira(group.entries))} to ${key}`,
+    );
   }
 
   /**
@@ -703,7 +709,11 @@ export class JiraSyncService {
     let recovery = false;
     for (;;) {
       const ref = this.dialog.open(JiraRelogDialog, {
-        context: { entry, recovery, billedSeconds: billedTotalForJira([entry]) },
+        context: {
+          entry,
+          recovery,
+          billedSeconds: billedTotalForJira([entry]),
+        },
       });
       const result = (await firstValueFrom(ref.closed$)) as
         JiraRelogResult | undefined;

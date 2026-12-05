@@ -241,7 +241,9 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     expect(dialog.open).toHaveBeenCalledTimes(1);
     const ctx = openContext(0);
     expect(ctx.day).toMatchObject({ day: "2026-01-01" });
-    expect(ctx.classification.units.map((u: any) => u.group.key)).toEqual(["a"]);
+    expect(ctx.classification.units.map((u: any) => u.group.key)).toEqual([
+      "a",
+    ]);
     expect(ctx.classification.units[0].state).toBe("unsynced");
     expect(jira.addWorklog).not.toHaveBeenCalled();
     expect(entries.markGroupSynced).not.toHaveBeenCalled();
@@ -353,7 +355,10 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     jira.updateWorklog
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce({ kind: "worklogNotFound", message: "gone" });
-    jira.addWorklog.mockResolvedValueOnce({ worklogId: "wl-new", issueId: "iss-new" });
+    jira.addWorklog.mockResolvedValueOnce({
+      worklogId: "wl-new",
+      issueId: "iss-new",
+    });
     const results = await svc.relogDayUnits([g1, g2]);
     expect(jira.updateWorklog).toHaveBeenCalledTimes(2);
     expect(jira.updateWorklog).toHaveBeenCalledWith(
@@ -415,8 +420,16 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     jira.deleteWorklog.mockResolvedValue(undefined);
     const results = await svc.removeDayUnits([g1, g2]);
     expect(jira.deleteWorklog).toHaveBeenCalledTimes(2);
-    expect(jira.deleteWorklog).toHaveBeenCalledWith("https://x", "PROJ-1", "wl-a");
-    expect(jira.deleteWorklog).toHaveBeenCalledWith("https://x", "PROJ-2", "wl-b");
+    expect(jira.deleteWorklog).toHaveBeenCalledWith(
+      "https://x",
+      "PROJ-1",
+      "wl-a",
+    );
+    expect(jira.deleteWorklog).toHaveBeenCalledWith(
+      "https://x",
+      "PROJ-2",
+      "wl-b",
+    );
     // local sync state cleared for both
     expect(entries.clearGroupSync).toHaveBeenCalledTimes(2);
     expect(entries.clearGroupSync).toHaveBeenCalledWith([1]);

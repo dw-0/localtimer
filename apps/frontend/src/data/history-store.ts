@@ -28,9 +28,7 @@ export class HistoryStore {
   readonly suggestionHistory = computed(() => this.descriptions.value() ?? []);
   readonly keyHistory = computed(() => this.keys.value() ?? []);
 
-  private async load(
-    query: () => Promise<TimeEntry[]>,
-  ): Promise<TimeEntry[]> {
+  private async load(query: () => Promise<TimeEntry[]>): Promise<TimeEntry[]> {
     try {
       return await query();
     } catch (err) {

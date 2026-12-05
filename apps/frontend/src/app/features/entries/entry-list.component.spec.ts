@@ -3633,7 +3633,9 @@ describe("EntryList", () => {
   describe("Jira action labels follow the group's sync state", () => {
     type Sync = "none" | "current" | "out-of-date";
 
-    async function seedGroup(rows: { hm: string; sync: Sync }[]): Promise<void> {
+    async function seedGroup(
+      rows: { hm: string; sync: Sync }[],
+    ): Promise<void> {
       for (const r of rows) {
         const id = await seedEntry(
           exec,
@@ -3735,7 +3737,12 @@ describe("EntryList", () => {
 
     /** One day, one keyed group per row set; `key` null renders a keyless group. */
     async function iconFor(
-      rows: { hm: string; description: string; jiraKey: string | null; sync: Sync }[],
+      rows: {
+        hm: string;
+        description: string;
+        jiraKey: string | null;
+        sync: Sync;
+      }[],
     ): Promise<{ icon: string; color: string }> {
       for (const r of rows) {
         const id = await seedEntry(
@@ -3778,8 +3785,18 @@ describe("EntryList", () => {
 
     it("shows the check when every keyed group is synced and current", async () => {
       const { icon, color } = await iconFor([
-        { hm: "09:00", description: "standup", jiraKey: "TPROJ-1", sync: "current" },
-        { hm: "09:30", description: "plan", jiraKey: "TPROJ-2", sync: "current" },
+        {
+          hm: "09:00",
+          description: "standup",
+          jiraKey: "TPROJ-1",
+          sync: "current",
+        },
+        {
+          hm: "09:30",
+          description: "plan",
+          jiraKey: "TPROJ-2",
+          sync: "current",
+        },
       ]);
       expect(icon).toBe("lucideTicketCheck");
       expect(color).toContain("text-green-500");
@@ -3787,7 +3804,12 @@ describe("EntryList", () => {
 
     it("shows the slash when a keyed group is unsynced", async () => {
       const { icon, color } = await iconFor([
-        { hm: "09:00", description: "standup", jiraKey: "TPROJ-1", sync: "none" },
+        {
+          hm: "09:00",
+          description: "standup",
+          jiraKey: "TPROJ-1",
+          sync: "none",
+        },
       ]);
       expect(icon).toBe("lucideTicketSlash");
       expect(color).toContain("text-amber-500");
@@ -3795,7 +3817,12 @@ describe("EntryList", () => {
 
     it("shows the slash when a keyed group is synced but out of date", async () => {
       const { icon, color } = await iconFor([
-        { hm: "09:00", description: "standup", jiraKey: "TPROJ-1", sync: "out-of-date" },
+        {
+          hm: "09:00",
+          description: "standup",
+          jiraKey: "TPROJ-1",
+          sync: "out-of-date",
+        },
       ]);
       expect(icon).toBe("lucideTicketSlash");
       expect(color).toContain("text-amber-500");
@@ -3809,7 +3836,12 @@ describe("EntryList", () => {
           jiraKey: "TPROJ-1",
           sync: "current",
         },
-        { hm: "09:30", description: "standup", jiraKey: "TPROJ-1", sync: "none" },
+        {
+          hm: "09:30",
+          description: "standup",
+          jiraKey: "TPROJ-1",
+          sync: "none",
+        },
       ]);
       expect(icon).toBe("lucideTicketSlash");
     });

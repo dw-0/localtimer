@@ -123,13 +123,11 @@
             class="shrink-0"
             title="Billed time is out of date — recompute"
             aria-label="Billed time is out of date">
-            <ng-icon name="lucideAlertTriangle" class="size-3.5 text-amber-500" />
+            <ng-icon
+              name="lucideAlertTriangle"
+              class="size-3.5 text-amber-500" />
           </span>
-          <button
-            hlmBtn
-            variant="ghost"
-            size="sm"
-            (click)="refreshBilled()">
+          <button hlmBtn variant="ghost" size="sm" (click)="refreshBilled()">
             <ng-icon name="lucideRefreshCw" />
             Refresh billed
           </button>

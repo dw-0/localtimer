@@ -29,6 +29,7 @@ import {
   jiraSynced,
 } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
+import { HistoryStore } from "../../../data/history-store";
 import { isValidJiraKey } from "../../../data/jira-key";
 import {
   displayBilledTotal,
@@ -36,7 +37,6 @@ import {
   rateFromSettings,
   type RoundingRate,
 } from "../../../data/rounding";
-import { HistoryStore } from "../../../data/history-store";
 import { TimeStore } from "../../../data/time-store";
 import {
   clock,
@@ -272,13 +272,15 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
           @if (isStaleEntry(e)) {
             <ng-icon
               name="lucideAlertTriangle"
-              class="size-3.5 shrink-0 text-amber-500 mt-[3.5px]"
+              class="mt-[3.5px] size-3.5 shrink-0 text-amber-500"
               title="Billed time is out of date — recompute"
               aria-label="Billed time is out of date">
             </ng-icon>
           }
           @if (e.billed !== null) {
-            <span class="text-muted-foreground">({{ timeFmtHm(e.billed) }})</span>
+            <span class="text-muted-foreground"
+              >({{ timeFmtHm(e.billed) }})</span
+            >
           }
           {{ timeFmt(e.duration) }}
         </span>
@@ -286,12 +288,11 @@ import { endSeconds, retimeEndSeconds } from "./entry-edit-dialog.component";
     } @else {
       @if (group(); as g) {
         <span
-          class="ml-auto flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-sm text-foreground tabular-nums"
-        >
+          class="ml-auto flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-sm text-foreground tabular-nums">
           @if (groupHasStale(g)) {
             <ng-icon
               name="lucideAlertTriangle"
-              class="size-3.5 shrink-0 text-amber-500 mt-[3.5px]"
+              class="mt-[3.5px] size-3.5 shrink-0 text-amber-500"
               title="Billed time is out of date — recompute"
               aria-label="Billed time is out of date">
             </ng-icon>
@@ -725,7 +726,9 @@ export class InlineEntryEditor {
     const s = this.timeStart();
     const end = this.endDate();
     if (!s || !end) return;
-    this.timeEditEndDay.set(new Date(d.getFullYear(), d.getMonth(), d.getDate()));
+    this.timeEditEndDay.set(
+      new Date(d.getFullYear(), d.getMonth(), d.getDate()),
+    );
     const secs = endSeconds(s, d, end.getHours(), end.getMinutes());
     this.timeEditDurSecs.set(secs);
     this.timeEditDurText.set(durationHms(secs));

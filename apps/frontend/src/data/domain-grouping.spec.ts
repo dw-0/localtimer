@@ -1,13 +1,13 @@
 import {
-  DayGroup,
-  EntryGroup,
-  TimeEntry,
   classifyDayForSync,
+  DayGroup,
   daySyncStatus,
+  EntryGroup,
   entryGroupKey,
   groupedByDay,
   groupSyncState,
   projectTotalsForDay,
+  TimeEntry,
 } from "./domain";
 
 function entry(overrides: Partial<TimeEntry> & { id: number }): TimeEntry {
@@ -313,8 +313,6 @@ describe("projectTotalsForDay", () => {
   });
 });
 
-
-
 describe("groupSyncState (jira-day-sync)", () => {
   function synced(overrides: Partial<TimeEntry> & { id: number }): TimeEntry {
     return entry({
@@ -420,7 +418,11 @@ describe("classifyDayForSync (jira-day-sync)", () => {
     const unsynced = groupOf([entry({ id: 1, jiraKey: "ABC-1" })]);
     const syncedG = groupOf([synced({ id: 2, jiraKey: "ABC-2" })]);
     const outOfDate = groupOf([
-      synced({ id: 3, jiraKey: "ABC-3", updatedAt: "2026-10-02T19:00:00+02:00" }),
+      synced({
+        id: 3,
+        jiraKey: "ABC-3",
+        updatedAt: "2026-10-02T19:00:00+02:00",
+      }),
     ]);
     const noKey = groupOf([entry({ id: 4, jiraKey: null })]);
     const c = classifyDayForSync(dayOf([unsynced, syncedG, outOfDate, noKey]));
@@ -545,10 +547,7 @@ describe("daySyncStatus (jira-day-sync)", () => {
 
   it("is unsynced for a group with mixed member sync, even when its synced members are current", () => {
     const day = dayOf([
-      groupOf([
-        synced({ id: 1, jiraKey: "ABC-1" }),
-        keyed(2, "ABC-1"),
-      ]),
+      groupOf([synced({ id: 1, jiraKey: "ABC-1" }), keyed(2, "ABC-1")]),
     ]);
     expect(daySyncStatus(day)).toBe("unsynced");
   });
