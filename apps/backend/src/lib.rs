@@ -940,8 +940,10 @@ pub mod jira {
         })
     }
     /// The worklog crossing the IPC seam as one value (`WorklogInput` on the
-    /// wire); the module owns its protocol rule, not the caller.
-    #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+    /// wire); the module owns its protocol rule, not the caller. `Serialize`
+    /// exists so the input direction can be pinned in the wire-shape snapshot
+    /// like every other shape — nothing in the app serializes it.
+    #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
     #[serde(rename_all = "camelCase")]
     pub struct WorklogInput {
         pub started: String,
@@ -1173,8 +1175,108 @@ pub mod jira {
         use super::*;
         use std::io::{Read, Write};
         use std::net::{TcpListener, TcpStream};
+        use std::path::PathBuf;
         use std::sync::{Arc, Mutex};
         use std::thread;
+
+        /// Every kind with its static message, as it crosses the seam. The
+        /// list is hand-written (Rust has no reflection); `JiraError::new`'s
+        /// exhaustive match is what turns a new variant into a compile error
+        /// before it can ship unpinned.
+        fn error_kinds_snapshot() -> Vec<serde_json::Value> {
+            use JiraErrorKind::*;
+            [
+                BadBase,
+                NoPat,
+                Keychain,
+                InvalidPat,
+                Forbidden,
+                IssueNotFound,
+                WorklogNotFound,
+                Network,
+                SessionExpired,
+                Server,
+            ]
+            .into_iter()
+            .map(JiraError::new)
+            .map(|error| serde_json::to_value(error).expect("JiraError must serialize"))
+            .collect()
+        }
+
+        /// The IPC wire contract as serialized values, checked against the
+        /// committed snapshot: a renamed field, a dropped
+        /// `rename_all = "camelCase"`, or a reworded error message fails here,
+        /// on the tier that owns the shape, instead of surfacing as a runtime
+        /// deserialize failure. The frontend suite reads the same file.
+        #[test]
+        fn the_wire_shapes_match_the_committed_snapshot() {
+            let issue = SearchIssue {
+                key: "TPROJ-6023".to_string(),
+                summary: Some("Rollout".to_string()),
+                status: Some("To Do".to_string()),
+                created: Some("2026-11-12T09:30:00.000+0100".to_string()),
+                updated: Some("2026-12-01T11:00:00.000+0100".to_string()),
+                issue_type: Some("Task".to_string()),
+                project_key: Some("TPROJ".to_string()),
+                project_name: Some("TPROJ".to_string()),
+            };
+            let actual = serde_json::json!({
+                "patStatus": PatStatus { connected: true, last4: Some("7890".to_string()) },
+                "jiraUser": JiraUser {
+                    name: Some("jdoe".to_string()),
+                    display_name: Some("Doe, Jane".to_string()),
+                    email: None,
+                    time_zone: Some("Europe/Berlin".to_string()),
+                    avatar_url: None,
+                },
+                "issueSummary": IssueSummary {
+                    key: "TPROJ-6023".to_string(),
+                    summary: Some("Rollout".to_string()),
+                    issue_type: Some("Task".to_string()),
+                    status: Some("To Do".to_string()),
+                },
+                "searchIssue": issue,
+                "searchPage": SearchPage {
+                    total: 1,
+                    start_at: 0,
+                    max_results: 25,
+                    issues: vec![issue],
+                },
+                "worklogResult": WorklogResult {
+                    worklog_id: "10001".to_string(),
+                    issue_id: "10000".to_string(),
+                },
+                "worklogInput": WorklogInput {
+                    started: "2026-11-12T09:30:00.000+0100".to_string(),
+                    time_spent_seconds: 5400,
+                    comment: "Scan migration rollout".to_string(),
+                },
+                "jiraErrorKinds": error_kinds_snapshot(),
+            });
+
+            let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("tests")
+                .join("fixtures")
+                .join("wire-shapes.json");
+            let json = std::fs::read_to_string(&path)
+                .expect("wire-shapes.json must be readable");
+            let committed: serde_json::Value = serde_json::from_str(&json)
+                .expect("wire-shapes.json must be valid JSON");
+
+            let actual_shapes = actual.as_object().expect("shapes object");
+            assert_eq!(
+                committed.as_object().expect("shapes object").len(),
+                actual_shapes.len(),
+                "wire-shapes.json gained or lost a shape"
+            );
+            for (shape, value) in actual_shapes {
+                assert_eq!(
+                    committed.get(shape),
+                    Some(value),
+                    "shape {shape} drifted from the Rust structs — update tests/fixtures/wire-shapes.json"
+                );
+            }
+        }
 
         #[test]
         fn save_rejects_empty_pat() {

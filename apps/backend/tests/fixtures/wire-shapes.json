@@ -1,0 +1,97 @@
+{
+  "patStatus": {
+    "connected": true,
+    "last4": "7890"
+  },
+  "jiraUser": {
+    "name": "jdoe",
+    "displayName": "Doe, Jane",
+    "email": null,
+    "timeZone": "Europe/Berlin",
+    "avatarUrl": null
+  },
+  "issueSummary": {
+    "key": "TPROJ-6023",
+    "summary": "Rollout",
+    "issueType": "Task",
+    "status": "To Do"
+  },
+  "searchIssue": {
+    "key": "TPROJ-6023",
+    "summary": "Rollout",
+    "status": "To Do",
+    "created": "2026-11-12T09:30:00.000+0100",
+    "updated": "2026-12-01T11:00:00.000+0100",
+    "issueType": "Task",
+    "projectKey": "TPROJ",
+    "projectName": "TPROJ"
+  },
+  "searchPage": {
+    "total": 1,
+    "startAt": 0,
+    "maxResults": 25,
+    "issues": [
+      {
+        "key": "TPROJ-6023",
+        "summary": "Rollout",
+        "status": "To Do",
+        "created": "2026-11-12T09:30:00.000+0100",
+        "updated": "2026-12-01T11:00:00.000+0100",
+        "issueType": "Task",
+        "projectKey": "TPROJ",
+        "projectName": "TPROJ"
+      }
+    ]
+  },
+  "worklogResult": {
+    "worklogId": "10001",
+    "issueId": "10000"
+  },
+  "worklogInput": {
+    "started": "2026-11-12T09:30:00.000+0100",
+    "timeSpentSeconds": 5400,
+    "comment": "Scan migration rollout"
+  },
+  "jiraErrorKinds": [
+    {
+      "kind": "badBase",
+      "message": "Base URL must start with https://"
+    },
+    {
+      "kind": "noPat",
+      "message": "No token stored — enter a Personal Access Token"
+    },
+    {
+      "kind": "keychain",
+      "message": "Keychain access failed"
+    },
+    {
+      "kind": "invalidPat",
+      "message": "Invalid or expired PAT"
+    },
+    {
+      "kind": "forbidden",
+      "message": "Token lacks permission (needs *browse projects* + *log work*)"
+    },
+    {
+      "kind": "issueNotFound",
+      "message": "Issue not found or no access"
+    },
+    {
+      "kind": "worklogNotFound",
+      "message": "Remote worklog no longer exists"
+    },
+    {
+      "kind": "network",
+      "message": "No connection"
+    },
+    {
+      "kind": "sessionExpired",
+      "message": "Your Jira session may have expired — log in to Jira in your browser, then retry"
+    },
+    {
+      "kind": "server",
+      "message": "Unexpected response from Jira"
+    }
+  ]
+}

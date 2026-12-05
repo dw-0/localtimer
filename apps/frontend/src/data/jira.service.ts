@@ -219,7 +219,8 @@ class NoInstanceError extends Error implements JiraError {
 /**
  * Machine-readable failure kinds, mapped in Rust (design §4.4). This array is
  * the only spelling of the kinds in TS — the type derives from it, and
- * jira-error-taxonomy.spec.ts pins it against the Rust enum:
+ * wire-contract.spec.ts pins it against the Rust enum through the committed
+ * wire-shape snapshot:
  * 401 → invalidPat, 403 → forbidden, 404/issue → issueNotFound,
  * 404/worklog → worklogNotFound (ticket 04), connect/TLS → network, plus
  * the local checks (badBase, noPat, keychain) and everything else (server).
