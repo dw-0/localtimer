@@ -30,7 +30,12 @@ import {
 } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { isValidJiraKey } from "../../../data/jira-key";
-import { isStale, type RoundingRate } from "../../../data/rounding";
+import {
+  displayBilledTotal,
+  isStale,
+  rateFromSettings,
+  type RoundingRate,
+} from "../../../data/rounding";
 import { TimeStore } from "../../../data/time-store";
 import {
   clock,
@@ -306,12 +311,13 @@ export class InlineEntryEditor {
   private readonly settings = inject(AppSettings);
 
   /** The current rate derived from the settings signals (null when off). */
-  readonly currentRate = computed<RoundingRate | null>(() => {
-    if (!this.settings.roundingEnabled()) return null;
-    const inc = this.settings.roundingIncrement();
-    if (!Number.isInteger(inc) || inc <= 0) return null;
-    return { increment: inc, mode: this.settings.roundingMode() };
-  });
+  readonly currentRate = computed<RoundingRate | null>(() =>
+    rateFromSettings(
+      this.settings.roundingEnabled(),
+      this.settings.roundingIncrement(),
+      this.settings.roundingMode(),
+    ),
+  );
 
   /** Whether a single entry's billed snapshot is stale under the current rate. */
   isStaleEntry(e: TimeEntry): boolean {
@@ -320,8 +326,7 @@ export class InlineEntryEditor {
 
   /** The group's billed total, or null when any member has no billed value. */
   groupBilledTotal(g: EntryGroup): number | null {
-    if (g.entries.some((e) => e.billed === null)) return null;
-    return g.entries.reduce((sum, e) => sum + (e.billed ?? 0), 0);
+    return displayBilledTotal(g.entries);
   }
 
   /** Whether any member of the group has a stale billed snapshot. */

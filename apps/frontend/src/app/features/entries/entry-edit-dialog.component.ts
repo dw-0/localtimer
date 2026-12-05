@@ -26,7 +26,11 @@ import {
   JiraService,
   type JiraKeyValidation,
 } from "../../../data/jira.service";
-import { isStale, type RoundingRate } from "../../../data/rounding";
+import {
+  isStale,
+  rateFromSettings,
+  type RoundingRate,
+} from "../../../data/rounding";
 import { RoundingService } from "../../../data/rounding.service";
 import { TimeStore, lastEntryEndForDay } from "../../../data/time-store";
 import {
@@ -108,12 +112,13 @@ export class EntryEditDialog {
   readonly isEdit = this.ctx.entry !== undefined;
 
   /** The current rate derived from the settings signals (null when off). */
-  readonly currentRate = computed<RoundingRate | null>(() => {
-    if (!this.settings.roundingEnabled()) return null;
-    const inc = this.settings.roundingIncrement();
-    if (!Number.isInteger(inc) || inc <= 0) return null;
-    return { increment: inc, mode: this.settings.roundingMode() };
-  });
+  readonly currentRate = computed<RoundingRate | null>(() =>
+    rateFromSettings(
+      this.settings.roundingEnabled(),
+      this.settings.roundingIncrement(),
+      this.settings.roundingMode(),
+    ),
+  );
 
   /** The entry as it lives in the store (so a recompute + refresh updates it). */
   readonly liveEntry = computed<TimeEntry | null>(() => {

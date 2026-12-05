@@ -49,6 +49,45 @@ export interface RoundingRate {
 }
 
 /**
+ * The rate in force from the settings values, or null when rounding is off or
+ * the increment is not a positive integer. Views feed it the AppSettings
+ * signals; `RoundingService.currentRate()` feeds it the settings-table strings.
+ */
+export function rateFromSettings(
+  enabled: boolean,
+  increment: number,
+  mode: RoundingMode,
+): RoundingRate | null {
+  if (!enabled) return null;
+  if (!Number.isInteger(increment) || increment <= 0) return null;
+  return { increment, mode };
+}
+
+interface BilledEntry {
+  billed: number | null;
+  duration: number;
+}
+
+/**
+ * The billable total Jira receives as timeSpentSeconds: entries without a
+ * billed snapshot (rounding off, or a pre-rounding entry) fall back to their
+ * exact duration, so a value is always produced.
+ */
+export function billedTotalForJira(entries: BilledEntry[]): number {
+  return entries.reduce((sum, e) => sum + (e.billed ?? e.duration), 0);
+}
+
+/**
+ * The billable total shown to the user: null when any entry has no billed
+ * snapshot, so an incomplete total reads as "nothing" rather than as a number
+ * silently padded with exact durations.
+ */
+export function displayBilledTotal(entries: BilledEntry[]): number | null {
+  if (entries.some((e) => e.billed === null)) return null;
+  return entries.reduce((sum, e) => sum + (e.billed ?? 0), 0);
+}
+
+/**
  * An entry is stale when its stored rate != the current rate AND its billed
  * value is not NULL. A NULL billed (rounding off / not yet computed) is never
  * stale. A null current rate (rounding off) is never stale (nothing to

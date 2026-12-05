@@ -57,7 +57,12 @@ import {
   TimeEntry,
 } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
-import { isStale, type RoundingRate } from "../../../data/rounding";
+import {
+  displayBilledTotal,
+  isStale,
+  rateFromSettings,
+  type RoundingRate,
+} from "../../../data/rounding";
 import { RoundingService } from "../../../data/rounding.service";
 import { TimeStore } from "../../../data/time-store";
 import { dayLabel, durationHm, durationHms } from "../../core/time";
@@ -529,12 +534,13 @@ export class EntryList {
   readonly jiraMode = this.settings.jiraMode;
 
   /** The current rate derived from the settings signals (null when off). */
-  readonly currentRate = computed<RoundingRate | null>(() => {
-    if (!this.settings.roundingEnabled()) return null;
-    const inc = this.settings.roundingIncrement();
-    if (!Number.isInteger(inc) || inc <= 0) return null;
-    return { increment: inc, mode: this.settings.roundingMode() };
-  });
+  readonly currentRate = computed<RoundingRate | null>(() =>
+    rateFromSettings(
+      this.settings.roundingEnabled(),
+      this.settings.roundingIncrement(),
+      this.settings.roundingMode(),
+    ),
+  );
 
   /** Whether any entry in the day has a stale billed snapshot. */
   dayHasStale(day: DayGroup): boolean {
@@ -579,13 +585,7 @@ export class EntryList {
   }
   /** The day's billed total, or null when any entry has no billed value. */
   dayBilledTotal(day: DayGroup): number | null {
-    if (day.groups.some((g) => g.entries.some((e) => e.billed === null))) {
-      return null;
-    }
-    return day.groups.reduce(
-      (sum, g) => sum + g.entries.reduce((s, e) => s + (e.billed ?? 0), 0),
-      0,
-    );
+    return displayBilledTotal(day.groups.flatMap((g) => g.entries));
   }
   /** Billed style (no seconds) for the day's rounded total. */
   dayBilledFmt(seconds: number): string {

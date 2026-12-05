@@ -25,7 +25,12 @@ import {
   JiraService,
   type JiraKeyValidation,
 } from "../../../data/jira.service";
-import { isStale, type RoundingRate } from "../../../data/rounding";
+import {
+  displayBilledTotal,
+  isStale,
+  rateFromSettings,
+  type RoundingRate,
+} from "../../../data/rounding";
 import { RoundingService } from "../../../data/rounding.service";
 import { TimeStore } from "../../../data/time-store";
 import { durationHm, durationHms } from "../../core/time";
@@ -113,12 +118,13 @@ export class EntryGroupEditDialog {
   readonly confirming = signal(false);
 
   /** The current rate derived from the settings signals (null when off). */
-  readonly currentRate = computed<RoundingRate | null>(() => {
-    if (!this.settings.roundingEnabled()) return null;
-    const inc = this.settings.roundingIncrement();
-    if (!Number.isInteger(inc) || inc <= 0) return null;
-    return { increment: inc, mode: this.settings.roundingMode() };
-  });
+  readonly currentRate = computed<RoundingRate | null>(() =>
+    rateFromSettings(
+      this.settings.roundingEnabled(),
+      this.settings.roundingIncrement(),
+      this.settings.roundingMode(),
+    ),
+  );
 
   /** The group's entries as they live in the store (so a recompute updates them). */
   readonly liveEntries = computed<TimeEntry[]>(() => {
@@ -133,9 +139,8 @@ export class EntryGroupEditDialog {
 
   /** The group's billed total, formatted (null when any member has no billed). */
   readonly billedTotalText = computed(() => {
-    const es = this.liveEntries();
-    if (es.some((e) => e.billed === null)) return null;
-    return durationHm(es.reduce((s, e) => s + (e.billed ?? 0), 0));
+    const total = displayBilledTotal(this.liveEntries());
+    return total === null ? null : durationHm(total);
   });
 
   /** Whether any member has a stale billed snapshot. */

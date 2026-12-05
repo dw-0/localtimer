@@ -19,20 +19,8 @@ import {
   isJiraError,
   type JiraErrorKind,
 } from "../../../data/jira.service";
+import { billedTotalForJira } from "../../../data/rounding";
 import { TimeStore } from "../../../data/time-store";
-
-/**
- * The billable total for a group (ticket 03): the sum of each entry's billed
- * snapshot, falling back to the exact duration when an entry has no billed
- * value (rounding off, or a pre-rounding entry). This is what Jira receives
- * as timeSpentSeconds — the precise duration is never sent.
- */
-function groupBilledTotal(group: EntryGroup): number {
-  return group.entries.reduce(
-    (sum, e) => sum + (e.billed ?? e.duration),
-    0,
-  );
-}
 import { durationHms, toJiraStarted, toLocalIso } from "../../core/time";
 import { reportFailure } from "../../shared/errors";
 import { AppSettings } from "../settings/app-settings";
@@ -366,7 +354,7 @@ export class JiraSyncService {
           const base = this.settings.jiraBase();
           const body = {
             started: toJiraStarted(new Date(rep.startedAt)),
-            timeSpentSeconds: groupBilledTotal(group),
+            timeSpentSeconds: billedTotalForJira(group.entries),
             comment: rep.description,
           };
           try {
@@ -426,7 +414,7 @@ export class JiraSyncService {
             const base = this.settings.jiraBase();
             const body = {
               started: toJiraStarted(new Date(rep.startedAt)),
-              timeSpentSeconds: groupBilledTotal(group),
+              timeSpentSeconds: billedTotalForJira(group.entries),
               comment: rep.description,
             };
             try {
@@ -539,7 +527,7 @@ export class JiraSyncService {
       return;
     }
     const ref = this.dialog.open(JiraSyncDialog, {
-      context: { entry: rep, billedSeconds: groupBilledTotal(group) },
+      context: { entry: rep, billedSeconds: billedTotalForJira(group.entries) },
     });
     const result = (await firstValueFrom(ref.closed$)) as
       JiraSyncResult | undefined;
@@ -563,7 +551,7 @@ export class JiraSyncService {
     let recovery = false;
     for (;;) {
       const ref = this.dialog.open(JiraRelogDialog, {
-        context: { entry: rep, recovery, billedSeconds: groupBilledTotal(group) },
+        context: { entry: rep, recovery, billedSeconds: billedTotalForJira(group.entries) },
       });
       const result = (await firstValueFrom(ref.closed$)) as
         JiraRelogResult | undefined;
@@ -593,7 +581,7 @@ export class JiraSyncService {
     await this.beginRun(1).unit(key, "create", () =>
       this.sendUnit(group, key, opts.comment),
     );
-    toast.success(`Logged ${durationHms(groupBilledTotal(group))} to ${key}`);
+    toast.success(`Logged ${durationHms(billedTotalForJira(group.entries))} to ${key}`);
   }
 
   /**
@@ -616,7 +604,7 @@ export class JiraSyncService {
     const base = this.settings.jiraBase();
     const result = await this.jira.addWorklog(base, normalized, {
       started: toJiraStarted(new Date(rep.startedAt)),
-      timeSpentSeconds: groupBilledTotal(group),
+      timeSpentSeconds: billedTotalForJira(group.entries),
       comment,
     });
     await this.entries.markGroupSynced(ids, {
@@ -642,7 +630,7 @@ export class JiraSyncService {
     const base = this.settings.jiraBase();
     const body = {
       started: toJiraStarted(new Date(rep.startedAt)),
-      timeSpentSeconds: groupBilledTotal(group),
+      timeSpentSeconds: billedTotalForJira(group.entries),
       comment: rep.description,
     };
     switch (action) {
@@ -687,7 +675,7 @@ export class JiraSyncService {
       return;
     }
     const ref = this.dialog.open(JiraSyncDialog, {
-      context: { entry, billedSeconds: entry.billed ?? entry.duration },
+      context: { entry, billedSeconds: billedTotalForJira([entry]) },
     });
     const result = (await firstValueFrom(ref.closed$)) as
       JiraSyncResult | undefined;
@@ -715,7 +703,7 @@ export class JiraSyncService {
     let recovery = false;
     for (;;) {
       const ref = this.dialog.open(JiraRelogDialog, {
-        context: { entry, recovery, billedSeconds: entry.billed ?? entry.duration },
+        context: { entry, recovery, billedSeconds: billedTotalForJira([entry]) },
       });
       const result = (await firstValueFrom(ref.closed$)) as
         JiraRelogResult | undefined;
@@ -753,7 +741,7 @@ export class JiraSyncService {
     const base = this.settings.jiraBase();
     const body = {
       started: toJiraStarted(new Date(entry.startedAt)),
-      timeSpentSeconds: entry.billed ?? entry.duration,
+      timeSpentSeconds: billedTotalForJira([entry]),
       comment: entry.description,
     };
     switch (action) {
@@ -800,7 +788,7 @@ export class JiraSyncService {
     await this.createWorklog(entry, key, opts.comment);
     await this.store.refresh();
     toast.success(
-      `Logged ${durationHms(entry.billed ?? entry.duration)} to ${key}`,
+      `Logged ${durationHms(billedTotalForJira([entry]))} to ${key}`,
     );
   }
 
@@ -817,7 +805,7 @@ export class JiraSyncService {
     await this.beginRun(1).unit(issueKey, "create", async () => {
       const result = await this.jira.addWorklog(base, issueKey, {
         started: toJiraStarted(new Date(entry.startedAt)),
-        timeSpentSeconds: entry.billed ?? entry.duration,
+        timeSpentSeconds: billedTotalForJira([entry]),
         comment,
       });
       await this.entries.markSynced(entry.id, {
@@ -871,7 +859,7 @@ export class JiraSyncService {
         break;
       case "recreate":
         toast.success(
-          `Logged ${durationHms(entry.billed ?? entry.duration)} to ${key}`,
+          `Logged ${durationHms(billedTotalForJira([entry]))} to ${key}`,
         );
         break;
       case "remove":

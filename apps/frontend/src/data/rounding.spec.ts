@@ -1,4 +1,12 @@
-import { isStale, roundBilled, RoundingMode, RoundingRate } from "./rounding";
+import {
+  billedTotalForJira,
+  displayBilledTotal,
+  isStale,
+  rateFromSettings,
+  roundBilled,
+  RoundingMode,
+  RoundingRate,
+} from "./rounding";
 
 describe("roundBilled", () => {
   it("nearest: 16 min -> 15 min", () => {
@@ -88,6 +96,84 @@ describe("roundBilled", () => {
   });
 });
 
+describe("rateFromSettings", () => {
+  it("rounding off -> null", () => {
+    expect(rateFromSettings(false, 15, "nearest")).toBeNull();
+  });
+
+  it("a non-integer increment -> null", () => {
+    expect(rateFromSettings(true, 12.5, "nearest")).toBeNull();
+  });
+
+  it("an increment <= 0 -> null", () => {
+    expect(rateFromSettings(true, 0, "nearest")).toBeNull();
+    expect(rateFromSettings(true, -15, "up")).toBeNull();
+  });
+
+  it("enabled with a valid increment -> the rate as configured", () => {
+    expect(rateFromSettings(true, 15, "nearest")).toEqual({
+      increment: 15,
+      mode: "nearest",
+    });
+    expect(rateFromSettings(true, 6, "up")).toEqual({
+      increment: 6,
+      mode: "up",
+    });
+    expect(rateFromSettings(true, 30, "down")).toEqual({
+      increment: 30,
+      mode: "down",
+    });
+  });
+});
+
+describe("billedTotalForJira", () => {
+  it("sums the billed snapshots when every entry has one", () => {
+    expect(
+      billedTotalForJira([
+        { billed: 900, duration: 960 },
+        { billed: 1800, duration: 1740 },
+      ]),
+    ).toBe(2700);
+  });
+
+  it("falls back to the exact duration when a billed value is NULL", () => {
+    expect(
+      billedTotalForJira([
+        { billed: 900, duration: 960 },
+        { billed: null, duration: 1740 },
+      ]),
+    ).toBe(2640);
+  });
+
+  it("an empty group totals 0", () => {
+    expect(billedTotalForJira([])).toBe(0);
+  });
+});
+
+describe("displayBilledTotal", () => {
+  it("sums the billed snapshots when every entry has one", () => {
+    expect(
+      displayBilledTotal([
+        { billed: 900, duration: 960 },
+        { billed: 1800, duration: 1740 },
+      ]),
+    ).toBe(2700);
+  });
+
+  it("is null when ANY entry has a NULL billed value (no duration fallback)", () => {
+    expect(
+      displayBilledTotal([
+        { billed: 900, duration: 960 },
+        { billed: null, duration: 1740 },
+      ]),
+    ).toBeNull();
+  });
+
+  it("an empty group totals 0", () => {
+    expect(displayBilledTotal([])).toBe(0);
+  });
+});
+
 describe("isStale", () => {
   const entry = (
     billed: number | null,
@@ -110,11 +196,15 @@ describe("isStale", () => {
   });
 
   it("a different increment is stale", () => {
-    expect(isStale(entry(900, 15, "nearest"), { increment: 30, mode: "nearest" })).toBe(true);
+    expect(
+      isStale(entry(900, 15, "nearest"), { increment: 30, mode: "nearest" }),
+    ).toBe(true);
   });
 
   it("a different mode is stale", () => {
-    expect(isStale(entry(900, 15, "nearest"), { increment: 15, mode: "up" })).toBe(true);
+    expect(
+      isStale(entry(900, 15, "nearest"), { increment: 15, mode: "up" }),
+    ).toBe(true);
   });
 
   it("a stored rate of null (billed set but no rate recorded) is not stale", () => {

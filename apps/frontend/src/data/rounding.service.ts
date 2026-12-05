@@ -1,7 +1,7 @@
 import { Injectable, inject } from "@angular/core";
 import { dayShift } from "../app/core/time";
 import { BatchStatement, EXECUTOR } from "./executor";
-import { roundBilled, RoundingMode, RoundingRate } from "./rounding";
+import { rateFromSettings, roundBilled, RoundingMode, RoundingRate } from "./rounding";
 import { SettingsService } from "./settings.service";
 
 /**
@@ -30,12 +30,9 @@ export class RoundingService {
       this.settings.get("roundingIncrement"),
       this.settings.get("roundingMode"),
     ]);
-    if (enabled !== "1") return null;
-    const inc = Number(increment);
-    if (!Number.isInteger(inc) || inc <= 0) return null;
     const m: RoundingMode =
       mode === "up" || mode === "down" ? mode : "nearest";
-    return { increment: inc, mode: m };
+    return rateFromSettings(enabled === "1", Number(increment), m);
   }
 
   /** The billed triple for a duration under the current rate (all-null when off). */
