@@ -276,6 +276,7 @@ pub mod tray {
 /// Keychain entry: service = the app bundle id (read from tauri.conf.json at
 /// runtime by the commands in main.rs), user = `PAT_USER`.
 pub mod jira {
+    use crate::db;
     use serde::{Deserialize, Serialize};
     use std::sync::OnceLock;
     use std::time::Duration;
@@ -516,9 +517,61 @@ pub mod jira {
         Ok(base.trim_end_matches('/').to_string())
     }
 
+    /// The settings row the instance base lives in — the row the settings
+    /// pane writes on every keystroke, and the only copy either tier has.
+    const BASE_SETTING_KEY: &str = "jiraBase";
+
+    /// The stored base for a running app: missing or blank is `BadBase`,
+    /// which is the error the UI showed for an unconfigured instance while
+    /// the frontend checked it. There is deliberately no "not configured"
+    /// error kind of its own — the wire contract is pinned by
+    /// `tests/fixtures/wire-shapes.json` and read on both tiers.
+    fn resolve_base(stored: Option<&str>) -> Result<String, JiraError> {
+        match stored.map(str::trim) {
+            Some(base) if !base.is_empty() => normalize_base(base),
+            _ => Err(JiraError::new(JiraErrorKind::BadBase)),
+        }
+    }
+
+    /// The `jiraBase` row, read from the database file the plugin-sql pool
+    /// uses (see `db::path_under` for the mirrored resolution). A database
+    /// that cannot answer is `BadBase` too: an unreadable base is the same
+    /// user-facing "no instance configured" outcome, and the alternative
+    /// would be a new error kind for an unreachable state.
+    fn stored_base(path: &std::path::Path) -> Result<Option<String>, JiraError> {
+        let conn =
+            rusqlite::Connection::open(path).map_err(|_| JiraError::new(JiraErrorKind::BadBase))?;
+        let mut rows = conn
+            .prepare("SELECT value FROM settings WHERE key = ?1")
+            .map_err(|_| JiraError::new(JiraErrorKind::BadBase))?;
+        let value = rows
+            .query_map([BASE_SETTING_KEY], |row| row.get::<_, String>(0))
+            .map_err(|_| JiraError::new(JiraErrorKind::BadBase))?
+            .next()
+            .transpose()
+            .map_err(|_| JiraError::new(JiraErrorKind::BadBase))?;
+        Ok(value)
+    }
+
+    /// Open the instance connection for the running app: the keychain service
+    /// is the bundle id, the base is the `jiraBase` settings row.
+    ///
+    /// The base is read here instead of arriving as a command argument: the
+    /// settings table is the single source of truth both tiers agree on, Rust
+    /// already opens that exact database file (`db::path`, used by
+    /// `db::run_transaction`), and one row per command is stateless — a
+    /// cached base would be lost across a restart and fail silently.
+    pub fn connect(app: &tauri::AppHandle) -> Result<Connection<'_>, JiraError> {
+        let path =
+            db::path(app).map_err(|_| JiraError::new(JiraErrorKind::BadBase))?;
+        let stored = stored_base(&path)?;
+        let base = resolve_base(stored.as_deref())?;
+        Connection::new(app.config().identifier.as_str(), &base)
+    }
+
     /// A resolved Jira connection: the keychain service (app bundle id) and
-    /// the instance base, normalized once at construction. Every command
-    /// builds one instead of repeating the config pair per call.
+    /// the instance base, normalized once at construction. Commands obtain one
+    /// from `connect` instead of repeating the config pair per call.
     pub struct Connection<'a> {
         service: &'a str,
         base: String,
@@ -1625,6 +1678,59 @@ pub mod jira {
                 let err = normalize_base(bad).unwrap_err();
                 assert_eq!(err.kind, JiraErrorKind::BadBase, "bad base: {bad:?}");
             }
+        }
+
+        #[test]
+        fn an_unconfigured_instance_is_the_same_error_the_frontend_used_to_raise() {
+            // A missing row and a blank one both mean "no instance": the
+            // static BadBase message the UI has always displayed.
+            for stored in [None, Some(""), Some("   ")] {
+                let err = resolve_base(stored)
+                    .expect_err("an unconfigured instance must not resolve a base");
+                assert_eq!(err.kind, JiraErrorKind::BadBase);
+                assert_eq!(err.message, "Base URL must start with https://");
+            }
+            assert_eq!(
+                resolve_base(Some("  https://x.atlassian.net  ")).as_deref(),
+                Ok("https://x.atlassian.net")
+            );
+            // A row that holds a non-https URL keeps the same rejection.
+            assert_eq!(
+                resolve_base(Some("http://jira.example.com"))
+                    .err()
+                    .unwrap()
+                    .kind,
+                JiraErrorKind::BadBase
+            );
+        }
+
+        #[test]
+        fn the_base_is_read_from_the_settings_row_the_frontend_writes() {
+            let dir = std::env::temp_dir().join(format!("localtimer-jira-base-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("settings.db");
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+            )
+            .unwrap();
+            drop(conn);
+
+            assert_eq!(stored_base(&path).unwrap(), None, "no row yet");
+
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)",
+                rusqlite::params![BASE_SETTING_KEY, "https://x.atlassian.net/"],
+            )
+            .unwrap();
+            drop(conn);
+
+            assert_eq!(
+                stored_base(&path).unwrap().as_deref(),
+                Some("https://x.atlassian.net/")
+            );
+            let _ = std::fs::remove_file(&path);
         }
 
         #[test]

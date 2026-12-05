@@ -140,23 +140,17 @@ fn jira_delete_pat(app: AppHandle) -> Result<(), String> {
 // never crosses the command boundary. Errors are structured (JiraError)
 // so the settings pane can map 401/403/network per the design.
 #[tauri::command]
-async fn jira_test_connection(
-    app: AppHandle,
-    base: String,
-) -> Result<localtimer::jira::JiraUser, localtimer::jira::JiraError> {
-    let conn = localtimer::jira::Connection::new(&app.config().identifier, &base)?;
-    localtimer::jira::test_connection(&conn).await
+async fn jira_test_connection(app: AppHandle) -> Result<localtimer::jira::JiraUser, localtimer::jira::JiraError> {
+    localtimer::jira::test_connection(&localtimer::jira::connect(&app)?).await
 }
 
 // GET /rest/api/2/issue/{key} for the sync dialog (key, summary, type, status).
 #[tauri::command]
 async fn jira_validate_issue(
     app: AppHandle,
-    base: String,
     key: String,
 ) -> Result<localtimer::jira::IssueSummary, localtimer::jira::JiraError> {
-    let conn = localtimer::jira::Connection::new(&app.config().identifier, &base)?;
-    localtimer::jira::validate_issue(&conn, &key).await
+    localtimer::jira::validate_issue(&localtimer::jira::connect(&app)?, &key).await
 }
 // GET /rest/api/2/search for the issues assigned to the connected user
 // (jql = assignee = currentUser() ORDER BY updated DESC, maxResults capped
@@ -164,12 +158,10 @@ async fn jira_validate_issue(
 #[tauri::command]
 async fn jira_search_issues(
     app: AppHandle,
-    base: String,
     start_at: u32,
     max_results: u32,
 ) -> Result<localtimer::jira::SearchPage, localtimer::jira::JiraError> {
-    let conn = localtimer::jira::Connection::new(&app.config().identifier, &base)?;
-    localtimer::jira::search_issues(&conn, start_at, max_results).await
+    localtimer::jira::search_issues(&localtimer::jira::connect(&app)?, start_at, max_results).await
 }
 
 // POST /rest/api/2/issue/{key}/worklog — the manual sync (ticket 03). The
@@ -179,12 +171,10 @@ async fn jira_search_issues(
 #[tauri::command]
 async fn jira_add_worklog(
     app: AppHandle,
-    base: String,
     key: String,
     worklog: localtimer::jira::WorklogInput,
 ) -> Result<localtimer::jira::WorklogResult, localtimer::jira::JiraError> {
-    let conn = localtimer::jira::Connection::new(&app.config().identifier, &base)?;
-    localtimer::jira::add_worklog(&conn, &key, &worklog).await
+    localtimer::jira::add_worklog(&localtimer::jira::connect(&app)?, &key, &worklog).await
 }
 
 // PUT /rest/api/2/issue/{key}/worklog/{id} — the re-sync after an entry edit
@@ -194,13 +184,17 @@ async fn jira_add_worklog(
 #[tauri::command]
 async fn jira_update_worklog(
     app: AppHandle,
-    base: String,
     key: String,
     worklog_id: String,
     worklog: localtimer::jira::WorklogInput,
 ) -> Result<(), localtimer::jira::JiraError> {
-    let conn = localtimer::jira::Connection::new(&app.config().identifier, &base)?;
-    localtimer::jira::update_worklog(&conn, &key, &worklog_id, &worklog).await
+    localtimer::jira::update_worklog(
+        &localtimer::jira::connect(&app)?,
+        &key,
+        &worklog_id,
+        &worklog,
+    )
+    .await
 }
 
 // DELETE /rest/api/2/issue/{key}/worklog/{id} — the un-sync (ticket 04);
@@ -208,12 +202,10 @@ async fn jira_update_worklog(
 #[tauri::command]
 async fn jira_delete_worklog(
     app: AppHandle,
-    base: String,
     key: String,
     worklog_id: String,
 ) -> Result<(), localtimer::jira::JiraError> {
-    let conn = localtimer::jira::Connection::new(&app.config().identifier, &base)?;
-    localtimer::jira::delete_worklog(&conn, &key, &worklog_id).await
+    localtimer::jira::delete_worklog(&localtimer::jira::connect(&app)?, &key, &worklog_id).await
 }
 
 // The connected user's avatar as a data URL. Fetched in Rust with the Bearer
@@ -221,12 +213,8 @@ async fn jira_delete_worklog(
 // answer its session-less request with a placeholder image, HTTP 200).
 // None = no avatar on the profile (UI falls back to initials).
 #[tauri::command]
-async fn jira_get_avatar(
-    app: AppHandle,
-    base: String,
-) -> Result<Option<String>, localtimer::jira::JiraError> {
-    let conn = localtimer::jira::Connection::new(&app.config().identifier, &base)?;
-    localtimer::jira::get_avatar(&conn).await
+async fn jira_get_avatar(app: AppHandle) -> Result<Option<String>, localtimer::jira::JiraError> {
+    localtimer::jira::get_avatar(&localtimer::jira::connect(&app)?).await
 }
 
 // One window creation path: called from setup(), the tray "open" item,

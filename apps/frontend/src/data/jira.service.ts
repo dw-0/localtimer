@@ -13,9 +13,9 @@ import { SettingsService } from "./settings.service";
  * URL is the Jira root (e.g. https://jira.example.com) and the
  * backend appends /rest/api/2/...
  *
- * The instance base is not part of the method signatures: the module reads
- * the persisted `jiraBase` setting itself, so callers pass the key/payload
- * only (the Rust commands still take `base`).
+ * The instance base is nobody's argument: the Rust commands read the
+ * persisted `jiraBase` settings row themselves, so callers pass the
+ * key/payload only and an unconfigured instance comes back as `badBase`.
  */
 
 /** User summary from GET /rest/api/2/myself. */
@@ -203,20 +203,6 @@ export interface PatStatus {
 }
 
 /**
- * The rejection for an unconfigured instance. Rust `normalize_base` rejects an
- * empty base with the same kind + message before any request, so the module
- * short-circuits with an identical error: no command fires, and the UI keeps
- * showing the message it showed before.
- */
-class NoInstanceError extends Error implements JiraError {
-  readonly kind: JiraErrorKind = "badBase";
-
-  constructor() {
-    super("Base URL must start with https://");
-  }
-}
-
-/**
  * Machine-readable failure kinds, mapped in Rust (design §4.4). This array is
  * the only spelling of the kinds in TS — the type derives from it, and
  * wire-contract.spec.ts pins it against the Rust enum through the committed
@@ -291,19 +277,6 @@ export class JiraService {
     return (await this.settings.get("jiraMode")) === "1";
   }
 
-  /**
-   * The instance root every Jira command targets: the persisted `jiraBase`
-   * setting, read here because the module owns Jira knowledge — callers pass
-   * the key/payload only. Read from the settings table (not the `AppSettings`
-   * signal) to keep this data-layer module free of the feature-layer view and
-   * to share one source of truth with the persistence gate above; Rust
-   * `normalize_base` owns trimming and validation.
-   */
-  private async instanceBase(): Promise<string> {
-    const base = (await this.settings.get("jiraBase")) ?? "";
-    if (base.trim() === "") throw new NoInstanceError();
-    return base;
-  }
   /** Connection state of the keychain PAT; never the token itself. */
   patStatus(): Promise<PatStatus> {
     return invoke<PatStatus>("jira_pat_status");
@@ -322,9 +295,7 @@ export class JiraService {
    * Keychain in Rust — a stored PAT is a precondition (see connect()).
    */
   async testConnection(): Promise<JiraUser> {
-    return invoke<JiraUser>("jira_test_connection", {
-      base: await this.instanceBase(),
-    });
+    return invoke<JiraUser>("jira_test_connection");
   }
 
   /**
@@ -335,7 +306,6 @@ export class JiraService {
    */
   async searchIssues(startAt: number, maxResults: number): Promise<SearchPage> {
     return invoke<SearchPage>("jira_search_issues", {
-      base: await this.instanceBase(),
       startAt,
       maxResults,
     });
@@ -433,7 +403,6 @@ export class JiraService {
    */
   async validateIssue(key: string): Promise<IssueSummary> {
     return invoke<IssueSummary>("jira_validate_issue", {
-      base: await this.instanceBase(),
       key,
     });
   }
@@ -506,7 +475,6 @@ export class JiraService {
    */
   async addWorklog(key: string, worklog: WorklogInput): Promise<WorklogResult> {
     return invoke<WorklogResult>("jira_add_worklog", {
-      base: await this.instanceBase(),
       key,
       worklog,
     });
@@ -523,7 +491,6 @@ export class JiraService {
     worklog: WorklogInput,
   ): Promise<void> {
     return invoke("jira_update_worklog", {
-      base: await this.instanceBase(),
       key,
       worklogId,
       worklog,
@@ -536,7 +503,6 @@ export class JiraService {
    */
   async deleteWorklog(key: string, worklogId: string): Promise<void> {
     return invoke("jira_delete_worklog", {
-      base: await this.instanceBase(),
       key,
       worklogId,
     });
@@ -549,9 +515,7 @@ export class JiraService {
    * (HTTP 200). `null` = no avatar on the profile → initial-letter circle.
    */
   async getAvatar(): Promise<string | null> {
-    return invoke<string | null>("jira_get_avatar", {
-      base: await this.instanceBase(),
-    });
+    return invoke<string | null>("jira_get_avatar");
   }
 
   /**

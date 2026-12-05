@@ -18,11 +18,7 @@ import {
   isJiraError,
 } from "./jira.service";
 
-/** The instance the specs resolve: seeded into the settings table, the same
- *  place the service reads it from. */
-const DEFAULT_BASE = "https://x/jira";
-
-async function jiraService(base: string | null = DEFAULT_BASE): Promise<{
+async function jiraService(): Promise<{
   service: JiraService;
   exec: NodeSqliteExecutor;
 }> {
@@ -30,7 +26,6 @@ async function jiraService(base: string | null = DEFAULT_BASE): Promise<{
   await TestBed.configureTestingModule({
     providers: [{ provide: EXECUTOR, useValue: exec }],
   }).compileComponents();
-  if (base !== null) await setJiraSetting(exec, "jiraBase", base);
   return { service: TestBed.inject(JiraService), exec };
 }
 
@@ -91,15 +86,13 @@ describe("JiraService (command mapping)", () => {
     expect(mockInvoke).toHaveBeenCalledWith("jira_pat_status");
   });
 
-  it("testConnection wraps jira_test_connection with the resolved base", async () => {
+  it("testConnection wraps jira_test_connection with no arguments", async () => {
     mockInvoke.mockResolvedValue(USER);
     await expect(service.testConnection()).resolves.toEqual(USER);
-    expect(mockInvoke).toHaveBeenCalledWith("jira_test_connection", {
-      base: "https://x/jira",
-    });
+    expect(mockInvoke).toHaveBeenCalledWith("jira_test_connection");
   });
 
-  it("validateIssue wraps jira_validate_issue with base and key", async () => {
+  it("validateIssue wraps jira_validate_issue with the key", async () => {
     mockInvoke.mockResolvedValue({
       key: "TPROJ-6023",
       summary: "Rollout",
@@ -113,12 +106,11 @@ describe("JiraService (command mapping)", () => {
       status: "To Do",
     });
     expect(mockInvoke).toHaveBeenCalledWith("jira_validate_issue", {
-      base: "https://x/jira",
       key: "TPROJ-6023",
     });
   });
 
-  it("searchIssues wraps jira_search_issues with base, startAt, and maxResults", async () => {
+  it("searchIssues wraps jira_search_issues with startAt and maxResults", async () => {
     const issue: SearchIssue = {
       key: "TPROJ-6023",
       summary: "Scan migration rollout",
@@ -138,7 +130,6 @@ describe("JiraService (command mapping)", () => {
     mockInvoke.mockResolvedValue(page);
     await expect(service.searchIssues(0, 100)).resolves.toEqual(page);
     expect(mockInvoke).toHaveBeenCalledWith("jira_search_issues", {
-      base: "https://x/jira",
       startAt: 0,
       maxResults: 100,
     });
@@ -161,7 +152,7 @@ describe("JiraService (command mapping)", () => {
     await expect(service.searchIssues(0, 100)).rejects.toEqual(err);
   });
 
-  it("addWorklog wraps jira_add_worklog with base, key, and the worklog fields", async () => {
+  it("addWorklog wraps jira_add_worklog with key and the worklog fields", async () => {
     mockInvoke.mockResolvedValue({ worklogId: "wl-987", issueId: "10450" });
     await expect(
       service.addWorklog("TPROJ-6023", {
@@ -171,7 +162,6 @@ describe("JiraService (command mapping)", () => {
       }),
     ).resolves.toEqual({ worklogId: "wl-987", issueId: "10450" });
     expect(mockInvoke).toHaveBeenCalledWith("jira_add_worklog", {
-      base: "https://x/jira",
       key: "TPROJ-6023",
       worklog: {
         started: "2026-11-12T09:30:00.000+0100",
@@ -201,7 +191,6 @@ describe("JiraService (command mapping)", () => {
       comment: "",
     });
     expect(mockInvoke).toHaveBeenCalledWith("jira_add_worklog", {
-      base: "https://x/jira",
       key: "TPROJ-6023",
       worklog: {
         started: "2026-11-12T09:30:00.000+0100",
@@ -219,7 +208,6 @@ describe("JiraService (command mapping)", () => {
       comment: "",
     });
     expect(mockInvoke).toHaveBeenCalledWith("jira_update_worklog", {
-      base: "https://x/jira",
       key: "TPROJ-6023",
       worklogId: "wl-1",
       worklog: {
@@ -230,17 +218,16 @@ describe("JiraService (command mapping)", () => {
     });
   });
 
-  it("deleteWorklog wraps jira_delete_worklog with base, key, and worklog id", async () => {
+  it("deleteWorklog wraps jira_delete_worklog with key and worklog id", async () => {
     mockInvoke.mockResolvedValue(undefined);
     await service.deleteWorklog("TPROJ-6023", "wl-987");
     expect(mockInvoke).toHaveBeenCalledWith("jira_delete_worklog", {
-      base: "https://x/jira",
       key: "TPROJ-6023",
       worklogId: "wl-987",
     });
   });
 
-  it("updateWorklog wraps jira_update_worklog with base, key, worklog id, and the worklog fields", async () => {
+  it("updateWorklog wraps jira_update_worklog with key, worklog id, and the worklog fields", async () => {
     mockInvoke.mockResolvedValue(undefined);
     await service.updateWorklog("TPROJ-6023", "wl-987", {
       started: "2026-11-12T09:30:00.000+0100",
@@ -248,7 +235,6 @@ describe("JiraService (command mapping)", () => {
       comment: "Updated duration",
     });
     expect(mockInvoke).toHaveBeenCalledWith("jira_update_worklog", {
-      base: "https://x/jira",
       key: "TPROJ-6023",
       worklogId: "wl-987",
       worklog: {
@@ -283,9 +269,7 @@ describe("JiraService (command mapping)", () => {
     const dataUrl = "data:image/png;base64,iVBORw0KGgo=";
     mockInvoke.mockResolvedValue(dataUrl);
     await expect(service.getAvatar()).resolves.toBe(dataUrl);
-    expect(mockInvoke).toHaveBeenCalledWith("jira_get_avatar", {
-      base: "https://x/jira",
-    });
+    expect(mockInvoke).toHaveBeenCalledWith("jira_get_avatar");
   });
 
   it("getAvatar passes through null (no avatar on the profile)", async () => {
@@ -325,9 +309,7 @@ describe("JiraService (connect orchestration)", () => {
     expect(mockInvoke).toHaveBeenNthCalledWith(1, "jira_save_pat", {
       pat: "pat-1234",
     });
-    expect(mockInvoke).toHaveBeenNthCalledWith(2, "jira_test_connection", {
-      base: "https://x/jira",
-    });
+    expect(mockInvoke).toHaveBeenNthCalledWith(2, "jira_test_connection");
     expect(mockInvoke).toHaveBeenCalledTimes(2); // no delete on success
   });
 
@@ -360,53 +342,66 @@ describe("JiraService (connect orchestration)", () => {
 });
 
 /**
- * The instance base is part of the module's own knowledge: callers pass the
- * key/payload only, the service resolves the persisted `jiraBase` setting.
+ * The instance base is not a wire argument on this tier at all: the Rust
+ * commands read the `jiraBase` settings row themselves (and reject a missing
+ * one with `badBase`), so the service sends the operation's own arguments
+ * only — pinned in Rust by `an_unconfigured_instance_is_the_same_error_the_
+ * frontend_used_to_raise` in apps/backend/src/lib.rs.
  */
 describe("JiraService instance base", () => {
-  it("reads the persisted jiraBase setting, not a caller argument", async () => {
+  it("sends no base on any command — the backend owns the instance", async () => {
     mockInvoke.mockReset();
     mockInvoke.mockResolvedValue(undefined);
-    const { service, exec } = await jiraService("https://other.atlassian.net");
+    const { service } = await jiraService();
+    const worklog = {
+      started: "2026-11-12T09:30:00.000+0100",
+      timeSpentSeconds: 60,
+      comment: "",
+    };
     await service.testConnection();
-    expect(mockInvoke).toHaveBeenCalledWith("jira_test_connection", {
-      base: "https://other.atlassian.net",
-    });
-    await setJiraSetting(exec, "jiraBase", "https://moved.atlassian.net");
-    await service.testConnection();
-    expect(mockInvoke).toHaveBeenLastCalledWith("jira_test_connection", {
-      base: "https://moved.atlassian.net",
-    });
+    await service.searchIssues(0, 100);
+    await service.validateIssue("TPROJ-6023");
+    await service.addWorklog("TPROJ-6023", worklog);
+    await service.updateWorklog("TPROJ-6023", "wl-1", worklog);
+    await service.deleteWorklog("TPROJ-6023", "wl-1");
+    await service.getAvatar();
+    for (const args of mockInvoke.mock.calls.map(
+      (call: unknown[]) => call[1],
+    )) {
+      expect(args ?? {}).not.toHaveProperty("base");
+    }
+    expect(mockInvoke.mock.calls.map((call: unknown[]) => call[0])).toEqual([
+      "jira_test_connection",
+      "jira_search_issues",
+      "jira_validate_issue",
+      "jira_add_worklog",
+      "jira_update_worklog",
+      "jira_delete_worklog",
+      "jira_get_avatar",
+    ]);
   });
 
-  it("no configured base fires no Jira command", async () => {
+  it("surfaces the backend's badBase rejection for an unconfigured instance", async () => {
     mockInvoke.mockReset();
-    const { service } = await jiraService(null);
-    await expect(service.testConnection()).rejects.toMatchObject({
+    const unconfigured = {
       kind: "badBase",
       message: "Base URL must start with https://",
-    });
-    await expect(service.validateIssue("TPROJ-6023")).rejects.toMatchObject({
-      kind: "badBase",
-      message: "Base URL must start with https://",
-    });
+    };
+    mockInvoke.mockRejectedValue(unconfigured);
+    const { service } = await jiraService();
+    await expect(service.testConnection()).rejects.toEqual(unconfigured);
+    await expect(service.searchIssues(0, 100)).rejects.toEqual(unconfigured);
+    await expect(service.validateIssue("TPROJ-6023")).rejects.toEqual(
+      unconfigured,
+    );
     await expect(
       service.addWorklog("TPROJ-6023", {
         started: "2026-11-12T09:30:00.000+0100",
         timeSpentSeconds: 60,
         comment: "",
       }),
-    ).rejects.toMatchObject({ kind: "badBase" });
-    expect(mockInvoke).not.toHaveBeenCalled();
-  });
-
-  it("a whitespace-only base counts as no base", async () => {
-    mockInvoke.mockReset();
-    const { service } = await jiraService("   ");
-    await expect(service.searchIssues(0, 100)).rejects.toMatchObject({
-      kind: "badBase",
-    });
-    expect(mockInvoke).not.toHaveBeenCalled();
+    ).rejects.toEqual(unconfigured);
+    expect(isJiraError(unconfigured)).toBe(true);
   });
 });
 
@@ -712,12 +707,10 @@ describe("JiraService assigned issues (ticket 02)", () => {
     );
     await expect(service.refreshAssignedIssues()).resolves.toEqual(all);
     expect(mockInvoke).toHaveBeenNthCalledWith(1, "jira_search_issues", {
-      base: "https://x/jira",
       startAt: 0,
       maxResults: 100,
     });
     expect(mockInvoke).toHaveBeenNthCalledWith(2, "jira_search_issues", {
-      base: "https://x/jira",
       startAt: 100,
       maxResults: 100,
     });
