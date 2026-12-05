@@ -1,0 +1,33 @@
+<p class="text-xs text-muted-foreground">About Localtimer</p>
+<div class="flex flex-col gap-2">
+  <div class="flex items-baseline justify-between text-sm">
+    <span class="text-muted-foreground">Version</span>
+    <span class="inline-flex items-center gap-1.5 tabular-nums">
+      {{ meta.version() || "…" }}
+      @if (meta.preRelease(); as pre) {
+        <span
+          class="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] leading-none font-medium text-primary"
+          >{{ pre }}</span
+        >
+      }
+    </span>
+  </div>
+  @if (meta.meta()?.build; as build) {
+    <div class="flex items-baseline justify-between text-sm">
+      <span class="text-muted-foreground">Build</span>
+      <span class="tabular-nums">#{{ build }}</span>
+    </div>
+  }
+  @if (meta.meta()?.buildDate; as date) {
+    <div class="flex items-baseline justify-between text-sm">
+      <span class="text-muted-foreground">Build date</span>
+      <span class="tabular-nums">{{ date }}</span>
+    </div>
+  }
+  @if (meta.meta()?.commit; as commit) {
+    <div class="flex items-baseline justify-between text-sm">
+      <span class="text-muted-foreground">Commit</span>
+      <span class="tabular-nums">{{ commit.slice(0, 7) }}</span>
+    </div>
+  }
+</div>

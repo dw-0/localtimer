@@ -1,0 +1,65 @@
+<div class="flex flex-col gap-2">
+  <div class="flex items-center gap-2 text-sm">
+    <hlm-checkbox
+      inputId="rounding-enabled"
+      aria-label="Round tracked time to a billable increment"
+      [checked]="s.roundingEnabled()"
+      (checkedChange)="onEnabled($event)"></hlm-checkbox>
+    <label hlmLabel for="rounding-enabled">
+      Round tracked time to a billable increment
+    </label>
+  </div>
+  @if (s.roundingEnabled()) {
+    <div class="flex flex-col gap-2">
+      <div class="flex items-center gap-2">
+        <span hlmLabel>Increment</span>
+        <select
+          class="h-8 rounded-md border bg-background px-2 text-sm"
+          aria-label="Rounding increment"
+          (change)="onIncrement($event)">
+          @for (p of incrementPresets; track p) {
+            <option [value]="p" [selected]="isPresetSelected(p)">
+              {{ p }} min
+            </option>
+          }
+          <option
+            value="custom"
+            [selected]="incrementSelectValue() === 'custom'">
+            Custom…
+          </option>
+        </select>
+        @if (incrementSelectValue() === "custom") {
+          <input
+            type="number"
+            min="1"
+            step="1"
+            class="h-8 w-20 rounded-md border bg-background px-2 text-sm tabular-nums"
+            aria-label="Custom rounding increment (minutes)"
+            [value]="s.roundingIncrement()"
+            (change)="onCustomIncrement($event)" />
+        }
+      </div>
+      <div class="flex items-center gap-2">
+        <span hlmLabel>Mode</span>
+        <select
+          class="h-8 rounded-md border bg-background px-2 text-sm"
+          aria-label="Rounding mode"
+          [value]="s.roundingMode()"
+          (change)="onMode($event)">
+          <option value="up">Round up</option>
+          <option value="down">Round down</option>
+          <option value="nearest">Round to nearest</option>
+        </select>
+      </div>
+      <button
+        hlmBtn
+        variant="outline"
+        size="sm"
+        [disabled]="recomputing()"
+        (click)="onRecomputeAll()">
+        <ng-icon name="lucideRefreshCw" />
+        {{ recomputing() ? "Recomputing…" : "Recompute all" }}
+      </button>
+    </div>
+  }
+</div>

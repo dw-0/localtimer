@@ -1,0 +1,47 @@
+<div class="flex flex-col gap-2">
+  <span hlmLabel>Theme</span>
+  <div
+    class="grid grid-cols-3 gap-0.5 rounded-md bg-muted p-0.5"
+    role="radiogroup"
+    aria-label="Theme">
+    @for (o of themeOptions; track o.value) {
+      <button
+        role="radio"
+        [attr.aria-checked]="s.theme() === o.value"
+        class="rounded-[5px] px-2 py-1.5 text-sm transition-colors"
+        [class]="
+          s.theme() === o.value
+            ? 'bg-background font-medium text-foreground shadow-sm'
+            : 'text-muted-foreground hover:text-foreground'
+        "
+        (click)="onTheme(o.value)">
+        {{ o.label }}
+      </button>
+    }
+  </div>
+</div>
+
+<div class="flex flex-col gap-2">
+  <span hlmLabel>Accent</span>
+  <div class="grid grid-cols-2 gap-1.5">
+    @for (a of accentOptions; track a.value) {
+      <button
+        class="flex items-center gap-2 rounded-md border p-2 text-sm transition-colors"
+        [class]="
+          s.accent() === a.value
+            ? 'border-primary bg-primary/5'
+            : 'hover:bg-muted'
+        "
+        [attr.aria-pressed]="s.accent() === a.value"
+        (click)="onAccent(a.value)">
+        <span
+          class="size-4 shrink-0 rounded-full"
+          [style.background]="a.swatch"></span>
+        <span class="flex-1 text-left">{{ a.label }}</span>
+        @if (s.accent() === a.value) {
+          <ng-icon name="lucideCheck" class="size-3.5" />
+        }
+      </button>
+    }
+  </div>
+</div>

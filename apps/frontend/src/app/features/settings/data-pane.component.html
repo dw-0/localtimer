@@ -1,0 +1,28 @@
+<p class="text-xs text-muted-foreground">CSV in and out of your time entries</p>
+<div class="flex gap-2">
+  <button
+    hlmBtn
+    variant="secondary"
+    size="sm"
+    class="flex-1"
+    [disabled]="!hasEntries()"
+    (click)="exportCsv()">
+    <ng-icon name="lucideFileDown" /> Export
+  </button>
+  <button
+    hlmBtn
+    variant="secondary"
+    size="sm"
+    class="flex-1"
+    [disabled]="importing()"
+    (click)="openImport()">
+    <ng-icon name="lucideFileUp" /> Import
+  </button>
+</div>
+
+<input
+  #importFile
+  type="file"
+  accept=".csv,text/csv"
+  class="hidden"
+  (change)="onImportFile($event)" />

@@ -1,0 +1,110 @@
+<div class="flex flex-col gap-1">
+  <div class="flex items-center gap-2 text-sm">
+    <hlm-checkbox
+      inputId="jira-mode"
+      aria-label="Jira Mode"
+      [checked]="s.jiraMode()"
+      [disabled]="locked()"
+      (checkedChange)="onMode($event)"></hlm-checkbox>
+    <label hlmLabel for="jira-mode">Jira Mode</label>
+  </div>
+  <p class="-mt-1 text-xs text-muted-foreground">
+    Jira verbinden und Worklogs synchronisieren – für jeden Eintrag einen
+    Ticket-Key erfassen.
+  </p>
+</div>
+
+@if (s.jiraMode()) {
+  <div class="flex flex-col gap-3">
+    <div class="flex flex-col gap-2">
+      <span hlmLabel>Base URL</span>
+      <input
+        type="text"
+        class="h-8 rounded-md border bg-background px-2 text-sm"
+        aria-label="Jira Base URL"
+        autocomplete="off"
+        autocorrect="off"
+        spellcheck="false"
+        [value]="s.jiraBase()"
+        placeholder="https://<your-jira-url>"
+        (change)="onBase($event)" />
+    </div>
+
+    @if (conn.connected()) {
+      <div class="flex items-center gap-3">
+        @if (conn.avatar(); as url) {
+          <img
+            [src]="url"
+            width="40"
+            height="40"
+            class="size-10 shrink-0 rounded-full object-cover"
+            alt="Jira avatar" />
+        } @else if (conn.avatarOk() && conn.user()?.avatarUrl; as url) {
+          <img
+            [src]="url"
+            width="40"
+            height="40"
+            class="size-10 shrink-0 rounded-full object-cover"
+            alt="Jira avatar"
+            (error)="conn.reportAvatarError()" />
+        } @else {
+          <span
+            class="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-base font-medium text-primary-foreground"
+            aria-hidden="true">
+            {{ conn.initial() }}
+          </span>
+        }
+        <div class="flex min-w-0 flex-col gap-0.5">
+          <span class="min-w-0 truncate text-sm font-medium">
+            {{ conn.user()?.displayName ?? "Jira user" }}
+          </span>
+          @if (conn.user()?.email; as email) {
+            <span class="min-w-0 truncate text-xs text-muted-foreground">{{
+              email
+            }}</span>
+          }
+        </div>
+        <span
+          class="ml-auto shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
+          >Connected</span
+        >
+      </div>
+      <button
+        hlmBtn
+        variant="outline"
+        size="sm"
+        class="w-full"
+        (click)="conn.disconnect()">
+        <ng-icon name="lucideUnplug" /> Disconnect
+      </button>
+    } @else {
+      <div class="flex flex-col gap-2">
+        <span hlmLabel>Personal Access Token</span>
+        <div class="flex gap-2">
+          <input
+            type="password"
+            class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
+            aria-label="Jira Personal Access Token"
+            autocomplete="off"
+            autocorrect="off"
+            spellcheck="false"
+            [value]="conn.pat()"
+            (input)="onPatInput($event)" />
+          <button
+            hlmBtn
+            variant="secondary"
+            size="sm"
+            class="shrink-0"
+            [disabled]="conn.busy() || conn.pat().trim() === ''"
+            (click)="conn.test()">
+            <ng-icon name="lucidePlugZap" />
+            {{ conn.busy() ? "Testing…" : "Test connection" }}
+          </button>
+        </div>
+        @if (conn.error(); as err) {
+          <p class="-mt-1 text-xs text-destructive">{{ err }}</p>
+        }
+      </div>
+    }
+  </div>
+}

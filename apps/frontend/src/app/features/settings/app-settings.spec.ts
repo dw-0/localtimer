@@ -1,4 +1,5 @@
 import { TestBed } from "@angular/core/testing";
+import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { EXECUTOR } from "../../../data/executor";
 import { AppSettings } from "./app-settings";
 
@@ -220,5 +221,117 @@ describe("AppSettings rounding", () => {
     expect(app.roundingMode()).toBe("down");
     app.setRoundingMode("nearest");
     expect(app.roundingMode()).toBe("nearest");
+  });
+});
+
+// Moved out of settings-dialog.component.spec.ts: these are AppSettings
+// behaviours (root DOM side effects + persistence), not dialog behaviours.
+describe("AppSettings theme and accent persistence", () => {
+  const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  function stubMedia(dark: boolean): void {
+    const mql = {
+      matches: dark,
+      media: "(prefers-color-scheme: dark)",
+      addEventListener: () => {
+        return;
+      },
+      removeEventListener: () => {
+        return;
+      },
+      dispatchEvent: () => false,
+    } as unknown as MediaQueryList;
+    window.matchMedia = jest
+      .fn()
+      .mockReturnValue(mql) as unknown as typeof window.matchMedia;
+  }
+
+  async function newApp(exec: NodeSqliteExecutor): Promise<TestBed> {
+    await TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      providers: [{ provide: EXECUTOR, useValue: exec }],
+    }).compileComponents();
+    return TestBed;
+  }
+
+  let exec: NodeSqliteExecutor;
+
+  beforeEach(() => {
+    exec = new NodeSqliteExecutor();
+    document.documentElement.classList.remove("dark");
+    delete document.documentElement.dataset["accent"];
+  });
+
+  afterEach(() => {
+    document.documentElement.classList.remove("dark");
+    delete document.documentElement.dataset["accent"];
+    jest.restoreAllMocks();
+  });
+
+  it("system (default) follows the OS dark preference", async () => {
+    stubMedia(true);
+    await newApp(exec);
+    const settings = TestBed.inject(AppSettings);
+    await flush();
+    expect(settings.theme()).toBe("system");
+    expect(document.documentElement.classList).toContain("dark");
+  });
+
+  it("an explicit light override wins over an OS dark preference", async () => {
+    stubMedia(true);
+    await newApp(exec);
+    const settings = TestBed.inject(AppSettings);
+    await flush();
+    expect(document.documentElement.classList).toContain("dark"); // system dark
+
+    settings.setTheme("light");
+    await flush();
+    expect(document.documentElement.classList).not.toContain("dark");
+    expect(
+      await exec.select("SELECT value FROM settings WHERE key = 'theme'"),
+    ).toEqual([{ value: "light" }]);
+  });
+
+  it("a theme override persists across reload", async () => {
+    // launch 1: the user picks dark
+    await newApp(exec);
+    const first = TestBed.inject(AppSettings);
+    first.setTheme("dark");
+    await flush();
+    expect(
+      await exec.select("SELECT value FROM settings WHERE key = 'theme'"),
+    ).toEqual([{ value: "dark" }]);
+
+    // launch 2: a fresh app on the same database, no user interaction
+    await newApp(exec);
+    document.documentElement.classList.remove("dark");
+    const second = TestBed.inject(AppSettings);
+    await flush();
+
+    expect(second.theme()).toBe("dark");
+    expect(document.documentElement.classList).toContain("dark");
+  });
+
+  it("an accent override applies to the root and persists across reload", async () => {
+    await newApp(exec);
+    const first = TestBed.inject(AppSettings);
+    await flush();
+    expect(first.accent()).toBe("ember"); // default
+    expect(document.documentElement.dataset["accent"]).toBe("ember");
+
+    first.setAccent("moss");
+    await flush();
+    expect(document.documentElement.dataset["accent"]).toBe("moss");
+    expect(
+      await exec.select("SELECT value FROM settings WHERE key = 'accent'"),
+    ).toEqual([{ value: "moss" }]);
+
+    await newApp(exec);
+    delete document.documentElement.dataset["accent"];
+    const second = TestBed.inject(AppSettings);
+    await flush();
+
+    expect(second.accent()).toBe("moss");
+    expect(document.documentElement.dataset["accent"]).toBe("moss");
   });
 });
