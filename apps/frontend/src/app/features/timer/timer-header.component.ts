@@ -188,7 +188,7 @@ export class TimerHeader {
     this.lastValidatedKey = key;
     this.keyValidation.set({ state: "checking" });
     void this.jira
-      .issueValidation(this.settings.jiraBase(), key)
+      .issueValidation(key)
       .then((v) => {
         // apply only if the key is still the one that was checked
         if (this.jiraKey() === key) {
@@ -316,9 +316,7 @@ export class TimerHeader {
           this.assignedStatus.set("nopat");
           return;
         }
-        const { stale, revalidate } = this.jira.swrAssignedIssues(
-          this.settings.jiraBase(),
-        );
+        const { stale, revalidate } = this.jira.swrAssignedIssues();
         stale
           .then((rows) => {
             if (!current()) return;

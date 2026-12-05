@@ -19,7 +19,11 @@ import {
   isJiraError,
 } from "./jira.service";
 
-async function jiraService(): Promise<{
+/** The instance the specs resolve: seeded into the settings table, the same
+ *  place the service reads it from. */
+const DEFAULT_BASE = "https://x/jira";
+
+async function jiraService(base: string | null = DEFAULT_BASE): Promise<{
   service: JiraService;
   exec: NodeSqliteExecutor;
 }> {
@@ -27,6 +31,7 @@ async function jiraService(): Promise<{
   await TestBed.configureTestingModule({
     providers: [{ provide: EXECUTOR, useValue: exec }],
   }).compileComponents();
+  if (base !== null) await setJiraSetting(exec, "jiraBase", base);
   return { service: TestBed.inject(JiraService), exec };
 }
 
@@ -44,9 +49,17 @@ async function setJiraMode(
   exec: NodeSqliteExecutor,
   enabled: boolean,
 ): Promise<void> {
+  await setJiraSetting(exec, "jiraMode", enabled ? "1" : "0");
+}
+
+async function setJiraSetting(
+  exec: NodeSqliteExecutor,
+  key: string,
+  value: string,
+): Promise<void> {
   await exec.execute(
-    "INSERT INTO settings (key, value) VALUES ('jiraMode', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-    [enabled ? "1" : "0"],
+    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    [key, value],
   );
 }
 
@@ -79,11 +92,12 @@ describe("JiraService (command mapping)", () => {
     expect(mockInvoke).toHaveBeenCalledWith("jira_pat_status");
   });
 
-  it("testConnection wraps jira_test_connection with the base", async () => {
+  it("testConnection wraps jira_test_connection with the resolved base", async () => {
     mockInvoke.mockResolvedValue(USER);
-    const base = "https://jira.example.com";
-    await expect(service.testConnection(base)).resolves.toEqual(USER);
-    expect(mockInvoke).toHaveBeenCalledWith("jira_test_connection", { base });
+    await expect(service.testConnection()).resolves.toEqual(USER);
+    expect(mockInvoke).toHaveBeenCalledWith("jira_test_connection", {
+      base: "https://x/jira",
+    });
   });
 
   it("validateIssue wraps jira_validate_issue with base and key", async () => {
@@ -93,9 +107,7 @@ describe("JiraService (command mapping)", () => {
       issueType: "Task",
       status: "To Do",
     });
-    await expect(
-      service.validateIssue("https://x/jira", "TPROJ-6023"),
-    ).resolves.toEqual({
+    await expect(service.validateIssue("TPROJ-6023")).resolves.toEqual({
       key: "TPROJ-6023",
       summary: "Rollout",
       issueType: "Task",
@@ -125,9 +137,7 @@ describe("JiraService (command mapping)", () => {
       issues: [issue],
     };
     mockInvoke.mockResolvedValue(page);
-    await expect(
-      service.searchIssues("https://x/jira", 0, 100),
-    ).resolves.toEqual(page);
+    await expect(service.searchIssues(0, 100)).resolves.toEqual(page);
     expect(mockInvoke).toHaveBeenCalledWith("jira_search_issues", {
       base: "https://x/jira",
       startAt: 0,
@@ -143,23 +153,19 @@ describe("JiraService (command mapping)", () => {
       issues: [],
     };
     mockInvoke.mockResolvedValue(empty);
-    await expect(
-      service.searchIssues("https://x/jira", 0, 100),
-    ).resolves.toEqual(empty);
+    await expect(service.searchIssues(0, 100)).resolves.toEqual(empty);
   });
 
   it("searchIssues rethrows the structured Jira error (e.g. PAT 401)", async () => {
     const err = jiraError("invalidPat");
     mockInvoke.mockRejectedValue(err);
-    await expect(
-      service.searchIssues("https://x/jira", 0, 100),
-    ).rejects.toEqual(err);
+    await expect(service.searchIssues(0, 100)).rejects.toEqual(err);
   });
 
   it("addWorklog wraps jira_add_worklog with base, key, and the worklog fields", async () => {
     mockInvoke.mockResolvedValue({ worklogId: "wl-987", issueId: "10450" });
     await expect(
-      service.addWorklog("https://x/jira", "TPROJ-6023", {
+      service.addWorklog("TPROJ-6023", {
         started: "2026-11-12T09:30:00.000+0100",
         timeSpentSeconds: 5400,
         comment: "Scan migration rollout",
@@ -178,7 +184,7 @@ describe("JiraService (command mapping)", () => {
     const err = jiraError("issueNotFound");
     mockInvoke.mockRejectedValue(err);
     await expect(
-      service.addWorklog("https://x/jira", "TPROJ-9999", {
+      service.addWorklog("TPROJ-9999", {
         started: "2026-11-12T09:30:00.000+0100",
         timeSpentSeconds: 60,
         comment: "",
@@ -188,7 +194,7 @@ describe("JiraService (command mapping)", () => {
 
   it("addWorklog floors a sub-minute duration to one minute", async () => {
     mockInvoke.mockResolvedValue({ worklogId: "wl-1", issueId: "1" });
-    await service.addWorklog("https://x/jira", "TPROJ-6023", {
+    await service.addWorklog("TPROJ-6023", {
       started: "2026-11-12T09:30:00.000+0100",
       timeSpentSeconds: 1,
       comment: "",
@@ -204,7 +210,7 @@ describe("JiraService (command mapping)", () => {
 
   it("updateWorklog floors a sub-minute duration to one minute", async () => {
     mockInvoke.mockResolvedValue(undefined);
-    await service.updateWorklog("https://x/jira", "TPROJ-6023", "wl-1", {
+    await service.updateWorklog("TPROJ-6023", "wl-1", {
       started: "2026-11-12T09:30:00.000+0100",
       timeSpentSeconds: 45,
       comment: "",
@@ -228,7 +234,7 @@ describe("JiraService (command mapping)", () => {
 
   it("deleteWorklog wraps jira_delete_worklog with base, key, and worklog id", async () => {
     mockInvoke.mockResolvedValue(undefined);
-    await service.deleteWorklog("https://x/jira", "TPROJ-6023", "wl-987");
+    await service.deleteWorklog("TPROJ-6023", "wl-987");
     expect(mockInvoke).toHaveBeenCalledWith("jira_delete_worklog", {
       base: "https://x/jira",
       key: "TPROJ-6023",
@@ -238,7 +244,7 @@ describe("JiraService (command mapping)", () => {
 
   it("updateWorklog wraps jira_update_worklog with base, key, worklog id, and the worklog fields", async () => {
     mockInvoke.mockResolvedValue(undefined);
-    await service.updateWorklog("https://x/jira", "TPROJ-6023", "wl-987", {
+    await service.updateWorklog("TPROJ-6023", "wl-987", {
       started: "2026-11-12T09:30:00.000+0100",
       timeSpentSeconds: 7200,
       comment: "Updated duration",
@@ -257,7 +263,7 @@ describe("JiraService (command mapping)", () => {
     const err = jiraError("worklogNotFound");
     mockInvoke.mockRejectedValue(err);
     await expect(
-      service.updateWorklog("https://x/jira", "TPROJ-6023", "wl-gone", {
+      service.updateWorklog("TPROJ-6023", "wl-gone", {
         started: "2026-11-12T09:30:00.000+0100",
         timeSpentSeconds: 60,
         comment: "",
@@ -269,21 +275,22 @@ describe("JiraService (command mapping)", () => {
     const err = jiraError("worklogNotFound");
     mockInvoke.mockRejectedValue(err);
     await expect(
-      service.deleteWorklog("https://x/jira", "TPROJ-6023", "wl-gone"),
+      service.deleteWorklog("TPROJ-6023", "wl-gone"),
     ).rejects.toEqual(err);
   });
 
   it("getAvatar wraps jira_get_avatar and passes through the data URL", async () => {
     const dataUrl = "data:image/png;base64,iVBORw0KGgo=";
     mockInvoke.mockResolvedValue(dataUrl);
-    const base = "https://jira.example.com";
-    await expect(service.getAvatar(base)).resolves.toBe(dataUrl);
-    expect(mockInvoke).toHaveBeenCalledWith("jira_get_avatar", { base });
+    await expect(service.getAvatar()).resolves.toBe(dataUrl);
+    expect(mockInvoke).toHaveBeenCalledWith("jira_get_avatar", {
+      base: "https://x/jira",
+    });
   });
 
   it("getAvatar passes through null (no avatar on the profile)", async () => {
     mockInvoke.mockResolvedValue(null);
-    await expect(service.getAvatar("https://x/jira")).resolves.toBeNull();
+    await expect(service.getAvatar()).resolves.toBeNull();
   });
 
   it("getAvatar rethrows the structured Jira error", async () => {
@@ -292,7 +299,7 @@ describe("JiraService (command mapping)", () => {
       message: "Invalid or expired PAT",
     };
     mockInvoke.mockRejectedValue(err);
-    await expect(service.getAvatar("https://x/jira")).rejects.toEqual(err);
+    await expect(service.getAvatar()).rejects.toEqual(err);
   });
 
   it("disconnect removes the keychain PAT", async () => {
@@ -314,9 +321,7 @@ describe("JiraService (connect orchestration)", () => {
     mockInvoke
       .mockResolvedValueOnce(undefined) // jira_save_pat
       .mockResolvedValueOnce(USER); // jira_test_connection
-    await expect(
-      service.connect("https://x/jira", "pat-1234"),
-    ).resolves.toEqual(USER);
+    await expect(service.connect("pat-1234")).resolves.toEqual(USER);
     expect(mockInvoke).toHaveBeenNthCalledWith(1, "jira_save_pat", {
       pat: "pat-1234",
     });
@@ -332,9 +337,7 @@ describe("JiraService (connect orchestration)", () => {
       .mockResolvedValueOnce(undefined) // jira_save_pat
       .mockRejectedValueOnce(err) // jira_test_connection
       .mockResolvedValueOnce(undefined); // jira_delete_pat (cleanup)
-    await expect(service.connect("https://x/jira", "wrong")).rejects.toEqual(
-      err,
-    );
+    await expect(service.connect("wrong")).rejects.toEqual(err);
     expect(mockInvoke).toHaveBeenNthCalledWith(3, "jira_delete_pat");
     expect(mockInvoke).toHaveBeenCalledTimes(3);
   });
@@ -342,7 +345,7 @@ describe("JiraService (connect orchestration)", () => {
   it("does not test when storing the PAT fails", async () => {
     const err = new Error("keychain save failed");
     mockInvoke.mockRejectedValueOnce(err); // jira_save_pat
-    await expect(service.connect("https://x/jira", "pat")).rejects.toEqual(err);
+    await expect(service.connect("pat")).rejects.toEqual(err);
     expect(mockInvoke).toHaveBeenCalledTimes(1);
   });
 
@@ -352,9 +355,58 @@ describe("JiraService (connect orchestration)", () => {
       .mockResolvedValueOnce(undefined) // jira_save_pat
       .mockRejectedValueOnce(testErr) // jira_test_connection
       .mockRejectedValueOnce(new Error("keychain delete failed")); // cleanup
-    await expect(service.connect("https://x/jira", "pat")).rejects.toEqual(
-      testErr,
-    );
+    await expect(service.connect("pat")).rejects.toEqual(testErr);
+  });
+});
+
+/**
+ * The instance base is part of the module's own knowledge: callers pass the
+ * key/payload only, the service resolves the persisted `jiraBase` setting.
+ */
+describe("JiraService instance base", () => {
+  it("reads the persisted jiraBase setting, not a caller argument", async () => {
+    mockInvoke.mockReset();
+    mockInvoke.mockResolvedValue(undefined);
+    const { service, exec } = await jiraService("https://other.atlassian.net");
+    await service.testConnection();
+    expect(mockInvoke).toHaveBeenCalledWith("jira_test_connection", {
+      base: "https://other.atlassian.net",
+    });
+    await setJiraSetting(exec, "jiraBase", "https://moved.atlassian.net");
+    await service.testConnection();
+    expect(mockInvoke).toHaveBeenLastCalledWith("jira_test_connection", {
+      base: "https://moved.atlassian.net",
+    });
+  });
+
+  it("no configured base fires no Jira command", async () => {
+    mockInvoke.mockReset();
+    const { service } = await jiraService(null);
+    await expect(service.testConnection()).rejects.toMatchObject({
+      kind: "badBase",
+      message: "Base URL must start with https://",
+    });
+    await expect(service.validateIssue("TPROJ-6023")).rejects.toMatchObject({
+      kind: "badBase",
+      message: "Base URL must start with https://",
+    });
+    await expect(
+      service.addWorklog("TPROJ-6023", {
+        started: "2026-11-12T09:30:00.000+0100",
+        timeSpentSeconds: 60,
+        comment: "",
+      }),
+    ).rejects.toMatchObject({ kind: "badBase" });
+    expect(mockInvoke).not.toHaveBeenCalled();
+  });
+
+  it("a whitespace-only base counts as no base", async () => {
+    mockInvoke.mockReset();
+    const { service } = await jiraService("   ");
+    await expect(service.searchIssues(0, 100)).rejects.toMatchObject({
+      kind: "badBase",
+    });
+    expect(mockInvoke).not.toHaveBeenCalled();
   });
 });
 
@@ -415,14 +467,12 @@ describe("JiraService issueValidation (ticket 05)", () => {
     );
 
   it("is silent (null) for an empty key", async () => {
-    await expect(service.issueValidation("https://x", "")).resolves.toBeNull();
+    await expect(service.issueValidation("")).resolves.toBeNull();
     expect(mockInvoke).not.toHaveBeenCalled();
   });
 
   it("is silent (null) for an invalid key", async () => {
-    await expect(
-      service.issueValidation("https://x", "not a key"),
-    ).resolves.toBeNull();
+    await expect(service.issueValidation("not a key")).resolves.toBeNull();
     expect(mockInvoke).not.toHaveBeenCalled();
   });
 
@@ -432,9 +482,7 @@ describe("JiraService issueValidation (ticket 05)", () => {
         ? Promise.resolve({ connected: false, last4: null })
         : Promise.resolve(),
     );
-    await expect(
-      service.issueValidation("https://x", "TPROJ-1"),
-    ).resolves.toBeNull();
+    await expect(service.issueValidation("TPROJ-1")).resolves.toBeNull();
   });
 
   it("resolves the ticket's summary and status", async () => {
@@ -444,9 +492,7 @@ describe("JiraService issueValidation (ticket 05)", () => {
       issueType: "Bug",
       status: "In Progress",
     });
-    await expect(
-      service.issueValidation("https://x", "tproj-1234"),
-    ).resolves.toEqual({
+    await expect(service.issueValidation("tproj-1234")).resolves.toEqual({
       state: "ok",
       summary: "Login kaputt",
       status: "In Progress",
@@ -459,9 +505,9 @@ describe("JiraService issueValidation (ticket 05)", () => {
         ? Promise.resolve({ connected: true, last4: "7890" })
         : Promise.reject(jiraError("issueNotFound")),
     );
-    await expect(
-      service.issueValidation("https://x", "TPROJ-9"),
-    ).resolves.toEqual({ state: "notfound" });
+    await expect(service.issueValidation("TPROJ-9")).resolves.toEqual({
+      state: "notfound",
+    });
   });
 
   it("maps any other failure to error", async () => {
@@ -470,9 +516,9 @@ describe("JiraService issueValidation (ticket 05)", () => {
         ? Promise.resolve({ connected: true, last4: "7890" })
         : Promise.reject(jiraError("network")),
     );
-    await expect(
-      service.issueValidation("https://x", "TPROJ-9"),
-    ).resolves.toEqual({ state: "error" });
+    await expect(service.issueValidation("TPROJ-9")).resolves.toEqual({
+      state: "error",
+    });
   });
 
   it("persists the resolved identity on success (jira_issues upsert)", async () => {
@@ -483,7 +529,7 @@ describe("JiraService issueValidation (ticket 05)", () => {
       issueType: "Bug",
       status: "In Progress",
     });
-    await service.issueValidation("https://x", "tproj-1234");
+    await service.issueValidation("tproj-1234");
     await new Promise((r) => setTimeout(r, 0)); // the upsert is fire-and-forget
     const rows = await exec.select<{
       issue_key: string;
@@ -569,7 +615,7 @@ describe("JiraService assigned issues (ticket 02)", () => {
         issue("TPROJ-2", "2026-02-02T00:00:00.000Z"),
       ],
     });
-    await service.refreshAssignedIssues("https://x");
+    await service.refreshAssignedIssues();
     const rows = await exec.select<{
       issue_key: string;
       assigned: number;
@@ -638,9 +684,7 @@ describe("JiraService assigned issues (ticket 02)", () => {
       maxResults: 100,
       issues: [],
     });
-    await expect(service.refreshAssignedIssues("https://x")).resolves.toEqual(
-      [],
-    );
+    await expect(service.refreshAssignedIssues()).resolves.toEqual([]);
     expect(mockInvoke).toHaveBeenCalledTimes(1); // no second page for an empty result
     const rows = await exec.select<{ issue_key: string; assigned: number }>(
       "SELECT issue_key, assigned FROM jira_assigned_issues ORDER BY issue_key",
@@ -666,16 +710,14 @@ describe("JiraService assigned issues (ticket 02)", () => {
         ? Promise.resolve(pages[i++])
         : Promise.resolve(undefined),
     );
-    await expect(service.refreshAssignedIssues("https://x")).resolves.toEqual(
-      all,
-    );
+    await expect(service.refreshAssignedIssues()).resolves.toEqual(all);
     expect(mockInvoke).toHaveBeenNthCalledWith(1, "jira_search_issues", {
-      base: "https://x",
+      base: "https://x/jira",
       startAt: 0,
       maxResults: 100,
     });
     expect(mockInvoke).toHaveBeenNthCalledWith(2, "jira_search_issues", {
-      base: "https://x",
+      base: "https://x/jira",
       startAt: 100,
       maxResults: 100,
     });
@@ -713,7 +755,7 @@ describe("JiraService assigned issues (ticket 02)", () => {
     await setJiraMode(exec, false);
     await seed("TPROJ-1", "2026-01-01T00:00:00.000Z");
     expect(await service.loadAssignedIssues()).toEqual([]);
-    expect(await service.refreshAssignedIssues("https://x")).toEqual([]);
+    expect(await service.refreshAssignedIssues()).toEqual([]);
     expect(mockInvoke).not.toHaveBeenCalled(); // no Jira round-trip
     const rows = await exec.select<{ assigned: number }>(
       "SELECT assigned FROM jira_assigned_issues WHERE issue_key = 'TPROJ-1'",
@@ -734,9 +776,7 @@ describe("JiraService assigned issues (ticket 02)", () => {
             status: "To Do",
           }),
     );
-    await expect(
-      service.issueValidation("https://x", "TPROJ-9"),
-    ).resolves.toEqual({
+    await expect(service.issueValidation("TPROJ-9")).resolves.toEqual({
       state: "ok",
       summary: "S",
       status: "To Do",
@@ -759,7 +799,7 @@ describe("JiraService assigned issues (ticket 02)", () => {
           })
         : Promise.resolve(undefined),
     );
-    const swr = service.swrAssignedIssues("https://x");
+    const swr = service.swrAssignedIssues();
     // stale: the cached head-list, available while the fetch is still in flight
     const stale = await swr.stale;
     expect(stale).toEqual([
@@ -794,7 +834,7 @@ describe("JiraService assigned issues (ticket 02)", () => {
     await setJiraMode(exec, true);
     await seed("TPROJ-1", "2026-01-01T00:00:00.000Z");
     mockInvoke.mockRejectedValue(jiraError("network"));
-    const swr = service.swrAssignedIssues("https://x");
+    const swr = service.swrAssignedIssues();
     await expect(swr.stale).resolves.toEqual([
       {
         issueKey: "TPROJ-1",
@@ -905,7 +945,7 @@ describe("JiraService cache bounds (ticket 02)", () => {
             status: "Done",
           }),
     );
-    await service.issueValidation("https://x", "fresh-1");
+    await service.issueValidation("fresh-1");
     await new Promise((r) => setTimeout(r, 0)); // the write is fire-and-forget
     const keys = await exec.select<{ issue_key: string }>(
       "SELECT issue_key FROM jira_issues ORDER BY issue_key",

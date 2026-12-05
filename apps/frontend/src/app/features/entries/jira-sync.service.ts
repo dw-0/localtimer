@@ -209,13 +209,12 @@ export class JiraSyncService {
       return true;
     }
     // "remove": delete each stranded worklog, then the local delete.
-    const base = this.settings.jiraBase();
     let removed = 0;
     const run = this.beginRun(orphans.length);
     for (const o of orphans) {
       try {
         await run.unit(o.issueKey, "delete", () =>
-          this.jira.deleteWorklog(base, o.issueKey, o.worklogId),
+          this.jira.deleteWorklog(o.issueKey, o.worklogId),
         );
         removed += 1;
       } catch (err) {
@@ -351,14 +350,13 @@ export class JiraSyncService {
       const key = sync.issueKey;
       try {
         await run.unit(key, "update", async () => {
-          const base = this.settings.jiraBase();
           const body = {
             started: toJiraStarted(new Date(rep.startedAt)),
             timeSpentSeconds: billedTotalForJira(group.entries),
             comment: rep.description,
           };
           try {
-            await this.jira.updateWorklog(base, key, sync.worklogId, body);
+            await this.jira.updateWorklog(key, sync.worklogId, body);
           } catch (err) {
             if (isJiraError(err) && err.kind === "worklogNotFound") {
               // The remote worklog is gone: re-create it as new.
@@ -411,14 +409,13 @@ export class JiraSyncService {
       try {
         await run.unit(key, sync ? "update" : "create", async () => {
           if (sync) {
-            const base = this.settings.jiraBase();
             const body = {
               started: toJiraStarted(new Date(rep.startedAt)),
               timeSpentSeconds: billedTotalForJira(group.entries),
               comment: rep.description,
             };
             try {
-              await this.jira.updateWorklog(base, key, sync.worklogId, body);
+              await this.jira.updateWorklog(key, sync.worklogId, body);
             } catch (err) {
               if (isJiraError(err) && err.kind === "worklogNotFound") {
                 await this.sendUnit(group, key, rep.description);
@@ -479,9 +476,8 @@ export class JiraSyncService {
       const key = sync.issueKey;
       try {
         await run.unit(key, "delete", async () => {
-          const base = this.settings.jiraBase();
           try {
-            await this.jira.deleteWorklog(base, key, sync.worklogId);
+            await this.jira.deleteWorklog(key, sync.worklogId);
           } catch (err) {
             if (isJiraError(err) && err.kind === "worklogNotFound") {
               // Already gone: the remote is clean.
@@ -607,8 +603,7 @@ export class JiraSyncService {
     if (!normalized) throw new Error("A valid Jira issue key is required");
     const rep = groupRepresentative(group);
     const ids = group.entries.map((e) => e.id);
-    const base = this.settings.jiraBase();
-    const result = await this.jira.addWorklog(base, normalized, {
+    const result = await this.jira.addWorklog(normalized, {
       started: toJiraStarted(new Date(rep.startedAt)),
       timeSpentSeconds: billedTotalForJira(group.entries),
       comment,
@@ -633,7 +628,6 @@ export class JiraSyncService {
       throw new Error("Group has no complete Jira sync record");
     const issueKey = sync.issueKey;
     const worklogId = sync.worklogId;
-    const base = this.settings.jiraBase();
     const body = {
       started: toJiraStarted(new Date(rep.startedAt)),
       timeSpentSeconds: billedTotalForJira(group.entries),
@@ -642,7 +636,7 @@ export class JiraSyncService {
     switch (action) {
       case "update":
         await this.beginRun(1).unit(issueKey, "update", async () => {
-          await this.jira.updateWorklog(base, issueKey, worklogId, body);
+          await this.jira.updateWorklog(issueKey, worklogId, body);
           await this.entries.markGroupSynced(ids, {
             issueKey,
             worklogId,
@@ -659,7 +653,7 @@ export class JiraSyncService {
         break;
       case "remove":
         await this.beginRun(1).unit(issueKey, "delete", async () => {
-          await this.jira.deleteWorklog(base, issueKey, worklogId);
+          await this.jira.deleteWorklog(issueKey, worklogId);
           await this.entries.clearGroupSync(ids);
         });
         break;
@@ -748,7 +742,6 @@ export class JiraSyncService {
       throw new Error("Entry has no complete Jira sync record");
     const issueKey = sync.issueKey;
     const worklogId = sync.worklogId;
-    const base = this.settings.jiraBase();
     const body = {
       started: toJiraStarted(new Date(entry.startedAt)),
       timeSpentSeconds: billedTotalForJira([entry]),
@@ -757,7 +750,7 @@ export class JiraSyncService {
     switch (action) {
       case "update":
         await this.beginRun(1).unit(issueKey, "update", async () => {
-          await this.jira.updateWorklog(base, issueKey, worklogId, body);
+          await this.jira.updateWorklog(issueKey, worklogId, body);
           await this.entries.markSynced(entry.id, {
             issueKey,
             worklogId,
@@ -773,7 +766,7 @@ export class JiraSyncService {
         break;
       case "remove":
         await this.beginRun(1).unit(issueKey, "delete", async () => {
-          await this.jira.deleteWorklog(base, issueKey, worklogId);
+          await this.jira.deleteWorklog(issueKey, worklogId);
           await this.entries.clearSync(entry.id);
         });
         break;
@@ -811,9 +804,8 @@ export class JiraSyncService {
     issueKey: string,
     comment: string,
   ): Promise<void> {
-    const base = this.settings.jiraBase();
     await this.beginRun(1).unit(issueKey, "create", async () => {
-      const result = await this.jira.addWorklog(base, issueKey, {
+      const result = await this.jira.addWorklog(issueKey, {
         started: toJiraStarted(new Date(entry.startedAt)),
         timeSpentSeconds: billedTotalForJira([entry]),
         comment,

@@ -12,6 +12,10 @@ import { SettingsService } from "./settings.service";
  * The instance serves API v2 only (`/rest/api/3` is empty there); the base
  * URL is the Jira root (e.g. https://jira.example.com) and the
  * backend appends /rest/api/2/...
+ *
+ * The instance base is not part of the method signatures: the module reads
+ * the persisted `jiraBase` setting itself, so callers pass the key/payload
+ * only (the Rust commands still take `base`).
  */
 
 /** User summary from GET /rest/api/2/myself. */
@@ -212,6 +216,20 @@ export interface PatStatus {
 }
 
 /**
+ * The rejection for an unconfigured instance. Rust `normalize_base` rejects an
+ * empty base with the same kind + message before any request, so the module
+ * short-circuits with an identical error: no command fires, and the UI keeps
+ * showing the message it showed before.
+ */
+class NoInstanceError extends Error implements JiraError {
+  readonly kind: JiraErrorKind = "badBase";
+
+  constructor() {
+    super("Base URL must start with https://");
+  }
+}
+
+/**
  * Machine-readable failure kinds, mapped in Rust (design §4.4). This array is
  * the only spelling of the kinds in TS — the type derives from it, and
  * jira-error-taxonomy.spec.ts pins it against the Rust enum:
@@ -284,6 +302,20 @@ export class JiraService {
   private async persistenceEnabled(): Promise<boolean> {
     return (await this.settings.get("jiraMode")) === "1";
   }
+
+  /**
+   * The instance root every Jira command targets: the persisted `jiraBase`
+   * setting, read here because the module owns Jira knowledge — callers pass
+   * the key/payload only. Read from the settings table (not the `AppSettings`
+   * signal) to keep this data-layer module free of the feature-layer view and
+   * to share one source of truth with the persistence gate above; Rust
+   * `normalize_base` owns trimming and validation.
+   */
+  private async instanceBase(): Promise<string> {
+    const base = (await this.settings.get("jiraBase")) ?? "";
+    if (base.trim() === "") throw new NoInstanceError();
+    return base;
+  }
   /** Connection state of the keychain PAT; never the token itself. */
   patStatus(): Promise<PatStatus> {
     return invoke<PatStatus>("jira_pat_status");
@@ -298,11 +330,13 @@ export class JiraService {
   }
 
   /**
-   * GET /myself against the given base. The PAT is read from the Keychain
-   * in Rust — a stored PAT is a precondition (see connect()).
+   * GET /myself against the configured instance. The PAT is read from the
+   * Keychain in Rust — a stored PAT is a precondition (see connect()).
    */
-  testConnection(base: string): Promise<JiraUser> {
-    return invoke<JiraUser>("jira_test_connection", { base });
+  async testConnection(): Promise<JiraUser> {
+    return invoke<JiraUser>("jira_test_connection", {
+      base: await this.instanceBase(),
+    });
   }
 
   /**
@@ -311,13 +345,9 @@ export class JiraService {
    * is clamped to 100 in Rust — the server's per-page cap. An empty
    * result resolves to a zero page (`total: 0`, `issues: []`).
    */
-  searchIssues(
-    base: string,
-    startAt: number,
-    maxResults: number,
-  ): Promise<SearchPage> {
+  async searchIssues(startAt: number, maxResults: number): Promise<SearchPage> {
     return invoke<SearchPage>("jira_search_issues", {
-      base,
+      base: await this.instanceBase(),
       startAt,
       maxResults,
     });
@@ -364,13 +394,13 @@ export class JiraService {
    * fields for the dialog); a failed fetch rejects, leaving the cache
    * untouched.
    */
-  async refreshAssignedIssues(base: string): Promise<SearchIssue[]> {
+  async refreshAssignedIssues(): Promise<SearchIssue[]> {
     if (!(await this.persistenceEnabled())) return [];
     const issues: SearchIssue[] = [];
     let total: number;
     let startAt = 0;
     for (;;) {
-      const page = await this.searchIssues(base, startAt, 100);
+      const page = await this.searchIssues(startAt, 100);
       total = page.total;
       issues.push(...page.issues);
       if (page.issues.length === 0 || issues.length >= total) break;
@@ -388,13 +418,13 @@ export class JiraService {
    * resolves with the freshly fetched issues. On failure the cache stays
    * put and `revalidate` rejects, so the UI can show its error state.
    */
-  swrAssignedIssues(base: string): {
+  swrAssignedIssues(): {
     stale: Promise<AssignedIssue[]>;
     revalidate: Promise<SearchIssue[]>;
   } {
     return {
       stale: this.loadAssignedIssues(),
-      revalidate: this.refreshAssignedIssues(base),
+      revalidate: this.refreshAssignedIssues(),
     };
   }
 
@@ -413,8 +443,11 @@ export class JiraService {
    * GET /issue/{key} — 200 = accessible (sub-tasks included). Used by the
    * sync dialog to show the resolved summary/status before sending.
    */
-  validateIssue(base: string, key: string): Promise<IssueSummary> {
-    return invoke<IssueSummary>("jira_validate_issue", { base, key });
+  async validateIssue(key: string): Promise<IssueSummary> {
+    return invoke<IssueSummary>("jira_validate_issue", {
+      base: await this.instanceBase(),
+      key,
+    });
   }
   /**
    * The on-blur key identity check (ticket 05): resolve the key and report
@@ -423,16 +456,13 @@ export class JiraService {
    * field is never nagged. A 404 (issue not found or no access) maps to
    * `notfound`; any other failure to `error`.
    */
-  async issueValidation(
-    base: string,
-    key: string,
-  ): Promise<JiraKeyValidation | null> {
+  async issueValidation(key: string): Promise<JiraKeyValidation | null> {
     const k = normalizeJiraKey(key);
     if (!k) return null;
     const status = await this.patStatus();
     if (!status.connected) return null;
     try {
-      const issue = await this.validateIssue(base, k);
+      const issue = await this.validateIssue(k);
       // Persist the identity for instant display (dialog open, new run from
       // an existing entry) — best effort: a failed write must not break the
       // check itself. Gated on the active Jira mode (persistence gate).
@@ -484,13 +514,9 @@ export class JiraService {
    * POST /issue/{key}/worklog — the manual sync (ticket 03). Returns the
    * worklog + issue ids Jira assigns; the caller stores them on the entry.
    */
-  addWorklog(
-    base: string,
-    key: string,
-    worklog: WorklogInput,
-  ): Promise<WorklogResult> {
+  async addWorklog(key: string, worklog: WorklogInput): Promise<WorklogResult> {
     return invoke<WorklogResult>("jira_add_worklog", {
-      base,
+      base: await this.instanceBase(),
       key,
       started: worklog.started,
       timeSpentSeconds: floorWorklogSeconds(worklog.timeSpentSeconds),
@@ -503,14 +529,13 @@ export class JiraService {
    * (ticket 04). Resolves on success; a 404 (worklog deleted out-of-band)
    * rejects with the structured worklogNotFound error.
    */
-  updateWorklog(
-    base: string,
+  async updateWorklog(
     key: string,
     worklogId: string,
     worklog: WorklogInput,
   ): Promise<void> {
     return invoke("jira_update_worklog", {
-      base,
+      base: await this.instanceBase(),
       key,
       worklogId,
       started: worklog.started,
@@ -523,8 +548,12 @@ export class JiraService {
    * DELETE /issue/{key}/worklog/{id} — the un-sync (ticket 04). Success is
    * a 204 without body; the caller clears the entry's sync state.
    */
-  deleteWorklog(base: string, key: string, worklogId: string): Promise<void> {
-    return invoke("jira_delete_worklog", { base, key, worklogId });
+  async deleteWorklog(key: string, worklogId: string): Promise<void> {
+    return invoke("jira_delete_worklog", {
+      base: await this.instanceBase(),
+      key,
+      worklogId,
+    });
   }
 
   /**
@@ -533,8 +562,10 @@ export class JiraService {
    * the instance answers its session-less request with a placeholder image
    * (HTTP 200). `null` = no avatar on the profile → initial-letter circle.
    */
-  getAvatar(base: string): Promise<string | null> {
-    return invoke<string | null>("jira_get_avatar", { base });
+  async getAvatar(): Promise<string | null> {
+    return invoke<string | null>("jira_get_avatar", {
+      base: await this.instanceBase(),
+    });
   }
 
   /**
@@ -543,10 +574,10 @@ export class JiraService {
    * Rust), and removed again immediately when the test fails — a wrong
    * token never sticks. Resolves with the /myself user summary.
    */
-  async connect(base: string, pat: string): Promise<JiraUser> {
+  async connect(pat: string): Promise<JiraUser> {
     await this.savePat(pat);
     try {
-      return await this.testConnection(base);
+      return await this.testConnection();
     } catch (err) {
       // Best effort: the wrong token must not stick; a failed cleanup is
       // surfaced by the rethrown test error, not by a keychain message.

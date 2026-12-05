@@ -18,7 +18,6 @@ import {
   type IssueSummary,
 } from "../../../data/jira.service";
 import { durationHm, durationHms } from "../../core/time";
-import { AppSettings } from "../settings/app-settings";
 
 /** What the opener passes: the entry to log (the guard already ran). */
 export interface JiraSyncContext {
@@ -66,7 +65,6 @@ export interface JiraSyncResult {
 export class JiraSyncDialog {
   private readonly ref = inject(BrnDialogRef<JiraSyncResult | null>);
   private readonly jira = inject(JiraService);
-  private readonly settings = inject(AppSettings);
 
   readonly ctx = injectBrnDialogContext<JiraSyncContext>();
   readonly entry = this.ctx.entry;
@@ -103,9 +101,8 @@ export class JiraSyncDialog {
     }
     this.validating.set(true);
     this.issueError.set(null);
-    const base = this.settings.jiraBase();
     this.jira
-      .validateIssue(base, key)
+      .validateIssue(key)
       .then((summary) => {
         this.issueSummary.set(summary);
       })

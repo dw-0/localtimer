@@ -40,7 +40,7 @@ describe("JiraSyncService.guardedDelete (ticket 05)", () => {
         { provide: EntriesService, useValue: entries },
         {
           provide: AppSettings,
-          useValue: { jiraMode: () => true, jiraBase: () => "https://x" },
+          useValue: { jiraMode: () => true },
         },
         { provide: TimeStore, useValue: store },
         { provide: HlmDialogService, useValue: dialog },
@@ -86,7 +86,7 @@ describe("JiraSyncService.guardedDelete (ticket 05)", () => {
     jira.deleteWorklog.mockResolvedValue(undefined);
     const perform = jest.fn().mockResolvedValue(undefined);
     await expect(svc.guardedDelete([1], perform)).resolves.toBe(true);
-    expect(jira.deleteWorklog).toHaveBeenCalledWith("https://x", "K", "w1");
+    expect(jira.deleteWorklog).toHaveBeenCalledWith("K", "w1");
     expect(perform).toHaveBeenCalledTimes(1);
   });
 
@@ -215,7 +215,7 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
         { provide: EntriesService, useValue: entries },
         {
           provide: AppSettings,
-          useValue: { jiraMode: () => jiraModeOn, jiraBase: () => "https://x" },
+          useValue: { jiraMode: () => jiraModeOn },
         },
         { provide: TimeStore, useValue: store },
         { provide: HlmDialogService, useValue: dialog },
@@ -262,7 +262,6 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     // sequential, one worklog per unit
     expect(jira.addWorklog).toHaveBeenCalledTimes(3);
     expect(jira.addWorklog).toHaveBeenCalledWith(
-      "https://x",
       "PROJ-2",
       expect.objectContaining({ timeSpentSeconds: 1800, comment: "desc-b" }),
     );
@@ -313,7 +312,6 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     };
     await svc.sendDayUnits([g]);
     expect(jira.addWorklog).toHaveBeenCalledWith(
-      "https://x",
       "PROJ-1",
       expect.objectContaining({ timeSpentSeconds: 3600, comment: "desc-a" }),
     );
@@ -323,7 +321,6 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     const g = group("a", 1, "PROJ-1");
     await svc.sendDayUnits([g]);
     expect(jira.addWorklog).toHaveBeenCalledWith(
-      "https://x",
       "PROJ-1",
       expect.objectContaining({ timeSpentSeconds: 1800, comment: "desc-a" }),
     );
@@ -362,7 +359,6 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     const results = await svc.relogDayUnits([g1, g2]);
     expect(jira.updateWorklog).toHaveBeenCalledTimes(2);
     expect(jira.updateWorklog).toHaveBeenCalledWith(
-      "https://x",
       "PROJ-1",
       "wl-a",
       expect.objectContaining({ timeSpentSeconds: 1800, comment: "desc-a" }),
@@ -370,7 +366,6 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     // 404 on g2 triggers a re-create
     expect(jira.addWorklog).toHaveBeenCalledTimes(1);
     expect(jira.addWorklog).toHaveBeenCalledWith(
-      "https://x",
       "PROJ-2",
       expect.objectContaining({ timeSpentSeconds: 1800, comment: "desc-b" }),
     );
@@ -420,16 +415,8 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     jira.deleteWorklog.mockResolvedValue(undefined);
     const results = await svc.removeDayUnits([g1, g2]);
     expect(jira.deleteWorklog).toHaveBeenCalledTimes(2);
-    expect(jira.deleteWorklog).toHaveBeenCalledWith(
-      "https://x",
-      "PROJ-1",
-      "wl-a",
-    );
-    expect(jira.deleteWorklog).toHaveBeenCalledWith(
-      "https://x",
-      "PROJ-2",
-      "wl-b",
-    );
+    expect(jira.deleteWorklog).toHaveBeenCalledWith("PROJ-1", "wl-a");
+    expect(jira.deleteWorklog).toHaveBeenCalledWith("PROJ-2", "wl-b");
     // local sync state cleared for both
     expect(entries.clearGroupSync).toHaveBeenCalledTimes(2);
     expect(entries.clearGroupSync).toHaveBeenCalledWith([1]);
@@ -577,7 +564,7 @@ describe("JiraSyncService.jiraBusy (progress toast state)", () => {
         { provide: EntriesService, useValue: entries },
         {
           provide: AppSettings,
-          useValue: { jiraMode: () => true, jiraBase: () => "https://x" },
+          useValue: { jiraMode: () => true },
         },
         { provide: TimeStore, useValue: store },
         { provide: HlmDialogService, useValue: dialog },
@@ -693,7 +680,7 @@ describe("JiraSyncService.openJiraSyncGroup", () => {
         { provide: EntriesService, useValue: {} },
         {
           provide: AppSettings,
-          useValue: { jiraMode: () => true, jiraBase: () => "https://x" },
+          useValue: { jiraMode: () => true },
         },
         { provide: TimeStore, useValue: { refresh: jest.fn() } },
         { provide: HlmDialogService, useValue: dialog },

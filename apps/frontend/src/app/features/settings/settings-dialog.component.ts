@@ -42,12 +42,12 @@ import {
   ImportIssue,
   ImportResolution,
 } from "../../../data/csv.service";
-import { RoundingService } from "../../../data/rounding.service";
 import {
   JiraService,
   isJiraError,
   type JiraUser,
 } from "../../../data/jira.service";
+import { RoundingService } from "../../../data/rounding.service";
 import { TimeStore } from "../../../data/time-store";
 import { dayOf, pad2 } from "../../core/time";
 import { reportFailure, safeRun } from "../../shared/errors";
@@ -588,13 +588,12 @@ export class SettingsDialog {
       const status = await this.jira.patStatus();
       if (!status.connected) return;
       this.jiraConnected.set(true);
-      const base = this.s.jiraBase();
-      const user = await this.jira.testConnection(base).catch(() => null);
+      const user = await this.jira.testConnection().catch(() => null);
       this.jiraUser.set(user);
       // Best-effort like the user fetch: a dead network just keeps the
       // fallback avatar, it is not an error the user triggered.
       this.jiraAvatar.set(
-        user ? await this.jira.getAvatar(base).catch(() => null) : null,
+        user ? await this.jira.getAvatar().catch(() => null) : null,
       );
     });
   }
@@ -618,9 +617,8 @@ export class SettingsDialog {
     this.jiraBusy.set(true);
     this.jiraError.set(null);
     try {
-      const base = this.s.jiraBase();
-      const user = await this.jira.connect(base, pat);
-      const avatar = await this.jira.getAvatar(base).catch(() => null);
+      const user = await this.jira.connect(pat);
+      const avatar = await this.jira.getAvatar().catch(() => null);
       this.avatarOk.set(true);
       this.jiraUser.set(user);
       this.jiraAvatar.set(avatar);

@@ -490,11 +490,8 @@ describe("SettingsDialog (from the header)", () => {
       await flush();
       fixture.detectChanges();
 
-      expect(stub.connect).toHaveBeenCalledWith(
-        "https://jira.example.com",
-        "pat-1234",
-      );
-      expect(stub.getAvatar).toHaveBeenCalledWith("https://jira.example.com");
+      expect(stub.connect).toHaveBeenCalledWith("pat-1234");
+      expect(stub.getAvatar).toHaveBeenCalledWith();
       expect(dialog.textContent).toContain("Doe, Jane");
       expect(dialog.textContent).toContain("Connected");
       expect(buttonIn(dialog, "Disconnect")).toBeTruthy();
@@ -699,9 +696,7 @@ describe("SettingsDialog (from the header)", () => {
       await flush();
       fixture.detectChanges();
 
-      expect(stub.testConnection).toHaveBeenCalledWith(
-        "https://jira.example.com",
-      );
+      expect(stub.testConnection).toHaveBeenCalledWith();
       expect(dialog.textContent).toContain("Doe, Jane");
       expect(buttonIn(dialog, "Disconnect")).toBeTruthy();
     });

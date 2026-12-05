@@ -19,7 +19,6 @@ import {
   JiraService,
   type SearchIssue,
 } from "../../../data/jira.service";
-import { AppSettings } from "../settings/app-settings";
 import { SettingsDialog } from "../settings/settings-dialog.component";
 import { Timer } from "./timer";
 
@@ -100,7 +99,6 @@ function updatedLabel(issue: SearchIssue): string {
 export class JiraAssignedDialog {
   private readonly ref = inject(BrnDialogRef<null>);
   private readonly jira = inject(JiraService);
-  private readonly settings = inject(AppSettings);
   private readonly timer = inject(Timer);
   private readonly dialog = inject(HlmDialogService);
 
@@ -173,7 +171,7 @@ export class JiraAssignedDialog {
     this.busy.set(true);
     this.error.set(null);
     void this.jira
-      .refreshAssignedIssues(this.settings.jiraBase())
+      .refreshAssignedIssues()
       .then((issues) => {
         this.issues.set(issues);
         this.busy.set(false);

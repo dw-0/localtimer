@@ -3,7 +3,6 @@ import { TestBed } from "@angular/core/testing";
 import { BrnDialogRef } from "@spartan-ng/brain/dialog";
 import { type TimeEntry } from "../../../data/domain";
 import { JiraService } from "../../../data/jira.service";
-import { AppSettings } from "../settings/app-settings";
 import {
   JiraSyncDialog,
   type JiraSyncContext,
@@ -37,10 +36,6 @@ async function host(context: JiraSyncContext) {
       { provide: BrnDialogRef, useValue: { close: jest.fn() } },
       { provide: DIALOG_DATA, useValue: context },
       { provide: JiraService, useValue: { validateIssue: jest.fn() } },
-      {
-        provide: AppSettings,
-        useValue: { jiraBase: jest.fn().mockReturnValue("https://x.atlassian.net") },
-      },
     ],
   }).compileComponents();
   const fixture = TestBed.createComponent(JiraSyncDialog);

@@ -231,7 +231,7 @@ export class EntryEditDialog {
     this.lastValidatedKey = key;
     this.keyValidation.set({ state: "checking" });
     void this.jira
-      .issueValidation(this.settings.jiraBase(), key)
+      .issueValidation(key)
       .then((v) => {
         // apply only if the key is still the one that was checked
         if (this.jiraKey() === key) this.keyValidation.set(v);
