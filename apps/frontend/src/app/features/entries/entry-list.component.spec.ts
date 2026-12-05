@@ -50,7 +50,9 @@ function bodyMenuButton(label: string): HTMLButtonElement {
   return btn;
 }
 
-/** Minimal IntersectionObserver stand-in: JSDOM has none; observe() fires the callback immediately. */
+/** Minimal IntersectionObserver stand-in: JSDOM has none. observe() only
+ *  registers the target — the test fires the intersection itself, so the load
+ *  it triggers can never race the assertions that run before it. */
 class FakeIntersectionObserver {
   static instances: FakeIntersectionObserver[] = [];
   observed: Element[] = [];
@@ -62,15 +64,23 @@ class FakeIntersectionObserver {
   }
   observe(t: Element): void {
     this.observed.push(t);
-    this.cb(
-      [{ isIntersecting: true, target: t } as IntersectionObserverEntry],
-      this as unknown as IntersectionObserver,
-    );
   }
-  unobserve(): void {}
+  unobserve(t: Element): void {
+    this.observed = this.observed.filter((e) => e !== t);
+  }
   disconnect(): void {}
   takeRecords(): IntersectionObserverEntry[] {
     return [];
+  }
+  /** Deliver an intersecting entry for every observed target. */
+  fire(): void {
+    this.cb(
+      this.observed.map(
+        (t) =>
+          ({ isIntersecting: true, target: t }) as IntersectionObserverEntry,
+      ),
+      this as unknown as IntersectionObserver,
+    );
   }
 }
 
@@ -2264,8 +2274,10 @@ describe("EntryList", () => {
       expect(
         el.querySelector('[data-test="load-older-sentinel"]'),
       ).toBeTruthy();
+      expect(FakeIntersectionObserver.instances).toHaveLength(1);
 
-      await flush(); // the fake fires on observe → loadOlder runs
+      FakeIntersectionObserver.instances[0].fire(); // the footer scrolled in
+      await flush(); // loadOlder runs
       fixture.detectChanges();
       expect(store.entries().map((e) => e.description)).toEqual([
         "older",
