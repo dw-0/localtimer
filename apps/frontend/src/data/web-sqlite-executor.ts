@@ -1,4 +1,5 @@
 import type { BatchStatement, Executor, SqlParam } from "./executor";
+import { MIGRATION_FILES } from "./migration-files";
 
 /**
  * Throwaway browser executor: real SQLite (sql.js / WebAssembly) running the
@@ -19,31 +20,13 @@ const SQLJS_URL = "https://sql.js.org/dist/sql-wasm.js";
 const SQLJS_WASM_DIR = "https://sql.js.org/dist/";
 const STORAGE_KEY = "localtimer.web.db.v1";
 
-// Same schema source of truth as the Rust side (include_str!) and the test
-// executor (readdirSync): the migrations/*.sql files, in filename order. The
-// Angular application builder neither transforms `import.meta.glob` nor loads
-// `?raw` .sql imports, so the files are shipped as assets (see project.json)
-// and fetched at runtime. Add a filename here when a new migration lands in
-// migrations/.
-const MIGRATION_FILES = [
-  "0001_init.sql",
-  "0002_index_entries_started_at.sql",
-  "0003_unique_lower_references.sql",
-  "0004_stop_idempotency.sql",
-  "0005_jira_key.sql",
-  "0006_jira_sync.sql",
-  "0007_entry_updated_at.sql",
-  "0008_jira_issues.sql",
-  "0009_jira_assigned_issues.sql",
-  "0010_billed_time.sql",
-];
-
 async function loadMigrations(): Promise<string[]> {
   const base = document.baseURI;
   return Promise.all(
     MIGRATION_FILES.map(async (file) => {
       const res = await fetch(new URL(`migrations/${file}`, base));
-      if (!res.ok) throw new Error(`failed to load migration ${file}: ${res.status}`);
+      if (!res.ok)
+        throw new Error(`failed to load migration ${file}: ${res.status}`);
       return res.text();
     }),
   );
@@ -64,7 +47,9 @@ type SqlJsDatabase = {
 };
 type SqlJsApi = { Database: new (data?: Uint8Array) => SqlJsDatabase };
 
-type InitSqlJs = (cfg: { locateFile: (f: string) => string }) => Promise<SqlJsApi>;
+type InitSqlJs = (cfg: {
+  locateFile: (f: string) => string;
+}) => Promise<SqlJsApi>;
 
 function getInitSqlJs(): InitSqlJs | undefined {
   return (window as unknown as { initSqlJs?: InitSqlJs }).initSqlJs;
@@ -93,7 +78,8 @@ function loadSqlJs(): Promise<SqlJsApi> {
         }
         start(ready);
       };
-      script.onerror = () => reject(new Error("failed to load sql.js from CDN"));
+      script.onerror = () =>
+        reject(new Error("failed to load sql.js from CDN"));
       document.head.appendChild(script);
     });
   }
@@ -198,4 +184,3 @@ export class WebSqliteExecutor implements Executor {
     }
   }
 }
-

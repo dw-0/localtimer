@@ -1,3 +1,4 @@
+use localtimer::schema::MIGRATIONS;
 use rusqlite::Connection;
 use std::path::PathBuf;
 
@@ -10,10 +11,11 @@ fn temp_db(name: &str) -> PathBuf {
     path
 }
 
-/// Applies migrations 0001..=up_to to a connection — the same SQL files the
-/// app applies via tauri-plugin-sql (include_str!), one schema source of truth.
-/// Tracks applied versions in a journal table like the plugin does, so calling
-/// it again only applies the new ones (the upgrade scenario).
+/// Applies the app's migration list up to `up_to`: the very `schema::MIGRATIONS`
+/// entries tauri-plugin-sql applies, so the tests can never validate a schema
+/// older than what ships. Tracks applied versions in a journal table like the
+/// plugin does, so calling it again only applies the new ones (the upgrade
+/// scenario).
 fn apply_migrations(conn: &Connection, up_to: u8) {
     conn.execute(
         "CREATE TABLE IF NOT EXISTS _migration_journal (version INTEGER PRIMARY KEY)",
@@ -27,21 +29,8 @@ fn apply_migrations(conn: &Connection, up_to: u8) {
             |r| r.get(0),
         )
         .unwrap();
-    for (i, sql) in [
-        include_str!("../../../migrations/0001_init.sql"),
-        include_str!("../../../migrations/0002_index_entries_started_at.sql"),
-        include_str!("../../../migrations/0003_unique_lower_references.sql"),
-        include_str!("../../../migrations/0004_stop_idempotency.sql"),
-        include_str!("../../../migrations/0005_jira_key.sql"),
-        include_str!("../../../migrations/0006_jira_sync.sql"),
-        include_str!("../../../migrations/0007_entry_updated_at.sql"),
-        include_str!("../../../migrations/0008_jira_issues.sql"),
-    ]
-    .iter()
-    .enumerate()
-    .take(up_to as usize)
-    {
-        let version = (i + 1) as i64;
+    for &(version, _, sql) in MIGRATIONS.iter().take(up_to as usize) {
+        let version = version as i64;
         if version <= applied {
             continue;
         }
@@ -51,6 +40,27 @@ fn apply_migrations(conn: &Connection, up_to: u8) {
             [version],
         )
         .unwrap();
+    }
+}
+
+#[test]
+fn the_shared_list_reaches_the_shipped_schema() {
+    let path = temp_db("m_shared_latest");
+    let conn = Connection::open(&path).unwrap();
+    apply_migrations(&conn, MIGRATIONS.last().unwrap().0);
+
+    let columns: Vec<String> = conn
+        .prepare("PRAGMA table_info(time_entries)")
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(1))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    for column in ["billed", "billed_increment", "billed_mode"] {
+        assert!(
+            columns.iter().any(|c| c == column),
+            "applying the whole migration list must create {column}"
+        );
     }
 }
 

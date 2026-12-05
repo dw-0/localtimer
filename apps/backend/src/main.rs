@@ -307,7 +307,7 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
         WebviewUrl::App("index.html".into())
     };
     let window = WebviewWindowBuilder::new(app, "main", url)
-        .title(&format!("Localtimer — {}", app.package_info().version))
+        .title(format!("Localtimer — {}", app.package_info().version))
         .inner_size(1200.0, 800.0)
         .min_inner_size(360.0, 480.0)
         .build()?;
@@ -410,69 +410,17 @@ fn main() {
             tauri_plugin_sql::Builder::new()
                 .add_migrations(
                     sql_database(),
-                    vec![
-                        tauri_plugin_sql::Migration {
-                            version: 1,
-                            description: "init schema v1",
-                            // v1 DDL is shared with the test adapter via migrations/ — one schema source of truth.
-                            sql: include_str!("../../../migrations/0001_init.sql"),
-                            kind: tauri_plugin_sql::MigrationKind::Up,
-                        },
-                        tauri_plugin_sql::Migration {
-                            version: 2,
-                            description: "index time_entries(started_at) for windowed loads",
-                            sql: include_str!("../../../migrations/0002_index_entries_started_at.sql"),
-                            kind: tauri_plugin_sql::MigrationKind::Up,
-                        },
-                        tauri_plugin_sql::Migration {
-                            version: 3,
-                            description: "case-insensitive unique indexes on tags/projects",
-                            sql: include_str!("../../../migrations/0003_unique_lower_references.sql"),
-                            kind: tauri_plugin_sql::MigrationKind::Up,
-                        },
-                        tauri_plugin_sql::Migration {
-                            version: 4,
-                            description: "per-run token + idempotency key for crash-safe stop",
-                            sql: include_str!("../../../migrations/0004_stop_idempotency.sql"),
-                            kind: tauri_plugin_sql::MigrationKind::Up,
-                        },
-                        tauri_plugin_sql::Migration {
-                            version: 5,
-                            description: "optional jira key on entries and the running session",
-                            sql: include_str!("../../../migrations/0005_jira_key.sql"),
-                            kind: tauri_plugin_sql::MigrationKind::Up,
-                        },
-                        tauri_plugin_sql::Migration {
-                            version: 6,
-                            description: "jira sync state on entries (issue key, worklog id, issue id, synced at)",
-                            sql: include_str!("../../../migrations/0006_jira_sync.sql"),
-                            kind: tauri_plugin_sql::MigrationKind::Up,
-                        },
-                        tauri_plugin_sql::Migration {
-                            version: 7,
-                            description: "last-edit timestamp on entries (drives the jira out-of-date badge)",
-                            sql: include_str!("../../../migrations/0007_entry_updated_at.sql"),
-                            kind: tauri_plugin_sql::MigrationKind::Up,
-                        },
-                        tauri_plugin_sql::Migration {
-                            version: 8,
-                            description: "persisted jira issue identity (summary + status) from the on-blur check",
-                            sql: include_str!("../../../migrations/0008_jira_issues.sql"),
-                            kind: tauri_plugin_sql::MigrationKind::Up,
-                        },
-                        tauri_plugin_sql::Migration {
-                            version: 9,
-                            description: "snapshot cache of the user's assigned jira issues (assigned flag, no eviction)",
-                            sql: include_str!("../../../migrations/0009_jira_assigned_issues.sql"),
-                            kind: tauri_plugin_sql::MigrationKind::Up,
-                        },
-                        tauri_plugin_sql::Migration {
-                            version: 10,
-                            description: "billed (rounded) time + the rate it was computed under (increment + mode)",
-                            sql: include_str!("../../../migrations/0010_billed_time.sql"),
-                            kind: tauri_plugin_sql::MigrationKind::Up,
-                        },
-                    ],
+                    localtimer::schema::MIGRATIONS
+                        .iter()
+                        .map(|(version, description, sql)| {
+                            tauri_plugin_sql::Migration {
+                                version: *version as i64,
+                                description,
+                                sql,
+                                kind: tauri_plugin_sql::MigrationKind::Up,
+                            }
+                        })
+                        .collect(),
                 )
                 .build(),
         )

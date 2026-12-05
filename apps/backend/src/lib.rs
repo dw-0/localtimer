@@ -140,6 +140,68 @@ pub mod db {
     }
 }
 
+/// The schema's ordered migration list: (version, description, SQL). The
+/// plugin config in main.rs and tests/migrations.rs both read this, so the app
+/// and its upgrade tests can never apply different migration sets.
+///
+/// Rust cannot read migrations/ at compile time, so the files are embedded by
+/// hand here — tests/schema_list.rs fails when the list and the directory
+/// disagree, which is what keeps this declaration honest.
+pub mod schema {
+    pub const MIGRATIONS: &[(u8, &str, &str)] = &[
+        (
+            1,
+            "init schema v1",
+            include_str!("../../../migrations/0001_init.sql"),
+        ),
+        (
+            2,
+            "index time_entries(started_at) for windowed loads",
+            include_str!("../../../migrations/0002_index_entries_started_at.sql"),
+        ),
+        (
+            3,
+            "case-insensitive unique indexes on tags/projects",
+            include_str!("../../../migrations/0003_unique_lower_references.sql"),
+        ),
+        (
+            4,
+            "per-run token + idempotency key for crash-safe stop",
+            include_str!("../../../migrations/0004_stop_idempotency.sql"),
+        ),
+        (
+            5,
+            "optional jira key on entries and the running session",
+            include_str!("../../../migrations/0005_jira_key.sql"),
+        ),
+        (
+            6,
+            "jira sync state on entries (issue key, worklog id, issue id, synced at)",
+            include_str!("../../../migrations/0006_jira_sync.sql"),
+        ),
+        (
+            7,
+            "last-edit timestamp on entries (drives the jira out-of-date badge)",
+            include_str!("../../../migrations/0007_entry_updated_at.sql"),
+        ),
+        (
+            8,
+            "persisted jira issue identity (summary + status) from the on-blur check",
+            include_str!("../../../migrations/0008_jira_issues.sql"),
+        ),
+        (
+            9,
+            "snapshot cache of the user's assigned jira issues (assigned flag, no eviction)",
+            include_str!("../../../migrations/0009_jira_assigned_issues.sql"),
+        ),
+        (
+            10,
+            "billed (rounded) time + the rate it was computed under (increment + mode)",
+            include_str!("../../../migrations/0010_billed_time.sql"),
+        ),
+    ];
+}
+
 pub mod tray {
     /// The two-tone tray mark must track the OS theme: white glyph on dark
     /// surfaces, black on light. Both setup and the runtime theme-change
