@@ -212,30 +212,14 @@ export interface PatStatus {
 }
 
 /**
- * Machine-readable failure kinds, mapped in Rust (design §4.4):
+ * Machine-readable failure kinds, mapped in Rust (design §4.4). This array is
+ * the only spelling of the kinds in TS — the type derives from it, and
+ * jira-error-taxonomy.spec.ts pins it against the Rust enum:
  * 401 → invalidPat, 403 → forbidden, 404/issue → issueNotFound,
  * 404/worklog → worklogNotFound (ticket 04), connect/TLS → network, plus
  * the local checks (badBase, noPat, keychain) and everything else (server).
  */
-export type JiraErrorKind =
-  | "badBase"
-  | "noPat"
-  | "keychain"
-  | "invalidPat"
-  | "forbidden"
-  | "issueNotFound"
-  | "worklogNotFound"
-  | "network"
-  | "sessionExpired"
-  | "server";
-
-/** Rejection payload of the Jira commands: static message, no token data. */
-export interface JiraError {
-  kind: JiraErrorKind;
-  message: string;
-}
-
-const JIRA_ERROR_KINDS: readonly JiraErrorKind[] = [
+export const JIRA_ERROR_KINDS = [
   "badBase",
   "noPat",
   "keychain",
@@ -246,7 +230,15 @@ const JIRA_ERROR_KINDS: readonly JiraErrorKind[] = [
   "network",
   "sessionExpired",
   "server",
-];
+] as const;
+
+export type JiraErrorKind = (typeof JIRA_ERROR_KINDS)[number];
+
+/** Rejection payload of the Jira commands: static message, no token data. */
+export interface JiraError {
+  kind: JiraErrorKind;
+  message: string;
+}
 
 /** True when an invoke rejection carries the structured Jira error shape. */
 export function isJiraError(err: unknown): err is JiraError {

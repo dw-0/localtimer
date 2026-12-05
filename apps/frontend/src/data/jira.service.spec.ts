@@ -5,6 +5,7 @@ import { EXECUTOR } from "./executor";
 import {
   ASSIGNED_CACHE_MAX_ROWS,
   IDENTITY_CACHE_TTL_DAYS,
+  JIRA_ERROR_KINDS,
   JiraError,
   JiraErrorKind,
   JiraService,
@@ -358,18 +359,7 @@ describe("JiraService (connect orchestration)", () => {
 });
 
 describe("isJiraError", () => {
-  it.each<JiraErrorKind>([
-    "badBase",
-    "noPat",
-    "keychain",
-    "invalidPat",
-    "forbidden",
-    "issueNotFound",
-    "worklogNotFound",
-    "network",
-    "sessionExpired",
-    "server",
-  ])("accepts the %s kind", (kind) => {
+  it.each<JiraErrorKind>(JIRA_ERROR_KINDS)("accepts the %s kind", (kind) => {
     expect(isJiraError(jiraError(kind))).toBe(true);
   });
 
