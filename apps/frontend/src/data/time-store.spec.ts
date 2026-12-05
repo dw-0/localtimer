@@ -114,6 +114,85 @@ describe("TimeStore", () => {
     expect(store.monthTotal()).toBe(3600);
   });
 
+  it("periodTotal sums the stored entries of the requested view, without a live run", async () => {
+    const exec = new NodeSqliteExecutor();
+    const store = await setup(exec);
+
+    const at = (daysAgo: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() - daysAgo);
+      d.setHours(9, 0, 0, 0);
+      return toLocalIso(d);
+    };
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('today', ?, 3600)",
+      [at(0)],
+    );
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('week', ?, 7200)",
+      [at(1)], // yesterday: inside the week even when today is Monday
+    );
+    // 3 h in this month, outside this week: the 1st, or the last day when the
+    // 1st already sits in the current week
+    const monthStart = new Date();
+    const weekStart = new Date();
+    weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+    const monthDay =
+      monthStart >= weekStart
+        ? new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0)
+        : monthStart;
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('month', ?, 10800)",
+      [toLocalIso(monthDay)],
+    );
+
+    await store.refresh();
+    expect(store.periodTotal("day", null, 0)).toBe(3600);
+    expect(store.periodTotal("week", null, 0)).toBe(3600 + 7200);
+    expect(store.periodTotal("month", null, 0)).toBe(3600 + 7200 + 10800);
+  });
+
+  it("periodTotal adds the live run's elapsed seconds to every view its start sits in", async () => {
+    const exec = new NodeSqliteExecutor();
+    const store = await setup(exec);
+
+    const today = new Date();
+    today.setHours(9, 0, 0, 0);
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('today', ?, 3600)",
+      [toLocalIso(today)],
+    );
+    await store.refresh();
+    // a run started today sits in the current day, week and month alike
+    const live = { startedAt: today.getTime() };
+    expect(store.periodTotal("day", live, 90_000)).toBe(3600 + 90);
+    expect(store.periodTotal("week", live, 90_000)).toBe(3600 + 90);
+    expect(store.periodTotal("month", live, 90_000)).toBe(3600 + 90);
+  });
+
+  it("periodTotal leaves out a live run whose start sits in another week", async () => {
+    const exec = new NodeSqliteExecutor();
+    const store = await setup(exec);
+
+    const old = new Date();
+    old.setDate(old.getDate() - 8); // always a previous week
+    old.setHours(9, 0, 0, 0);
+    const today = new Date();
+    today.setHours(9, 0, 0, 0);
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('today', ?, 3600)",
+      [toLocalIso(today)],
+    );
+    await exec.execute(
+      "INSERT INTO time_entries (description, started_at, duration) VALUES ('old', ?, 1800)",
+      [toLocalIso(old)],
+    );
+    await store.refresh();
+    const live = { startedAt: old.getTime() };
+    expect(store.periodTotal("week", live, 90_000)).toBe(3600); // only the stored week
+    expect(store.periodTotal("day", live, 90_000)).toBe(3600); // the run is not today's
+  });
+
   it("discards the result of a superseded refresh, so overlaps never interleave", async () => {
     const exec = new NodeSqliteExecutor();
     let release!: (v?: unknown) => void;

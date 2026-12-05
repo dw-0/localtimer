@@ -29,23 +29,20 @@ import {
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
+import { HistoryStore } from "../../../data/history-store";
 import { isValidJiraKey } from "../../../data/jira-key";
 import {
   JiraService,
   type AssignedIssue,
   type JiraKeyValidation,
 } from "../../../data/jira.service";
-import { HistoryStore } from "../../../data/history-store";
-import { TimeStore } from "../../../data/time-store";
+import { TimeStore, type TotalView } from "../../../data/time-store";
 import {
   dayOf,
   durationHms,
   fromLocalInput,
-  monthOf,
   toLocalInput,
-  weekOf,
 } from "../../core/time";
-import { type KeySuggestion } from "./jira-key-suggestions";
 import {
   DescriptionSuggestion,
   HLM_INPUT_CLASS,
@@ -65,13 +62,12 @@ import { SettingsDialog } from "../settings/settings-dialog.component";
 import { TagPicker } from "../tags/tag-picker.component";
 import { type Suggestion } from "./description-suggestions";
 import { JiraAssignedDialog } from "./jira-assigned-dialog.component";
+import { type KeySuggestion } from "./jira-key-suggestions";
 import { Timer } from "./timer";
 
 /** The two content views the header's segmented control switches between. */
 export type AppView = "ledger" | "overview";
 
-/** The total period the header's dot button cycles through. */
-export type TotalView = "day" | "week" | "month";
 /** One row of the assigned section: key + the cached summary. */
 function assignedRow(i: AssignedIssue): { key: string; label?: string } {
   return { key: i.issueKey, label: i.summary };
@@ -246,28 +242,13 @@ export class TimerHeader {
         ? "Week"
         : "Month",
   );
-  readonly totalSeconds = computed(() => {
-    const view = this.totalView();
-    const base =
-      view === "day"
-        ? this.store.dayTotal()
-        : view === "week"
-          ? this.store.weekTotal()
-          : this.store.monthTotal();
-    // A run counts into the period its start sits in (the stored entries'
-    // convention); its elapsed seconds make the total live while running.
-    const r = this.timer.running();
-    if (!r) return base;
-    const live = Math.floor(this.timer.elapsed() / 1000);
-    const started = new Date(r.startedAt);
-    const inView =
-      view === "day"
-        ? dayOf(started) === dayOf(new Date())
-        : view === "week"
-          ? weekOf(started) === weekOf(new Date())
-          : monthOf(started) === monthOf(new Date());
-    return base + (inView ? live : 0);
-  });
+  readonly totalSeconds = computed(() =>
+    this.store.periodTotal(
+      this.totalView(),
+      this.timer.running(),
+      this.timer.elapsed(),
+    ),
+  );
   readonly totalText = computed(() => this.fmtHms(this.totalSeconds() * 1000));
 
   /** Cycles the total: day → week → month → day. */

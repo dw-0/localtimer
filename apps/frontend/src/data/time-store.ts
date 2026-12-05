@@ -5,12 +5,16 @@ import {
   inject,
   signal,
 } from "@angular/core";
-import { dayOf, dayShift } from "../app/core/time";
+import { dayOf, dayShift, monthOf, weekOf } from "../app/core/time";
 import { safeRun } from "../app/shared/errors";
 import { Project, Tag, TimeEntry } from "./domain";
 import { EntriesService, WINDOW_DAYS } from "./entries.service";
 import { ProjectsService } from "./projects.service";
+import { type RunningEntry } from "./session.service";
 import { TagsService } from "./tags.service";
+
+/** A period the totals cover; the views of the header's total button. */
+export type TotalView = "day" | "week" | "month";
 
 /**
  * The one reference-data store between the data services and the views:
@@ -18,6 +22,7 @@ import { TagsService } from "./tags.service";
  * tags/projects as signals, plus race-guarded refresh().
  * Consumers read the signals; every mutation path calls refresh().
  */
+
 @Injectable({ providedIn: "root" })
 export class TimeStore {
   private readonly entriesService = inject(EntriesService);
@@ -82,6 +87,33 @@ export class TimeStore {
       0,
     );
   });
+
+  /**
+   * The stored total of `view` plus the running entry's elapsed seconds when
+   * its start sits in that period — the same convention the stored entries
+   * follow, so the total stays continuous across a stop.
+   */
+  periodTotal(
+    view: TotalView,
+    live: RunningEntry | null,
+    elapsedMs: number,
+  ): number {
+    const base =
+      view === "day"
+        ? this.dayTotal()
+        : view === "week"
+          ? this.weekTotal()
+          : this.monthTotal();
+    if (live === null) return base;
+    const started = new Date(live.startedAt);
+    const inView =
+      view === "day"
+        ? dayOf(started) === dayOf(new Date())
+        : view === "week"
+          ? weekOf(started) === weekOf(new Date())
+          : monthOf(started) === monthOf(new Date());
+    return base + (inView ? Math.floor(elapsedMs / 1000) : 0);
+  }
 
   /** Pure lookup; undefined when the id is stale (deleted since the last refresh). */
   tagById(id: number): Tag | undefined {
