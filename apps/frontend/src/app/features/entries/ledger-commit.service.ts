@@ -1,6 +1,10 @@
 import { Injectable, inject } from "@angular/core";
 import { TimeEntry } from "../../../data/domain";
-import { EntriesService, EntryPatch } from "../../../data/entries.service";
+import {
+  EntriesService,
+  EntryPatch,
+  patchStalesWorklog,
+} from "../../../data/entries.service";
 import { TimeStore } from "../../../data/time-store";
 import { JiraSyncService } from "./jira-sync.service";
 
@@ -13,10 +17,12 @@ export type GroupPatch = Omit<EntryPatch, "startedAt" | "duration">;
  * `editGroup`, `add`, `remove`) instead of re-deriving the sequence.
  *
  * The four steps, in order, per operation:
- *  1. the write (`EntriesService`) — SQL, the billed re-stamp and the
- *     single-entry invalidation all live there, behind its invariants;
+ *  1. the write (`EntriesService`) — SQL, the billed re-stamp, the single-entry
+ *     invalidation and the updated_at stamp all live there, behind its
+ *     invariants;
  *  2. group-sync invalidation for the group path, which the write cannot do
- *     (it never sees the group's identity as a whole);
+ *     (it never sees the group's identity as a whole) — only for a patch Jira
+ *     receives, since project and tags never reach the worklog;
  *  3. for a delete, the Jira orphan guard (`JiraSyncService.guardedDelete`);
  *  4. `TimeStore.refresh()`, so the committed state is what the UI renders.
  *
@@ -49,12 +55,11 @@ export class LedgerCommitService {
 
   /** Edit every entry of a group. The write cannot invalidate group sync
    *  (it patches members one by one and never evaluates the group identity as
-   *  a whole), so the protocol stamps the group's synced worklog(s) here —
-   *  the same rule the single-entry path follows. */
+   *  a whole), so the protocol stamps the group's synced worklog(s) here — but
+   *  only when Jira receives the change: the worklog is about logged time. */
   async editGroup(ids: number[], patch: GroupPatch): Promise<void> {
     await this.entries.updateGroup(ids, patch);
-    // An empty patch changes nothing, so nothing goes out of date.
-    if (Object.keys(patch).length > 0) {
+    if (patchStalesWorklog(patch)) {
       await this.entries.invalidateSyncedGroup(ids);
     }
     await this.store.refresh();

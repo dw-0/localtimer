@@ -1,6 +1,7 @@
 import { TestBed } from "@angular/core/testing";
 import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
 import { dayShift } from "../app/core/time";
+import { jiraOutOfDate, type TimeEntry } from "./domain";
 import { EntriesService } from "./entries.service";
 import { EXECUTOR, type BatchStatement } from "./executor";
 import { ProjectsService } from "./projects.service";
@@ -843,15 +844,75 @@ describe("EntriesService updated_at stamping (ticket 04)", () => {
     expect(before).not.toBeNull();
   });
 
-  it("update with only tags still stamps updated_at (a tags-only edit is an edit)", async () => {
+  it("a tags-only edit does not stale the entry (tags never reach Jira)", async () => {
     const t = await tags.create("T");
     const e = await entries.create({
       description: "t",
       startedAt: at("2026-10-02", "09:00"),
       duration: 60,
     });
+    const before = await rawUpdatedAt(e.id);
     await entries.update(e.id, { tagIds: [t.id] });
-    expect(await rawUpdatedAt(e.id)).not.toBeNull();
+    expect(await rawUpdatedAt(e.id)).toBe(before);
+  });
+
+  it("a project-only edit does not stale the entry (projects never reach Jira)", async () => {
+    const projects = TestBed.inject(ProjectsService);
+    const p = await projects.create("ACME");
+    const e = await entries.create({
+      description: "t",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+    });
+    const before = await rawUpdatedAt(e.id);
+    await entries.update(e.id, { projectId: p.id });
+    expect(await rawUpdatedAt(e.id)).toBe(before);
+  });
+
+  it("a description edit still stales the entry", async () => {
+    const e = await entries.create({
+      description: "t",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+    });
+    // A known older stamp: the wall-clock stamp could land in the same second.
+    await exec.execute("UPDATE time_entries SET updated_at = ? WHERE id = ?", [
+      "2020-01-01T00:00:00+01:00",
+      e.id,
+    ]);
+    await entries.update(e.id, { description: "renamed" });
+    expect(await rawUpdatedAt(e.id)).not.toBe("2020-01-01T00:00:00+01:00");
+  });
+
+  it("a label-only edit leaves a synced entry's badge resolved", async () => {
+    const projects = TestBed.inject(ProjectsService);
+    const p = await projects.create("ACME");
+    const e = await entries.create({
+      description: "t",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+    });
+    await entries.markSynced(e.id, {
+      issueKey: "TPROJ-6023",
+      worklogId: "wl-987",
+      issueId: "10450",
+      syncedAt: at("2026-10-02", "10:00"),
+    });
+    // The create stamp is the wall clock, i.e. after the fixed sync time —
+    // pin it behind the sync so only this edit can stale the badge.
+    await exec.execute(
+      "UPDATE time_entries SET updated_at = ? WHERE id = ?",
+      [at("2026-10-02", "09:30"), e.id],
+    );
+    await entries.update(e.id, { projectId: p.id, tagIds: [] });
+    const row = (await entries.listAll()).find((x) => x.id === e.id);
+    expect(jiraOutOfDate(row as TimeEntry)).toBe(false);
+
+    // The same entry, edited in what Jira receives, does go out of date.
+    await entries.update(e.id, { description: "renamed" });
+    expect(
+      jiraOutOfDate((await entries.listAll()).find((x) => x.id === e.id)!),
+    ).toBe(true);
   });
 
   it("update with an empty patch does nothing (no spurious stamp)", async () => {
@@ -863,6 +924,23 @@ describe("EntriesService updated_at stamping (ticket 04)", () => {
     const before = await rawUpdatedAt(e.id);
     await entries.update(e.id, {});
     expect(await rawUpdatedAt(e.id)).toBe(before);
+  });
+
+  it("updateGroup with only a project does not stamp (labels never reach Jira)", async () => {
+    const projects = TestBed.inject(ProjectsService);
+    const p = await projects.create("ACME");
+    const ids = await Promise.all(
+      ["a", "b"].map((d) =>
+        entries.create({
+          description: d,
+          startedAt: at("2026-10-02", "09:00"),
+          duration: 60,
+        }),
+      ),
+    ).then((es) => es.map((x) => x.id));
+    const before = await Promise.all(ids.map(rawUpdatedAt));
+    await entries.updateGroup(ids, { projectId: p.id });
+    expect(await Promise.all(ids.map(rawUpdatedAt))).toEqual(before);
   });
 
   it("updateGroup stamps every entry of the group", async () => {

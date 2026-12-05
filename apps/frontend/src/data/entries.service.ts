@@ -63,6 +63,21 @@ export interface EntryPatch {
 }
 
 /**
+ * Which patch fields make a synced Jira worklog stale. The worklog carries
+ * exactly three things — the start, the billed seconds and the comment (the
+ * description) — and the issue key decides where it lands; project and tags
+ * are never sent, so re-labelling an entry cannot stale its worklog.
+ */
+export function patchStalesWorklog(patch: EntryPatch): boolean {
+  return (
+    patch.description !== undefined ||
+    patch.startedAt !== undefined ||
+    patch.duration !== undefined ||
+    patch.jiraKey !== undefined
+  );
+}
+
+/**
  * The save boundary for the key: empty or invalid input is dropped (null),
  * a valid key is UPPERCASE-normalized. Every save path (timer stop, entry
  * dialog, inline editor) lands here, so the column always holds a normalized
@@ -225,17 +240,13 @@ export class EntriesService {
   }
 
   async update(id: number, patch: EntryPatch): Promise<void> {
-    // Detect group-identity changes: any field that affects the group key.
-    const groupIdentityChanged =
-      patch.description !== undefined ||
-      patch.startedAt !== undefined ||
-      patch.projectId !== undefined ||
-      patch.jiraKey !== undefined ||
-      patch.tagIds !== undefined;
+    // Only a patch Jira receives can stale the worklog (patchStalesWorklog);
+    // a labels-only edit writes the row without touching the badge.
+    const stales = patchStalesWorklog(patch);
 
     // Read the entry before the update (needed for old group sync + new group check).
     let oldEntry: TimeEntry | null = null;
-    if (groupIdentityChanged) {
+    if (stales) {
       const rows = await this.exec.select<EntryRow>(
         `SELECT e.id, e.description, e.started_at, e.duration, e.project_id, e.jira_key,
                 e.jira_issue_key, e.jira_worklog_id, e.jira_issue_id, e.jira_synced_at, e.updated_at,
@@ -249,7 +260,7 @@ export class EntriesService {
     const statements: BatchStatement[] = [];
     const sets: string[] = [];
     const params: SqlParam[] = [];
-    // A committed edit always stamps updated_at (drives the jira
+    // A committed edit of what Jira receives stamps updated_at (drives the
     // "out of date" badge, ticket 04); Jira sync writes do not come through here.
     const now = toLocalIso(new Date());
     // Recompute-on-write (ticket 02): every committed edit re-stamps the
@@ -295,8 +306,10 @@ export class EntriesService {
     if (sets.length > 0) {
       sets.push(...billedSets);
       params.push(...billedParams);
-      sets.push("updated_at = ?");
-      params.push(now);
+      if (stales) {
+        sets.push("updated_at = ?");
+        params.push(now);
+      }
       statements.push({
         sql: `UPDATE time_entries SET ${sets.join(", ")} WHERE id = ?`,
         params: [...params, id],
@@ -304,18 +317,19 @@ export class EntriesService {
     }
     if (patch.tagIds !== undefined) {
       statements.push(...this.tagStatements(id, patch.tagIds));
-      if (sets.length === 0) {
-        // A tags-only edit still counts as an edit (and re-stamps billed).
+      if (sets.length === 0 && (stales || billedSets.length > 0)) {
+        // A tags-only edit re-stamps billed, and stamps when Jira receives it.
+        const tagOnly = stales ? [...billedSets, "updated_at = ?"] : billedSets;
         statements.push({
-          sql: `UPDATE time_entries SET ${[...billedSets, "updated_at = ?"].join(", ")} WHERE id = ?`,
-          params: [...billedParams, now, id],
+          sql: `UPDATE time_entries SET ${tagOnly.join(", ")} WHERE id = ?`,
+          params: stales ? [...billedParams, now, id] : [...billedParams, id],
         });
       }
     }
     if (statements.length > 0) await this.exec.transaction(statements);
 
     // Invalidate group sync: the entry left its old group and/or joined a new one.
-    if (groupIdentityChanged && oldEntry) {
+    if (stales && oldEntry) {
       // Old group: the entry left, so its former siblings' worklog total is now stale.
       if (oldEntry.jiraWorklogId) {
         await this.stampOutdatedByWorklogId(oldEntry.jiraWorklogId);
@@ -349,15 +363,11 @@ export class EntriesService {
    */
   async updateGroup(
     entryIds: number[],
-    patch: {
-      description?: string;
-      projectId?: number | null;
-      tagIds?: number[];
-      jiraKey?: string | null;
-    },
+    patch: Omit<EntryPatch, "startedAt" | "duration">,
   ): Promise<void> {
     const statements: BatchStatement[] = [];
     const now = toLocalIso(new Date());
+    const stales = patchStalesWorklog(patch);
     for (const id of entryIds) {
       const sets: string[] = [];
       const params: SqlParam[] = [];
@@ -374,9 +384,11 @@ export class EntriesService {
         params.push(jiraKeyOrNull(patch.jiraKey));
       }
       if (sets.length > 0) {
-        // Group edits are edits too (ticket 04 out-of-date badge).
-        sets.push("updated_at = ?");
-        params.push(now);
+        if (stales) {
+          // A group edit of what Jira receives is an edit (ticket 04).
+          sets.push("updated_at = ?");
+          params.push(now);
+        }
         statements.push({
           sql: `UPDATE time_entries SET ${sets.join(", ")} WHERE id = ?`,
           params: [...params, id],
@@ -384,7 +396,7 @@ export class EntriesService {
       }
       if (patch.tagIds !== undefined) {
         statements.push(...this.tagStatements(id, patch.tagIds));
-        if (sets.length === 0) {
+        if (sets.length === 0 && stales) {
           statements.push({
             sql: "UPDATE time_entries SET updated_at = ? WHERE id = ?",
             params: [now, id],

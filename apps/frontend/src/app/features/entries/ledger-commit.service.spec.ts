@@ -97,31 +97,25 @@ describe("LedgerCommitService (the commit protocol)", () => {
   });
 
   describe("editGroup", () => {
-    it("writes, invalidates the group sync, then refreshes", async () => {
+    it("writes, then refreshes", async () => {
       await svc.editGroup([1, 2], { projectId: 4 });
       expect(entries.updateGroup).toHaveBeenCalledWith([1, 2], {
         projectId: 4,
       });
-      expect(entries.invalidateSyncedGroup).toHaveBeenCalledWith([1, 2]);
-      expect(order).toEqual(["updateGroup", "invalidate", "refresh"]);
+      expect(order).toEqual(["updateGroup", "refresh"]);
     });
 
-    it("invalidates on every identity field the patch carries", async () => {
-      for (const patch of [
-        { description: "x" },
-        { projectId: null },
-        { tagIds: [1, 2] },
-        { jiraKey: "ABC-1" },
-      ]) {
+    it("invalidates the synced worklog only for fields Jira receives", async () => {
+      for (const patch of [{ description: "x" }, { jiraKey: "ABC-1" }]) {
         order.length = 0;
         await svc.editGroup([5], patch);
         expect(entries.invalidateSyncedGroup).toHaveBeenCalledWith([5]);
       }
-    });
-
-    it("does not invalidate an empty patch (nothing changed identity)", async () => {
-      await svc.editGroup([5], {});
-      expect(order).toEqual(["updateGroup", "refresh"]);
+      for (const patch of [{ projectId: null }, { tagIds: [1, 2] }, {}]) {
+        entries.invalidateSyncedGroup.mockClear();
+        await svc.editGroup([5], patch);
+        expect(entries.invalidateSyncedGroup).not.toHaveBeenCalled();
+      }
     });
 
     it("propagates the failure and leaves the store untouched", async () => {

@@ -8,6 +8,7 @@ import {
 } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { toLocalIso } from "../../../app/core/time";
+import { jiraOutOfDate } from "../../../data/domain";
 import { EntriesService, WINDOW_DAYS } from "../../../data/entries.service";
 import { EXECUTOR } from "../../../data/executor";
 import { JiraService } from "../../../data/jira.service";
@@ -713,7 +714,7 @@ describe("EntryList", () => {
     errorSpy.mockRestore();
   });
 
-  it("a chip edit marks the synced group out of date (the group path invalidates too)", async () => {
+  it("a chip edit leaves the synced group's badge alone (project and tags never reach Jira)", async () => {
     await exec.execute(
       "INSERT OR IGNORE INTO projects (name, color) VALUES (?, ?)",
       ["ACME", "#22c55e"],
@@ -724,7 +725,10 @@ describe("EntryList", () => {
     );
     await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800);
     await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800);
+    const fixture = await createList();
+    const c = fixture.componentInstance;
     const ids = store.entries().map((e) => e.id);
+    expect(ids.length).toBeGreaterThan(1);
     await TestBed.inject(EntriesService).markGroupSynced(ids, {
       issueKey: "TPROJ-1",
       worklogId: "wl-1",
@@ -738,8 +742,6 @@ describe("EntryList", () => {
         ["2020-01-01T00:00:00+01:00", id],
       );
     }
-    const fixture = await createList();
-    const c = fixture.componentInstance;
     c.view.openEntryMenu(store.entries()[0]);
     c.setEntryProject(p[0].id);
     await flush();
@@ -748,8 +750,9 @@ describe("EntryList", () => {
       ids,
     );
     for (const r of rows) {
-      expect(r.updated_at).not.toBe("2020-01-01T00:00:00+01:00");
+      expect(r.updated_at).toBe("2020-01-01T00:00:00+01:00");
     }
+    expect(store.entries().every((e) => !jiraOutOfDate(e))).toBe(true);
   });
 
   it("the group context menu targets every entry of the group (project/tag/delete)", async () => {
