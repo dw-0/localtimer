@@ -301,6 +301,29 @@ export function classifyDayForSync(day: DayGroup): DaySyncClassification {
 }
 
 /**
+ * The day's Jira sync status, as the day-sync action will act on it:
+ * `no-key` when no group carries a Jira key (nothing to sync), else the worst
+ * state among the day's keyed groups — `unsynced` before `out-of-date`, both
+ * before `synced`.
+ */
+export type DaySyncStatus = "no-key" | "unsynced" | "out-of-date" | "synced";
+
+/**
+ * The day's Jira sync status — the one answer for "is this day fully logged?",
+ * read by the day-header ticket icon and the day-sync dialog alike. Counts at
+ * the GROUP level, the granularity the day sync itself works on. Pure — rolls
+ * up {@link classifyDayForSync}'s units; the view owns the state-to-icon
+ * mapping.
+ */
+export function daySyncStatus(day: DayGroup): DaySyncStatus {
+  const { units } = classifyDayForSync(day);
+  if (units.length === 0) return "no-key";
+  if (units.some((u) => u.state === "unsynced")) return "unsynced";
+  if (units.some((u) => u.state === "out-of-date")) return "out-of-date";
+  return "synced";
+}
+
+/**
  * A synthetic entry representing a multi-entry group for Jira sync purposes.
  * Duration is the group total; startedAt is the earliest entry; description
  * is the group description; updatedAt is the latest entry's edit timestamp

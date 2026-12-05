@@ -3,6 +3,7 @@ import {
   EntryGroup,
   TimeEntry,
   classifyDayForSync,
+  daySyncStatus,
   entryGroupKey,
   groupedByDay,
   groupSyncState,
@@ -461,5 +462,134 @@ describe("classifyDayForSync (jira-day-sync)", () => {
 
   it("an empty day classifies to empty buckets", () => {
     expect(classifyDayForSync(dayOf([]))).toEqual({ units: [], skipped: [] });
+  });
+});
+
+describe("daySyncStatus (jira-day-sync)", () => {
+  function synced(overrides: Partial<TimeEntry> & { id: number }): TimeEntry {
+    return entry({
+      jiraIssueKey: "ABC-1",
+      jiraWorklogId: "w1",
+      jiraIssueId: "1",
+      jiraSyncedAt: "2026-10-02T18:00:00+02:00",
+      ...overrides,
+    });
+  }
+  function groupOf(entries: TimeEntry[]): EntryGroup {
+    return {
+      key: entryGroupKey(
+        entries[0].description,
+        entries[0].projectId,
+        entries[0].tagIds,
+        entries[0].jiraKey,
+      ),
+      description: entries[0].description,
+      projectId: entries[0].projectId,
+      tagIds: [...entries[0].tagIds],
+      entries,
+      totalSeconds: entries.reduce((s, e) => s + e.duration, 0),
+    };
+  }
+  function dayOf(groups: EntryGroup[]): DayGroup {
+    return {
+      day: "2026-10-02",
+      groups,
+      totalSeconds: groups.reduce((s, g) => s + g.totalSeconds, 0),
+    };
+  }
+  const keyed = (id: number, jiraKey: string | null = "ABC-1"): TimeEntry =>
+    entry({ id, jiraKey });
+
+  it("is no-key when no group carries a Jira key", () => {
+    const day = dayOf([
+      groupOf([keyed(1, null)]),
+      groupOf([keyed(2, "")]),
+      groupOf([keyed(3, "abc")]),
+    ]);
+    expect(daySyncStatus(day)).toBe("no-key");
+  });
+
+  it("is no-key for an empty day", () => {
+    expect(daySyncStatus(dayOf([]))).toBe("no-key");
+  });
+
+  it("is synced when every keyed group is synced and current", () => {
+    const day = dayOf([
+      groupOf([synced({ id: 1, jiraKey: "ABC-1" })]),
+      groupOf([synced({ id: 2, jiraKey: "ABC-2" })]),
+    ]);
+    expect(daySyncStatus(day)).toBe("synced");
+  });
+
+  it("is out-of-date when any keyed group is out of date, next to synced ones", () => {
+    const day = dayOf([
+      groupOf([synced({ id: 1, jiraKey: "ABC-1" })]),
+      groupOf([
+        synced({
+          id: 2,
+          jiraKey: "ABC-2",
+          updatedAt: "2026-10-02T19:00:00+02:00",
+        }),
+      ]),
+    ]);
+    expect(daySyncStatus(day)).toBe("out-of-date");
+  });
+
+  it("is unsynced when any keyed group is unsynced, next to synced ones", () => {
+    const day = dayOf([
+      groupOf([synced({ id: 1, jiraKey: "ABC-1" })]),
+      groupOf([keyed(2, "ABC-2")]),
+    ]);
+    expect(daySyncStatus(day)).toBe("unsynced");
+  });
+
+  it("is unsynced for a group with mixed member sync, even when its synced members are current", () => {
+    const day = dayOf([
+      groupOf([
+        synced({ id: 1, jiraKey: "ABC-1" }),
+        keyed(2, "ABC-1"),
+      ]),
+    ]);
+    expect(daySyncStatus(day)).toBe("unsynced");
+  });
+
+  it("reads the whole keyed group, not only its synced members, when one member is out of date", () => {
+    const day = dayOf([
+      groupOf([
+        synced({ id: 1, jiraKey: "ABC-1" }),
+        synced({
+          id: 2,
+          jiraKey: "ABC-1",
+          updatedAt: "2026-10-02T19:00:00+02:00",
+        }),
+      ]),
+    ]);
+    expect(daySyncStatus(day)).toBe("out-of-date");
+  });
+
+  it("ignores keyless groups next to keyed ones", () => {
+    const day = dayOf([
+      groupOf([keyed(1, null)]),
+      groupOf([synced({ id: 2, jiraKey: "ABC-1" })]),
+    ]);
+    expect(daySyncStatus(day)).toBe("synced");
+  });
+
+  it("agrees with the roll-up of the day's classified units", () => {
+    const day = dayOf([
+      groupOf([keyed(1, "ABC-1")]),
+      groupOf([synced({ id: 2, jiraKey: "ABC-2" })]),
+      groupOf([
+        synced({
+          id: 3,
+          jiraKey: "ABC-3",
+          updatedAt: "2026-10-02T19:00:00+02:00",
+        }),
+      ]),
+      groupOf([keyed(4, null)]),
+    ]);
+    const states = classifyDayForSync(day).units.map((u) => u.state);
+    expect(states).toEqual(["unsynced", "synced", "out-of-date"]);
+    expect(daySyncStatus(day)).toBe("unsynced");
   });
 });
