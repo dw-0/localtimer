@@ -5,6 +5,7 @@ import { jiraOutOfDate, type TimeEntry } from "./domain";
 import { EntriesService } from "./entries.service";
 import { EXECUTOR, type BatchStatement } from "./executor";
 import { ProjectsService } from "./projects.service";
+import { writeSetting } from "./settings-codec";
 import { SettingsService } from "./settings.service";
 import { TagsService } from "./tags.service";
 
@@ -900,10 +901,10 @@ describe("EntriesService updated_at stamping (ticket 04)", () => {
     });
     // The create stamp is the wall clock, i.e. after the fixed sync time —
     // pin it behind the sync so only this edit can stale the badge.
-    await exec.execute(
-      "UPDATE time_entries SET updated_at = ? WHERE id = ?",
-      [at("2026-10-02", "09:30"), e.id],
-    );
+    await exec.execute("UPDATE time_entries SET updated_at = ? WHERE id = ?", [
+      at("2026-10-02", "09:30"),
+      e.id,
+    ]);
     await entries.update(e.id, { projectId: p.id, tagIds: [] });
     const row = (await entries.listAll()).find((x) => x.id === e.id);
     expect(jiraOutOfDate(row as TimeEntry)).toBe(false);
@@ -1015,6 +1016,74 @@ describe("EntriesService updated_at stamping (ticket 04)", () => {
     expect(await rawUpdatedAt(e.id)).toBe(created);
     await entries.clearSync(e.id);
     expect(await rawUpdatedAt(e.id)).toBe(created);
+  });
+});
+
+describe("EntriesService group identity invalidation (one rule with the ledger)", () => {
+  let exec: NodeSqliteExecutor;
+  let entries: EntriesService;
+  let settings: SettingsService;
+
+  const at = (day: string, hm: string) => `${day}T${hm}:00+02:00`;
+  const PINNED = "2020-01-01T00:00:00+01:00";
+
+  const rawUpdatedAt = async (id: number): Promise<string | null> => {
+    const rows = await exec.select<{ updated_at: string | null }>(
+      "SELECT updated_at FROM time_entries WHERE id = ?",
+      [id],
+    );
+    return rows[0]?.updated_at ?? null;
+  };
+
+  const pair = async (keyA: string, keyB: string) => {
+    const a = await entries.create({
+      description: "t",
+      startedAt: at("2026-10-02", "09:00"),
+      duration: 60,
+      jiraKey: keyA,
+    });
+    const b = await entries.create({
+      description: "t",
+      startedAt: at("2026-10-02", "10:00"),
+      duration: 60,
+      jiraKey: keyB,
+    });
+    await entries.markSynced(a.id, {
+      issueKey: keyA,
+      worklogId: "wl-1",
+      issueId: "1001",
+      syncedAt: at("2026-10-02", "11:00"),
+    });
+    // Pin behind the sync so only a group stamp can move it.
+    await exec.execute("UPDATE time_entries SET updated_at = ? WHERE id = ?", [
+      PINNED,
+      a.id,
+    ]);
+    return { a, b };
+  };
+
+  beforeEach(async () => {
+    exec = new NodeSqliteExecutor();
+    await TestBed.configureTestingModule({
+      providers: [{ provide: EXECUTOR, useValue: exec }],
+    }).compileComponents();
+    entries = TestBed.inject(EntriesService);
+    settings = TestBed.inject(SettingsService);
+  });
+
+  it("Jira mode off: entries differing only in their hidden key are one group, so editing one stales the other's worklog", async () => {
+    const { a, b } = await pair("TPROJ-1", "TPROJ-2");
+    // b joins the group: mode off drops the key from identity, so a matches
+    // even though the stored keys differ — the old SQL key match missed it.
+    await entries.update(b.id, { jiraKey: "TPROJ-3" });
+    expect(await rawUpdatedAt(a.id)).not.toBe(PINNED);
+  });
+
+  it("Jira mode on: different keys are separate groups, so editing one does not stale the other's worklog", async () => {
+    await writeSetting(settings, "jiraMode", true);
+    const { a, b } = await pair("TPROJ-1", "TPROJ-2");
+    await entries.update(b.id, { jiraKey: "TPROJ-3" });
+    expect(await rawUpdatedAt(a.id)).toBe(PINNED);
   });
 });
 

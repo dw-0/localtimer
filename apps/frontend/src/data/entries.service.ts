@@ -1,10 +1,12 @@
-import { Injectable, inject } from "@angular/core";
+import { inject, Injectable } from "@angular/core";
 import { dayShift, toLocalIso } from "../app/core/time";
-import { TimeEntry } from "./domain";
+import { entryGroupKey, TimeEntry } from "./domain";
 import { BatchStatement, EXECUTOR, SqlParam } from "./executor";
 import { normalizeJiraKey } from "./jira-key";
 import { RoundingMode } from "./rounding";
 import { RoundingService } from "./rounding.service";
+import { readSetting } from "./settings-codec";
+import { SettingsService } from "./settings.service";
 
 /** Calendar days of the initial load window and of each scroll-loaded page. */
 export const WINDOW_DAYS = 90;
@@ -89,6 +91,7 @@ const jiraKeyOrNull = normalizeJiraKey;
 export class EntriesService {
   private readonly exec = inject(EXECUTOR);
   private readonly rounding = inject(RoundingService);
+  private readonly settings = inject(SettingsService);
 
   /** Full history, newest first (exports, full scans). */
   async listAll(): Promise<TimeEntry[]> {
@@ -563,41 +566,41 @@ export class EntriesService {
     jiraKey: string | null,
     tagIds: number[],
   ): Promise<void> {
+    // Day range + description is an index-friendly prefilter, not the rule:
+    // membership is decided by entryGroupKey — the one spelling the ledger
+    // view groups with — so the invalidation cannot drift from the grouping.
     const day = startedAt.slice(0, 10);
-    const where: string[] = [
-      "e.started_at >= ?",
-      "e.started_at < ?",
-      "e.description = ?",
-    ];
-    const params: SqlParam[] = [`${day}T`, `${dayShift(day, 1)}T`, description];
-    if (projectId === null) {
-      where.push("e.project_id IS NULL");
-    } else {
-      where.push("e.project_id = ?");
-      params.push(projectId);
-    }
-    if (jiraKey === null) {
-      where.push("e.jira_key IS NULL");
-    } else {
-      where.push("e.jira_key = ?");
-      params.push(jiraKey);
-    }
     const rows = await this.exec.select<{
       jira_worklog_id: string | null;
+      project_id: number | null;
+      jira_key: string | null;
       tag_ids: string;
     }>(
-      `SELECT e.jira_worklog_id,
+      `SELECT e.jira_worklog_id, e.project_id, e.jira_key,
               COALESCE((SELECT group_concat(t.tag_id) FROM entry_tags t WHERE t.entry_id = e.id), '') AS tag_ids
-       FROM time_entries e WHERE ${where.join(" AND ")}`,
-      params,
+       FROM time_entries e
+       WHERE e.started_at >= ? AND e.started_at < ? AND e.description = ?`,
+      [`${day}T`, `${dayShift(day, 1)}T`, description],
     );
-    // Filter by matching tag set (order-insensitive).
-    const targetSet = new Set(tagIds);
+    // The key joins the identity only while Jira mode is on (ticket 06):
+    // mode off, entries differing only in their hidden key are one group.
+    const includeJiraKey = await readSetting(this.settings, "jiraMode");
+    const target = entryGroupKey(
+      description,
+      projectId,
+      tagIds,
+      includeJiraKey ? jiraKey : null,
+    );
     for (const row of rows) {
       if (row.jira_worklog_id === null) continue;
       const rowTags = row.tag_ids ? row.tag_ids.split(",").map(Number) : [];
-      if (rowTags.length !== targetSet.size) continue;
-      if (!rowTags.every((t) => targetSet.has(t))) continue;
+      const rowKey = entryGroupKey(
+        description,
+        row.project_id,
+        rowTags,
+        includeJiraKey ? row.jira_key : null,
+      );
+      if (rowKey !== target) continue;
       await this.stampOutdatedByWorklogId(row.jira_worklog_id);
       return;
     }
