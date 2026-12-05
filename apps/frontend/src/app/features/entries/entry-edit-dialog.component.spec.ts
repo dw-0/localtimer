@@ -90,6 +90,36 @@ async function host(e: TimeEntry): Promise<EntryEditDialog> {
   return fixture.componentInstance;
 }
 
+describe("EntryEditDialog Jira key field", () => {
+  it("binds the blur identity check to its own info line, and a keystroke drops it", async () => {
+    const c = await host({
+      ...entryAt(9, 0, 1800),
+      jiraKey: "TPROJ-9",
+    });
+    TestBed.inject(AppSettings).jiraMode.set(true);
+    const issueValidation = TestBed.inject(JiraService)
+      .issueValidation as jest.Mock;
+    issueValidation.mockResolvedValue({
+      state: "ok",
+      summary: "Fix the bug",
+      status: "In Progress",
+    });
+
+    c.onJiraKeyBlur();
+    expect(c.keyValidation()).toEqual({ state: "checking" });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(c.keyValidation()).toEqual({
+      state: "ok",
+      summary: "Fix the bug",
+      status: "In Progress",
+    });
+
+    c.onJiraKeyInput("TPROJ-10");
+    expect(c.keyValidation()).toBeNull();
+  });
+});
+
 describe("EntryEditDialog end-time editing", () => {
   it("does not let a transient roll stick when editing the end time", async () => {
     // start 15:00 today, end 16:00 today (1h)

@@ -4,7 +4,6 @@ import {
   ViewChild,
   afterNextRender,
   computed,
-  effect,
   inject,
   input,
   output,
@@ -31,11 +30,8 @@ import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmInput } from "@spartan-ng/helm/input";
 import { HistoryStore } from "../../../data/history-store";
 import { isValidJiraKey } from "../../../data/jira-key";
-import {
-  JiraService,
-  type AssignedIssue,
-  type JiraKeyValidation,
-} from "../../../data/jira.service";
+import { JiraKeyField } from "../../../data/jira-key-field";
+import { JiraService, type AssignedIssue } from "../../../data/jira.service";
 import { TimeStore, type TotalView } from "../../../data/time-store";
 import {
   dayOf,
@@ -123,29 +119,6 @@ export class TimerHeader {
     afterNextRender(() => {
       this.startInput?.nativeElement.focus();
     });
-    // Persisted identity: when the key is set (dialog open, new run from an
-    // existing entry), show the summary + status captured by the last blur
-    // check immediately — the blur check still refreshes it against the
-    // instance. Only fills the empty state, never overwrites a live check.
-    effect(() => {
-      const key = this.jiraKey();
-      if (key.trim() === "" || !isValidJiraKey(key)) return;
-      // When the key changes to a different key, clear the old validation
-      // so the new key's info can be displayed.
-      if (this.displayedKey !== null && this.displayedKey !== key) {
-        this.keyValidation.set(null);
-        this.displayedKey = null;
-      }
-      void this.jira
-        .cachedIssue(key)
-        .then((v) => {
-          if (v !== null && this.keyValidation() === null) {
-            this.keyValidation.set(v);
-            this.displayedKey = key;
-          }
-        })
-        .catch(() => undefined);
-    });
   }
 
   readonly running = this.timer.running;
@@ -166,37 +139,13 @@ export class TimerHeader {
   );
   /** The on-blur identity-check result (ticket 05): the ticket's summary +
    *  status, "not found", or a connection error. Cleared on any keystroke. */
-  readonly keyValidation = signal<JiraKeyValidation | null>(null);
-  private lastValidatedKey: string | null = null;
-  private displayedKey: string | null = null;
+  readonly keyField = new JiraKeyField(this.jira, this.jiraKey);
+  readonly keyValidation = this.keyField.validation;
 
   onJiraKeyInput(v: string): void {
     this.timer.setJiraKey(v);
     // a keystroke makes the resolved identity stale
-    this.keyValidation.set(null);
-    this.lastValidatedKey = null;
-    this.displayedKey = null;
-  }
-
-  /** On blur, resolve the key against the instance (ticket 05): a no-op for an
-   *  empty key, and `issueValidation` stays silent when no PAT is connected.
-   *  Reuses the last result if the key is unchanged. */
-  onKeyBlur(): void {
-    const key = this.jiraKey();
-    if (key.trim() === "") return;
-    if (key === this.lastValidatedKey && this.keyValidation() !== null) return;
-    this.lastValidatedKey = key;
-    this.keyValidation.set({ state: "checking" });
-    void this.jira
-      .issueValidation(key)
-      .then((v) => {
-        // apply only if the key is still the one that was checked
-        if (this.jiraKey() === key) {
-          this.keyValidation.set(v);
-          this.displayedKey = key;
-        }
-      })
-      .catch(() => this.keyValidation.set(null));
+    this.keyField.reset();
   }
 
   /** Picked key row (history or assigned, ticket 04): applies the
@@ -409,8 +358,7 @@ export class TimerHeader {
   stop(): void {
     // Stopping empties the draft key (timer.stop()), so the on-blur identity
     // check is dropped too — an empty key field shows no status.
-    this.keyValidation.set(null);
-    this.lastValidatedKey = null;
+    this.keyField.reset();
     void this.timer.stop();
   }
 

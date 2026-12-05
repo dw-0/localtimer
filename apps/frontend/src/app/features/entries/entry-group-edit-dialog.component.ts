@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from "@angular/core";
+import { Component, computed, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideAlertTriangle,
@@ -18,10 +18,8 @@ import { EntryGroup, TimeEntry, groupSyncState } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { HistoryStore } from "../../../data/history-store";
 import { isValidJiraKey } from "../../../data/jira-key";
-import {
-  JiraService,
-  type JiraKeyValidation,
-} from "../../../data/jira.service";
+import { JiraKeyField } from "../../../data/jira-key-field";
+import { JiraService } from "../../../data/jira.service";
 import {
   displayBilledTotal,
   isStale,
@@ -163,49 +161,17 @@ export class EntryGroupEditDialog {
   );
   /** The on-blur identity-check result (ticket 05): the ticket's summary +
    *  status, "not found", or a connection error. Cleared on any keystroke. */
-  readonly keyValidation = signal<JiraKeyValidation | null>(null);
-  private lastValidatedKey: string | null = null;
-
-  constructor() {
-    // Persisted identity: when the dialog opens with a key (and on any key
-    // change), show the summary + status captured by the last blur check
-    // immediately — the blur check still refreshes it against the instance.
-    // Only fills the empty state, never overwrites a live check.
-    effect(() => {
-      const key = this.jiraKey();
-      if (key.trim() === "" || !isValidJiraKey(key)) return;
-      void this.jira
-        .cachedIssue(key)
-        .then((v) => {
-          if (v !== null && this.keyValidation() === null)
-            this.keyValidation.set(v);
-        })
-        .catch(() => undefined);
-    });
-  }
+  readonly keyField = new JiraKeyField(this.jira, this.jiraKey);
+  readonly keyValidation = this.keyField.validation;
 
   onJiraKeyInput(v: string): void {
     this.jiraKey.set(v);
     // a keystroke makes the resolved identity stale
-    this.keyValidation.set(null);
-    this.lastValidatedKey = null;
+    this.keyField.reset();
   }
-  /** On blur, resolve the key against the instance (ticket 05): a no-op for an
-   *  empty key, and `issueValidation` stays silent when no PAT is connected.
-   *  Reuses the last result if the key is unchanged. */
+
   onJiraKeyBlur(): void {
-    const key = this.jiraKey();
-    if (key.trim() === "") return;
-    if (key === this.lastValidatedKey && this.keyValidation() !== null) return;
-    this.lastValidatedKey = key;
-    this.keyValidation.set({ state: "checking" });
-    void this.jira
-      .issueValidation(key)
-      .then((v) => {
-        // apply only if the key is still the one that was checked
-        if (this.jiraKey() === key) this.keyValidation.set(v);
-      })
-      .catch(() => this.keyValidation.set(null));
+    this.keyField.validate();
   }
   /** Enter with the list open applies the highlighted key — only the key;
    *  the entry's project stays as set via the picker. */
