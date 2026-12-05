@@ -16,7 +16,8 @@ import {
   type DaySyncDialogContext,
   type DaySyncResult,
 } from "./jira-day-sync-dialog.component";
-import { JiraSyncService, type JiraBusyState } from "./jira-sync.service";
+import { JiraSyncService } from "./jira-sync.service";
+import type { JiraBusyState } from "./worklog-unit.service";
 
 jest.mock("@spartan-ng/brain/sonner", () => ({
   toast: {

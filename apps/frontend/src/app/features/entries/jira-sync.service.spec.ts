@@ -134,13 +134,14 @@ describe("JiraSyncService.guardedDelete (ticket 05)", () => {
 });
 
 /**
- * openJiraSyncDay (ticket 03, updated): guard, then ONE dialog instance
- * runs the session (preview → sending → results) and drives the rounds via
- * sendDayUnits — the service only awaits the close. sendDayUnits is tested
- * directly: best-effort per unit, results in units order. The re-send loop
- * lives in the dialog (see its spec).
+ * openJiraSyncDay (ticket 03): guard, then ONE dialog instance runs the
+ * session (preview → sending → results) and drives the rounds via
+ * syncDayUnits / removeDayUnits — the service only awaits the close. The
+ * rounds are tested directly: best-effort per unit, results in units order.
+ * The worklog protocol the rounds go through (the API call, the 404 recovery,
+ * the sync-state write) is pinned in worklog-unit.service.spec.ts.
  */
-describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
+describe("JiraSyncService.openJiraSyncDay & syncDayUnits (ticket 03)", () => {
   let jira: {
     addWorklog: jest.Mock;
     updateWorklog: jest.Mock;
@@ -177,6 +178,22 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     projectId: null,
     tagIds: [],
     entries: [entry(id, jiraKey)],
+    totalSeconds: 1800,
+  });
+  const syncedGroup = (key: string, id: number, jiraKey: string) => ({
+    key,
+    description: `desc-${key}`,
+    projectId: null,
+    tagIds: [],
+    entries: [
+      {
+        ...entry(id, jiraKey),
+        jiraIssueKey: jiraKey,
+        jiraWorklogId: `wl-${key}`,
+        jiraIssueId: `iss-${key}`,
+        jiraSyncedAt: "2026-01-01T10:00:00",
+      },
+    ],
     totalSeconds: 1800,
   });
   const day = (groups: unknown[]) => ({
@@ -250,7 +267,7 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it("sendDayUnits: continues after a failure; failed unit stays unsynced", async () => {
+  it("syncDayUnits: creates one worklog per unsynced group; a failure does not stop the run", async () => {
     const g1 = group("a", 1, "PROJ-1");
     const g2 = group("b", 2, "PROJ-2");
     const g3 = group("c", 3, "PROJ-3");
@@ -258,7 +275,7 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
       .mockResolvedValueOnce({ worklogId: "w1", issueId: "i1" })
       .mockRejectedValueOnce({ kind: "network", message: "no" })
       .mockResolvedValueOnce({ worklogId: "w3", issueId: "i3" });
-    const results = await svc.sendDayUnits([g1, g2, g3]);
+    const results = await svc.syncDayUnits([g1, g2, g3]);
     // sequential, one worklog per unit
     expect(jira.addWorklog).toHaveBeenCalledTimes(3);
     expect(jira.addWorklog).toHaveBeenCalledWith(
@@ -281,12 +298,14 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
       [false, "network", "b"],
       [true, undefined, "c"],
     ]);
+    // one refresh for the round: the DB is ahead of the in-memory store
+    expect(store.refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("sendDayUnits: maps non-Jira rejections to kind 'server' with the message", async () => {
+  it("syncDayUnits: maps non-Jira rejections to kind 'server' with the message", async () => {
     const g1 = group("a", 1, "PROJ-1");
     jira.addWorklog.mockRejectedValueOnce(new Error("boom"));
-    const results = await svc.sendDayUnits([g1]);
+    const results = await svc.syncDayUnits([g1]);
     expect(results[0]).toMatchObject({
       ok: false,
       error: { kind: "server", message: "boom" },
@@ -294,12 +313,21 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     expect(entries.markGroupSynced).not.toHaveBeenCalled();
   });
 
-  it("sendDayUnits: empty list performs no API calls", async () => {
-    await expect(svc.sendDayUnits([])).resolves.toEqual([]);
+  it("syncDayUnits: rejects a unit without a usable issue key", async () => {
+    const results = await svc.syncDayUnits([group("a", 1, null)]);
+    expect(results[0]).toMatchObject({
+      ok: false,
+      error: { message: "A valid Jira issue key is required" },
+    });
     expect(jira.addWorklog).not.toHaveBeenCalled();
   });
 
-  it("sendDayUnits: the payload carries the billed snapshot when present", async () => {
+  it("syncDayUnits: empty list performs no API calls", async () => {
+    await expect(svc.syncDayUnits([])).resolves.toEqual([]);
+    expect(jira.addWorklog).not.toHaveBeenCalled();
+  });
+
+  it("syncDayUnits: the payload carries the billed snapshot when present", async () => {
     // An entry whose billed snapshot differs from its exact duration.
     const e = { ...entry(1, "PROJ-1"), billed: 3600 };
     const g = {
@@ -310,42 +338,25 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
       entries: [e],
       totalSeconds: 1800,
     };
-    await svc.sendDayUnits([g]);
+    await svc.syncDayUnits([g]);
     expect(jira.addWorklog).toHaveBeenCalledWith(
       "PROJ-1",
       expect.objectContaining({ timeSpentSeconds: 3600, comment: "desc-a" }),
     );
   });
 
-  it("sendDayUnits: the payload falls back to duration when billed is null", async () => {
+  it("syncDayUnits: the payload falls back to duration when billed is null", async () => {
     const g = group("a", 1, "PROJ-1");
-    await svc.sendDayUnits([g]);
+    await svc.syncDayUnits([g]);
     expect(jira.addWorklog).toHaveBeenCalledWith(
       "PROJ-1",
       expect.objectContaining({ timeSpentSeconds: 1800, comment: "desc-a" }),
     );
   });
 
-  // ---- relogDayUnits -------------------------------------------------------
+  // ---- the update half of the same round ---------------------------------
 
-  const syncedGroup = (key: string, id: number, jiraKey: string) => ({
-    key,
-    description: `desc-${key}`,
-    projectId: null,
-    tagIds: [],
-    entries: [
-      {
-        ...entry(id, jiraKey),
-        jiraIssueKey: jiraKey,
-        jiraWorklogId: `wl-${key}`,
-        jiraIssueId: `iss-${key}`,
-        jiraSyncedAt: "2026-01-01T10:00:00",
-      },
-    ],
-    totalSeconds: 1800,
-  });
-
-  it("relogDayUnits: updates each unit's worklog; 404 re-creates", async () => {
+  it("syncDayUnits: updates a synced group's worklog; a 404 re-creates it", async () => {
     const g1 = syncedGroup("a", 1, "PROJ-1");
     const g2 = syncedGroup("b", 2, "PROJ-2");
     // g1: update succeeds; g2: update 404s, then re-create succeeds
@@ -356,14 +367,14 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
       worklogId: "wl-new",
       issueId: "iss-new",
     });
-    const results = await svc.relogDayUnits([g1, g2]);
+    const results = await svc.syncDayUnits([g1, g2]);
     expect(jira.updateWorklog).toHaveBeenCalledTimes(2);
     expect(jira.updateWorklog).toHaveBeenCalledWith(
       "PROJ-1",
       "wl-a",
       expect.objectContaining({ timeSpentSeconds: 1800, comment: "desc-a" }),
     );
-    // 404 on g2 triggers a re-create
+    // 404 on g2 triggers a re-create on the same issue
     expect(jira.addWorklog).toHaveBeenCalledTimes(1);
     expect(jira.addWorklog).toHaveBeenCalledWith(
       "PROJ-2",
@@ -371,40 +382,36 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     );
     // local sync state updated for both
     expect(entries.markGroupSynced).toHaveBeenCalledTimes(2);
-    // store refreshed so the entry list reflects the update (g2's 404
-    // re-create refreshes via sendUnit, plus the round's final refresh)
-    expect(store.refresh).toHaveBeenCalledTimes(2);
+    expect(entries.markGroupSynced).toHaveBeenCalledWith(
+      [2],
+      expect.objectContaining({ issueKey: "PROJ-2", worklogId: "wl-new" }),
+    );
+    expect(store.refresh).toHaveBeenCalledTimes(1);
     expect(results.map((r) => [r.ok, r.group.key])).toEqual([
       [true, "a"],
       [true, "b"],
     ]);
   });
 
-  it("relogDayUnits: continues after a failure; failed unit stays synced", async () => {
+  it("syncDayUnits: continues after a failure on the update path; the failed unit keeps its sync record", async () => {
     const g1 = syncedGroup("a", 1, "PROJ-1");
     const g2 = syncedGroup("b", 2, "PROJ-2");
     jira.updateWorklog
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce({ kind: "network", message: "no" });
-    const results = await svc.relogDayUnits([g1, g2]);
+    const results = await svc.syncDayUnits([g1, g2]);
     expect(jira.updateWorklog).toHaveBeenCalledTimes(2);
     // local sync state only for the successful unit
     expect(entries.markGroupSynced).toHaveBeenCalledTimes(1);
-    // store refreshed once for the round (the successful unit changed it)
-    expect(store.refresh).toHaveBeenCalledTimes(1);
     expect(entries.markGroupSynced).toHaveBeenCalledWith(
       [1],
       expect.objectContaining({ issueKey: "PROJ-1", worklogId: "wl-a" }),
     );
+    expect(store.refresh).toHaveBeenCalledTimes(1);
     expect(results.map((r) => [r.ok, r.error?.kind, r.group.key])).toEqual([
       [true, undefined, "a"],
       [false, "network", "b"],
     ]);
-  });
-
-  it("relogDayUnits: empty list performs no API calls", async () => {
-    await expect(svc.relogDayUnits([])).resolves.toEqual([]);
-    expect(jira.updateWorklog).not.toHaveBeenCalled();
   });
 
   // ---- removeDayUnits ------------------------------------------------------
@@ -463,12 +470,21 @@ describe("JiraSyncService.openJiraSyncDay & sendDayUnits (ticket 03)", () => {
     ]);
   });
 
+  it("removeDayUnits: a unit without a sync record fails without an API call", async () => {
+    const results = await svc.removeDayUnits([group("a", 1, "PROJ-1")]);
+    expect(jira.deleteWorklog).not.toHaveBeenCalled();
+    expect(entries.clearGroupSync).not.toHaveBeenCalled();
+    expect(results[0]).toMatchObject({
+      ok: false,
+      error: { kind: "server", message: "No sync record" },
+    });
+  });
+
   it("removeDayUnits: empty list performs no API calls", async () => {
     await expect(svc.removeDayUnits([])).resolves.toEqual([]);
     expect(jira.deleteWorklog).not.toHaveBeenCalled();
   });
 });
-
 /**
  * jiraBusy (progress toast): every Jira API run drives the signal —
  * day runs aggregate their units ("1 of 3"), single sends show their own
@@ -582,7 +598,7 @@ describe("JiraSyncService.jiraBusy (progress toast state)", () => {
       await gate.p;
       return { worklogId: "w1", issueId: "i1" };
     });
-    const run = svc.sendDayUnits([g1, g2, g3]);
+    const run = svc.syncDayUnits([g1, g2, g3]);
     await until(() => svc.jiraBusy().running);
     expect(svc.jiraBusy()).toEqual({
       running: true,

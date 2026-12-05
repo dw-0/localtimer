@@ -1,7 +1,8 @@
 import { signal, type Signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { JiraBusyToast } from "./jira-busy-toast.component";
-import { JiraSyncService, type JiraBusyState } from "./jira-sync.service";
+import { JiraSyncService } from "./jira-sync.service";
+import type { JiraBusyState } from "./worklog-unit.service";
 
 jest.mock("@spartan-ng/brain/sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn() },

@@ -1,4 +1,4 @@
-import { Injectable, inject, signal } from "@angular/core";
+import { Injectable, inject } from "@angular/core";
 import { toast } from "@spartan-ng/brain/sonner";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { firstValueFrom } from "rxjs";
@@ -21,7 +21,7 @@ import {
 } from "../../../data/jira.service";
 import { billedTotalForJira } from "../../../data/rounding";
 import { TimeStore } from "../../../data/time-store";
-import { durationHms, toJiraStarted, toLocalIso } from "../../core/time";
+import { durationHms } from "../../core/time";
 import { reportFailure } from "../../shared/errors";
 import { AppSettings } from "../settings/app-settings";
 import { SettingsDialog } from "../settings/settings-dialog.component";
@@ -42,23 +42,7 @@ import {
   JiraSyncDialog,
   type JiraSyncResult,
 } from "./jira-sync-dialog.component";
-
-/** The kind of Jira API call of the unit currently in flight. */
-export type JiraBusyAction = "create" | "update" | "delete";
-
-/** Live progress of the in-flight Jira API run (drives the busy toast). */
-export interface JiraBusyState {
-  /** True while at least one Jira API unit is in flight. */
-  running: boolean;
-  /** Units completed in the current run. */
-  done: number;
-  /** API units in the current run. */
-  total: number;
-  /** The unit currently in flight, or null between units. */
-  issueKey: string | null;
-  /** The in-flight unit's call kind, or null between units. */
-  action: JiraBusyAction | null;
-}
+import { WorklogUnitService } from "./worklog-unit.service";
 
 /**
  * Manual Jira worklog sync (tickets 03/04). One-way: the entry's duration
@@ -82,78 +66,10 @@ export class JiraSyncService {
   private readonly entries = inject(EntriesService);
   private readonly store = inject(TimeStore);
   private readonly dialog = inject(HlmDialogService);
+  private readonly units = inject(WorklogUnitService);
 
-  /**
-   * The in-flight Jira API run's progress: a run is one user action
-   * (send, group send, day log, re-log, orphan delete) made of one or more
-   * API units. `beginRun(total)` returns a tracker whose `unit()` wraps a
-   * single API call — start/end balance is guaranteed by structure, so a
-   * call site can't forget to end the run (only to call `abort()` on an
-   * early exit). The busy toast reads this.
-   */
-  readonly jiraBusy = signal<JiraBusyState>({
-    running: false,
-    done: 0,
-    total: 0,
-    issueKey: null,
-    action: null,
-  });
-  private busy = {
-    done: 0,
-    total: 0,
-    key: null as string | null,
-    action: null as JiraBusyAction | null,
-  };
-
-  private beginRun(total: number): {
-    unit: <T>(
-      key: string,
-      action: JiraBusyAction,
-      fn: () => Promise<T>,
-    ) => Promise<T>;
-    abort: () => void;
-  } {
-    const idle = { done: 0, total: 0, key: null, action: null };
-    this.busy = { ...idle, total };
-    this.pushBusy();
-    return {
-      unit: async <T>(
-        key: string,
-        action: JiraBusyAction,
-        fn: () => Promise<T>,
-      ): Promise<T> => {
-        this.busy.key = key;
-        this.busy.action = action;
-        this.pushBusy();
-        try {
-          return await fn();
-        } finally {
-          this.busy.done += 1;
-          if (this.busy.done >= this.busy.total) this.busy = { ...idle };
-          else {
-            this.busy.key = null;
-            this.busy.action = null;
-          }
-          this.pushBusy();
-        }
-      },
-      // Early exit: the remaining units never run, so end the run now.
-      abort: () => {
-        this.busy = { ...idle };
-        this.pushBusy();
-      },
-    };
-  }
-
-  private pushBusy(): void {
-    this.jiraBusy.set({
-      running: this.busy.total > 0,
-      done: this.busy.done,
-      total: this.busy.total,
-      issueKey: this.busy.key,
-      action: this.busy.action,
-    });
-  }
+  /** The busy toast reads the run's progress from the module that runs the units. */
+  readonly jiraBusy = this.units.jiraBusy;
 
   /** Guard: Jira mode is on AND a PAT is connected in the keychain. */
   async canSync(): Promise<boolean> {
@@ -210,7 +126,7 @@ export class JiraSyncService {
     }
     // "remove": delete each stranded worklog, then the local delete.
     let removed = 0;
-    const run = this.beginRun(orphans.length);
+    const run = this.units.run(orphans.length);
     for (const o of orphans) {
       try {
         await run.unit(o.issueKey, "delete", () =>
@@ -279,10 +195,10 @@ export class JiraSyncService {
    * "Sync day with Jira" (the day-header ticket icon). Guard, then one
    * dialog instance runs the whole session: preview → sending (progress
    * from {@link jiraBusy}) → results, with re-send rounds inside the same
-   * dialog. The dialog drives the rounds via {@link sendDayUnits} (log),
-   * {@link relogDayUnits} (re-log) and {@link removeDayUnits} (remove); this
-   * method only awaits the dialog closing. Best-effort (D6): a failed unit
-   * leaves its entries untouched, the run continues.
+   * dialog. The dialog drives the rounds via {@link syncDayUnits} (sync) and
+   * {@link removeDayUnits} (remove); this method only awaits the dialog
+   * closing. Best-effort (D6): a failed unit leaves its entries untouched, the
+   * run continues.
    */
   async openJiraSyncDay(day: DayGroup): Promise<void> {
     if (!(await this.canSync())) {
@@ -291,8 +207,8 @@ export class JiraSyncService {
     }
     // One dialog instance runs the whole session (preview → sending →
     // results, re-send rounds included) and drives the rounds via
-    // sendDayUnits / relogDayUnits / removeDayUnits; the service only awaits
-    // the dialog closing.
+    // syncDayUnits / removeDayUnits; the service only awaits the dialog
+    // closing.
     const ref = this.dialog.open(JiraDaySyncDialog, {
       context: { day, classification: classifyDayForSync(day) },
     });
@@ -300,19 +216,34 @@ export class JiraSyncService {
   }
 
   /**
-   * Sequential send loop over a day's units (log / create): one worklog per
-   * group via {@link sendUnit}; a failure records the mapped error and the
-   * run continues. Returns results in units order for the dialog's results
-   * phase. Called by the dialog — public on purpose.
+   * The day's sync round: for each group, creates a new worklog (unsynced)
+   * or updates the existing one (synced/out-of-date) in a single pass — the
+   * worklog unit owns the call, the 404 recovery and the sync-state write. A
+   * failure records the mapped error and the run continues. Returns results in
+   * units order. Called by the dialog — public on purpose.
    */
-  async sendDayUnits(groups: EntryGroup[]): Promise<DaySyncResult[]> {
+  async syncDayUnits(groups: EntryGroup[]): Promise<DaySyncResult[]> {
     const results: DaySyncResult[] = [];
-    const run = this.beginRun(groups.length);
+    const run = this.units.run(groups.length);
     for (const group of groups) {
-      const key = normalizeJiraKey(group.entries[0].jiraKey) ?? "";
+      const rep = groupRepresentative(group);
+      const sync = jiraSyncRecord(rep);
+      const base = {
+        key: sync
+          ? sync.issueKey
+          : (normalizeJiraKey(group.entries[0].jiraKey) ?? ""),
+        startedAt: rep.startedAt,
+        billedSeconds: billedTotalForJira(group.entries),
+        comment: rep.description,
+        ids: group.entries.map((e) => e.id),
+        scope: "group" as const,
+      };
       try {
-        await run.unit(key, "create", () =>
-          this.sendUnit(group, key, group.description),
+        await this.units.perform(
+          run,
+          sync
+            ? { ...base, action: "update", sync }
+            : { ...base, action: "create" },
         );
         results.push({ group, ok: true });
       } catch (err) {
@@ -323,145 +254,21 @@ export class JiraSyncService {
         });
       }
     }
-    return results;
-  }
-
-  /**
-   * Sequential re-log loop over a day's units (update): one worklog update
-   * per group via the stored sync record; a 404 (worklog deleted out-of-band)
-   * re-creates the worklog as new. A failure records the mapped error and the
-   * run continues. Returns results in units order for the dialog's results
-   * phase. Called by the dialog — public on purpose.
-   */
-  async relogDayUnits(groups: EntryGroup[]): Promise<DaySyncResult[]> {
-    const results: DaySyncResult[] = [];
-    const run = this.beginRun(groups.length);
-    for (const group of groups) {
-      const rep = groupRepresentative(group);
-      const sync = jiraSyncRecord(rep);
-      if (sync === null) {
-        results.push({
-          group,
-          ok: false,
-          error: { kind: "server", message: "No sync record" },
-        });
-        continue;
-      }
-      const key = sync.issueKey;
-      try {
-        await run.unit(key, "update", async () => {
-          const body = {
-            started: toJiraStarted(new Date(rep.startedAt)),
-            timeSpentSeconds: billedTotalForJira(group.entries),
-            comment: rep.description,
-          };
-          try {
-            await this.jira.updateWorklog(key, sync.worklogId, body);
-          } catch (err) {
-            if (isJiraError(err) && err.kind === "worklogNotFound") {
-              // The remote worklog is gone: re-create it as new.
-              await this.sendUnit(group, key, rep.description);
-              return;
-            }
-            throw err;
-          }
-          await this.entries.markGroupSynced(
-            group.entries.map((e) => e.id),
-            {
-              issueKey: key,
-              worklogId: sync.worklogId,
-              issueId: sync.issueId,
-              syncedAt: toLocalIso(new Date()),
-            },
-          );
-        });
-        results.push({ group, ok: true });
-      } catch (err) {
-        results.push({
-          group,
-          ok: false,
-          error: this.describeDayLogError(err),
-        });
-      }
-    }
     // The DB is updated but the in-memory store still holds the old sync
-    // state: refresh so the entry list reflects the update.
+    // state: refresh so the entry list reflects the sync.
     await this.store.refresh();
     return results;
   }
 
   /**
-   * Combined sync loop: for each group, creates a new worklog (unsynced)
-   * or updates the existing one (synced/out-of-date) in a single pass.
-   * A 404 on update re-creates the worklog as new. A failure records the
-   * mapped error and the run continues. Returns results in units order.
-   * Called by the dialog — public on purpose.
-   */
-  async syncDayUnits(groups: EntryGroup[]): Promise<DaySyncResult[]> {
-    const results: DaySyncResult[] = [];
-    const run = this.beginRun(groups.length);
-    for (const group of groups) {
-      const rep = groupRepresentative(group);
-      const sync = jiraSyncRecord(rep);
-      const key = sync
-        ? sync.issueKey
-        : (normalizeJiraKey(group.entries[0].jiraKey) ?? "");
-      try {
-        await run.unit(key, sync ? "update" : "create", async () => {
-          if (sync) {
-            const body = {
-              started: toJiraStarted(new Date(rep.startedAt)),
-              timeSpentSeconds: billedTotalForJira(group.entries),
-              comment: rep.description,
-            };
-            try {
-              await this.jira.updateWorklog(key, sync.worklogId, body);
-            } catch (err) {
-              if (isJiraError(err) && err.kind === "worklogNotFound") {
-                await this.sendUnit(group, key, rep.description);
-                return;
-              }
-              throw err;
-            }
-            await this.entries.markGroupSynced(
-              group.entries.map((e) => e.id),
-              {
-                issueKey: key,
-                worklogId: sync.worklogId,
-                issueId: sync.issueId,
-                syncedAt: toLocalIso(new Date()),
-              },
-            );
-          } else {
-            await this.sendUnit(group, key, group.description);
-          }
-        });
-        results.push({ group, ok: true });
-      } catch (err) {
-        results.push({
-          group,
-          ok: false,
-          error: this.describeDayLogError(err),
-        });
-      }
-    }
-    // The DB is updated but the in-memory store still holds the old sync
-    // state: refresh so the entry list reflects the sync. (The create path
-    // already refreshes via sendUnit; this covers the update path.)
-    await this.store.refresh();
-    return results;
-  }
-
-  /**
-   * Sequential remove loop over a day's units (delete): one worklog delete
-   * per group via the stored sync record; a 404 (worklog deleted out-of-band)
-   * is treated as already removed. A failure records the mapped error and the
-   * run continues. Returns results in units order for the dialog's results
-   * phase. Called by the dialog — public on purpose.
+   * The day's remove round: one worklog delete per group via the stored sync
+   * record. A failure records the mapped error and the run continues. Returns
+   * results in units order for the dialog's results phase. Called by the
+   * dialog — public on purpose.
    */
   async removeDayUnits(groups: EntryGroup[]): Promise<DaySyncResult[]> {
     const results: DaySyncResult[] = [];
-    const run = this.beginRun(groups.length);
+    const run = this.units.run(groups.length);
     for (const group of groups) {
       const rep = groupRepresentative(group);
       const sync = jiraSyncRecord(rep);
@@ -473,19 +280,18 @@ export class JiraSyncService {
         });
         continue;
       }
-      const key = sync.issueKey;
       try {
-        await run.unit(key, "delete", async () => {
-          try {
-            await this.jira.deleteWorklog(key, sync.worklogId);
-          } catch (err) {
-            if (isJiraError(err) && err.kind === "worklogNotFound") {
-              // Already gone: the remote is clean.
-            } else {
-              throw err;
-            }
-          }
-          await this.entries.clearGroupSync(group.entries.map((e) => e.id));
+        await this.units.perform(run, {
+          key: sync.issueKey,
+          action: "delete",
+          startedAt: rep.startedAt,
+          billedSeconds: billedTotalForJira(group.entries),
+          comment: rep.description,
+          ids: group.entries.map((e) => e.id),
+          scope: "group",
+          sync,
+          // A worklog deleted out-of-band is already removed.
+          goneIsClean: true,
         });
         results.push({ group, ok: true });
       } catch (err) {
@@ -578,43 +384,19 @@ export class JiraSyncService {
   ): Promise<void> {
     const key = normalizeJiraKey(opts.issueKey);
     if (!key) throw new Error("A valid Jira issue key is required");
-    await this.beginRun(1).unit(key, "create", () =>
-      this.sendUnit(group, key, opts.comment),
-    );
+    await this.units.perform(this.units.run(1), {
+      key,
+      action: "create",
+      startedAt: groupRepresentative(group).startedAt,
+      billedSeconds: billedTotalForJira(group.entries),
+      comment: opts.comment,
+      ids: group.entries.map((e) => e.id),
+      scope: "group",
+    });
+    await this.store.refresh();
     toast.success(
       `Logged ${durationHms(billedTotalForJira(group.entries))} to ${key}`,
     );
-  }
-
-  /**
-   * The per-unit send (jira-day-log ticket 01): exactly what `sendGroup`
-   * does minus its success toast. `started` = the group's earliest entry
-   * (via `groupRepresentative`), `timeSpentSeconds` = the group's billed
-   * total, and sync state is written to ALL of the group's entry ids.
-   * Throws on failure — no toast here, so a caller can attribute errors per
-   * unit.
-   */
-  private async sendUnit(
-    group: EntryGroup,
-    key: string,
-    comment: string,
-  ): Promise<void> {
-    const normalized = normalizeJiraKey(key);
-    if (!normalized) throw new Error("A valid Jira issue key is required");
-    const rep = groupRepresentative(group);
-    const ids = group.entries.map((e) => e.id);
-    const result = await this.jira.addWorklog(normalized, {
-      started: toJiraStarted(new Date(rep.startedAt)),
-      timeSpentSeconds: billedTotalForJira(group.entries),
-      comment,
-    });
-    await this.entries.markGroupSynced(ids, {
-      issueKey: normalized,
-      worklogId: result.worklogId,
-      issueId: result.issueId,
-      syncedAt: toLocalIso(new Date()),
-    });
-    await this.store.refresh();
   }
 
   private async performRelogGroup(
@@ -626,39 +408,37 @@ export class JiraSyncService {
     const sync = jiraSyncRecord(rep);
     if (sync === null)
       throw new Error("Group has no complete Jira sync record");
-    const issueKey = sync.issueKey;
-    const worklogId = sync.worklogId;
-    const body = {
-      started: toJiraStarted(new Date(rep.startedAt)),
-      timeSpentSeconds: billedTotalForJira(group.entries),
+    const base = {
+      key: sync.issueKey,
+      startedAt: rep.startedAt,
+      billedSeconds: billedTotalForJira(group.entries),
       comment: rep.description,
+      ids,
+      scope: "group" as const,
     };
     switch (action) {
       case "update":
-        await this.beginRun(1).unit(issueKey, "update", async () => {
-          await this.jira.updateWorklog(issueKey, worklogId, body);
-          await this.entries.markGroupSynced(ids, {
-            issueKey,
-            worklogId,
-            issueId: sync.issueId,
-            syncedAt: toLocalIso(new Date()),
-          });
+        await this.units.perform(this.units.run(1), {
+          ...base,
+          action: "update",
+          sync,
         });
         break;
       case "recreate":
         await this.sendGroup(group, {
-          issueKey,
+          issueKey: sync.issueKey,
           comment: rep.description,
         });
         break;
       case "remove":
-        await this.beginRun(1).unit(issueKey, "delete", async () => {
-          await this.jira.deleteWorklog(issueKey, worklogId);
-          await this.entries.clearGroupSync(ids);
+        await this.units.perform(this.units.run(1), {
+          ...base,
+          action: "delete",
+          sync,
         });
         break;
       case "clear-local":
-        await this.entries.clearGroupSync(ids);
+        await this.units.clearLocal(ids, "group");
         break;
     }
   }
@@ -740,39 +520,37 @@ export class JiraSyncService {
     const sync = jiraSyncRecord(entry);
     if (sync === null)
       throw new Error("Entry has no complete Jira sync record");
-    const issueKey = sync.issueKey;
-    const worklogId = sync.worklogId;
-    const body = {
-      started: toJiraStarted(new Date(entry.startedAt)),
-      timeSpentSeconds: billedTotalForJira([entry]),
+    const base = {
+      key: sync.issueKey,
+      startedAt: entry.startedAt,
+      billedSeconds: billedTotalForJira([entry]),
       comment: entry.description,
+      ids: [entry.id],
+      scope: "entry" as const,
     };
     switch (action) {
       case "update":
-        await this.beginRun(1).unit(issueKey, "update", async () => {
-          await this.jira.updateWorklog(issueKey, worklogId, body);
-          await this.entries.markSynced(entry.id, {
-            issueKey,
-            worklogId,
-            issueId: sync.issueId,
-            syncedAt: toLocalIso(new Date()),
-          });
+        await this.units.perform(this.units.run(1), {
+          ...base,
+          action: "update",
+          sync,
         });
         break;
       case "recreate":
         // The remote worklog is gone (404): log the entry again as a fresh
         // worklog on the snapshot issue, replacing the stored ids.
-        await this.createWorklog(entry, issueKey, entry.description);
+        await this.createWorklog(entry, sync.issueKey, entry.description);
         break;
       case "remove":
-        await this.beginRun(1).unit(issueKey, "delete", async () => {
-          await this.jira.deleteWorklog(issueKey, worklogId);
-          await this.entries.clearSync(entry.id);
+        await this.units.perform(this.units.run(1), {
+          ...base,
+          action: "delete",
+          sync,
         });
         break;
       case "clear-local":
         // No remote call: forget the sync locally, keep the Jira key.
-        await this.entries.clearSync(entry.id);
+        await this.units.clearLocal(base.ids, "entry");
         break;
     }
   }
@@ -804,18 +582,14 @@ export class JiraSyncService {
     issueKey: string,
     comment: string,
   ): Promise<void> {
-    await this.beginRun(1).unit(issueKey, "create", async () => {
-      const result = await this.jira.addWorklog(issueKey, {
-        started: toJiraStarted(new Date(entry.startedAt)),
-        timeSpentSeconds: billedTotalForJira([entry]),
-        comment,
-      });
-      await this.entries.markSynced(entry.id, {
-        issueKey,
-        worklogId: result.worklogId,
-        issueId: result.issueId,
-        syncedAt: toLocalIso(new Date()),
-      });
+    await this.units.perform(this.units.run(1), {
+      key: issueKey,
+      action: "create",
+      startedAt: entry.startedAt,
+      billedSeconds: billedTotalForJira([entry]),
+      comment,
+      ids: [entry.id],
+      scope: "entry",
     });
   }
 

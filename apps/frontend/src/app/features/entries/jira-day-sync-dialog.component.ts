@@ -26,9 +26,9 @@ import { JiraSyncService } from "./jira-sync.service";
 /**
  * What the opener passes: one dialog instance runs the whole day-sync
  * session — preview → sending → results, re-send rounds included. The
- * dialog drives the rounds via `JiraSyncService.sendDayUnits` (log),
- * `relogDayUnits` (re-log) and `removeDayUnits` (remove) and renders
- * their progress from `JiraSyncService.jiraBusy`.
+ * dialog drives the rounds via `JiraSyncService.syncDayUnits` (sync) and
+ * `removeDayUnits` (remove), and renders their progress from
+ * `JiraSyncService.jiraBusy`.
  */
 export interface DaySyncDialogContext {
   day: DayGroup;
