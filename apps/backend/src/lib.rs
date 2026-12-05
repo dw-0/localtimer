@@ -516,6 +516,35 @@ pub mod jira {
         Ok(base.trim_end_matches('/').to_string())
     }
 
+    /// A resolved Jira connection: the keychain service (app bundle id) and
+    /// the instance base, normalized once at construction. Every command
+    /// builds one instead of repeating the config pair per call.
+    pub struct Connection<'a> {
+        service: &'a str,
+        base: String,
+    }
+
+    impl<'a> Connection<'a> {
+        /// Resolve the base (rejecting a non-`https` one) so no request can
+        /// run — or the PAT be read — for an unvalidated host.
+        pub fn new(service: &'a str, base: &str) -> Result<Connection<'a>, JiraError> {
+            Ok(Connection {
+                service,
+                base: normalize_base(base)?,
+            })
+        }
+
+        pub fn base(&self) -> &str {
+            &self.base
+        }
+
+        /// The stored PAT. The token never leaves this module except as an
+        /// `Authorization: Bearer` header.
+        fn pat(&self) -> Result<String, JiraError> {
+            read_pat(self.service)
+        }
+    }
+
     /// The stored PAT, or a structured error distinguishing "none stored"
     /// from a keychain failure. The token itself never leaves this module
     /// except as an `Authorization: Bearer` header.
@@ -661,23 +690,21 @@ pub mod jira {
         })
     }
 
-    /// `jira_test_connection`: GET `/myself` against the given base; the PAT
-    /// is read from the keychain here, in Rust. `Ok` = valid connection, and
-    /// the caller's stored PAT is the one that worked.
-    pub async fn test_connection(service: &str, base: &str) -> Result<JiraUser, JiraError> {
-        let base = normalize_base(base)?;
-        let pat = read_pat(service)?;
-        let url = format!("{base}/rest/api/{API_VERSION}/myself");
+    /// `jira_test_connection`: GET `/myself`; the PAT is read from the
+    /// keychain here, in Rust. `Ok` = valid connection, and the caller's
+    /// stored PAT is the one that worked.
+    pub async fn test_connection(conn: &Connection<'_>) -> Result<JiraUser, JiraError> {
+        let pat = conn.pat()?;
+        let url = format!("{}/rest/api/{API_VERSION}/myself", conn.base());
         let value = get_json(client(), &url, &pat, Endpoint::Connection).await?;
         parse_myself(&value)
     }
 
     /// `jira_validate_issue`: GET `/issue/{key}`; 200 = accessible (sub-tasks
     /// included), 404 → IssueNotFound. PAT read from the keychain in Rust.
-    pub async fn validate_issue(service: &str, base: &str, key: &str) -> Result<IssueSummary, JiraError> {
-        let base = normalize_base(base)?;
-        let pat = read_pat(service)?;
-        let url = format!("{base}/rest/api/{API_VERSION}/issue/{key}");
+    pub async fn validate_issue(conn: &Connection<'_>, key: &str) -> Result<IssueSummary, JiraError> {
+        let pat = conn.pat()?;
+        let url = format!("{}/rest/api/{API_VERSION}/issue/{key}", conn.base());
         let value = get_json(client(), &url, &pat, Endpoint::Issue).await?;
         parse_issue(&value)
     }
@@ -799,14 +826,12 @@ pub mod jira {
     /// here — caching is the frontend's job). Empty result = 200 with
     /// `issues: []`, `total: 0`. PAT read from the keychain in Rust.
     pub async fn search_issues(
-        service: &str,
-        base: &str,
+        conn: &Connection<'_>,
         start_at: u32,
         max_results: u32,
     ) -> Result<SearchPage, JiraError> {
-        let base = normalize_base(base)?;
-        let pat = read_pat(service)?;
-        let url = search_url(&base, start_at, cap_max_results(max_results));
+        let pat = conn.pat()?;
+        let url = search_url(conn.base(), start_at, cap_max_results(max_results));
         let value = get_json(client(), &url, &pat, Endpoint::Connection).await?;
         parse_search_page(&value)
     }
@@ -891,25 +916,29 @@ pub mod jira {
             issue_id,
         })
     }
+    /// The worklog payload POST (create) and PUT (re-sync) share — Jira
+    /// takes the same three fields on both endpoints (pure).
+    fn worklog_body(started: &str, time_spent_seconds: u64, comment: &str) -> serde_json::Value {
+        serde_json::json!({
+            "started": started,
+            "timeSpentSeconds": time_spent_seconds,
+            "comment": comment,
+        })
+    }
+
     /// `jira_add_worklog`: POST `/issue/{key}/worklog` with the entry's
     /// duration (already seconds), local-timezone start (ISO with offset)
     /// and the comment. Returns the worklog + issue ids Jira assigns.
     pub async fn add_worklog(
-        service: &str,
-        base: &str,
+        conn: &Connection<'_>,
         key: &str,
         started: &str,
         time_spent_seconds: u64,
         comment: &str,
     ) -> Result<WorklogResult, JiraError> {
-        let base = normalize_base(base)?;
-        let pat = read_pat(service)?;
-        let url = worklog_url(&base, key);
-        let body = serde_json::json!({
-            "started": started,
-            "timeSpentSeconds": time_spent_seconds,
-            "comment": comment,
-        });
+        let pat = conn.pat()?;
+        let url = worklog_url(conn.base(), key);
+        let body = worklog_body(started, time_spent_seconds, comment);
         let value = post_json(client(), &url, &pat, &body).await?;
         parse_worklog(&value)
     }
@@ -920,22 +949,16 @@ pub mod jira {
     /// already holds the worklog id). A 404 means the worklog was deleted
     /// out-of-band (`WorklogNotFound` — the UI offers the recovery).
     pub async fn update_worklog(
-        service: &str,
-        base: &str,
+        conn: &Connection<'_>,
         key: &str,
         worklog_id: &str,
         started: &str,
         time_spent_seconds: u64,
         comment: &str,
     ) -> Result<(), JiraError> {
-        let base = normalize_base(base)?;
-        let pat = read_pat(service)?;
-        let url = worklog_id_url(&base, key, worklog_id);
-        let body = serde_json::json!({
-            "started": started,
-            "timeSpentSeconds": time_spent_seconds,
-            "comment": comment,
-        });
+        let pat = conn.pat()?;
+        let url = worklog_id_url(conn.base(), key, worklog_id);
+        let body = worklog_body(started, time_spent_seconds, comment);
         let _ = put_json(client(), &url, &pat, &body).await?;
         Ok(())
     }
@@ -944,14 +967,12 @@ pub mod jira {
     /// un-sync (ticket 04). Success is a 204 without body; a 404 maps to
     /// `WorklogNotFound`.
     pub async fn delete_worklog(
-        service: &str,
-        base: &str,
+        conn: &Connection<'_>,
         key: &str,
         worklog_id: &str,
     ) -> Result<(), JiraError> {
-        let base = normalize_base(base)?;
-        let pat = read_pat(service)?;
-        let url = worklog_id_url(&base, key, worklog_id);
+        let pat = conn.pat()?;
+        let url = worklog_id_url(conn.base(), key, worklog_id);
         delete_request(client(), &url, &pat).await
     }
 
@@ -1079,20 +1100,19 @@ pub mod jira {
     /// `Ok(None)` = no avatar on the profile (UI shows the initial-letter
     /// circle); a failed `/avatar` listing is not fatal — the direct URL may
     /// still work. PAT read from the keychain in Rust.
-    pub async fn get_avatar(service: &str, base: &str) -> Result<Option<String>, JiraError> {
-        let base = normalize_base(base)?;
-        let pat = read_pat(service)?;
+    pub async fn get_avatar(conn: &Connection<'_>) -> Result<Option<String>, JiraError> {
+        let pat = conn.pat()?;
 
         let myself = get_json(
             client(),
-            &format!("{base}/rest/api/{API_VERSION}/myself"),
+            &format!("{}/rest/api/{API_VERSION}/myself", conn.base()),
             &pat,
             Endpoint::Connection,
         )
         .await?;
         let avatar_list = get_json(
             client(),
-            &format!("{base}/rest/api/{API_VERSION}/avatar"),
+            &format!("{}/rest/api/{API_VERSION}/avatar", conn.base()),
             &pat,
             Endpoint::Connection,
         )
@@ -1105,7 +1125,7 @@ pub mod jira {
 
         let mut last_err = None;
         for candidate in candidates {
-            let url = resolve_avatar_url(&base, &candidate);
+            let url = resolve_avatar_url(conn.base(), &candidate);
             match get_image(client(), &url, &pat).await {
                 Ok(url) => return Ok(Some(url)),
                 Err(err) => last_err = Some(err),
@@ -1398,6 +1418,36 @@ pub mod jira {
                 let err = normalize_base(bad).unwrap_err();
                 assert_eq!(err.kind, JiraErrorKind::BadBase, "bad base: {bad:?}");
             }
+        }
+
+        #[test]
+        fn connection_resolves_the_base_once_and_keeps_the_service() {
+            let conn = Connection::new("com.localtimer.app", "  https://x.atlassian.net//  ").unwrap();
+            assert_eq!(conn.service, "com.localtimer.app");
+            assert_eq!(conn.base(), "https://x.atlassian.net");
+        }
+
+        #[test]
+        fn connection_rejects_a_non_https_base_before_any_keychain_read() {
+            // A rejected base never becomes a Connection, so no PAT can be
+            // read (or sent) for it.
+            let err = Connection::new("com.localtimer.app", "http://jira.example.com")
+                .err()
+                .expect("a non-https base must not build a connection");
+            assert_eq!(err.kind, JiraErrorKind::BadBase);
+        }
+
+        #[test]
+        fn add_and_update_send_the_same_worklog_payload() {
+            let body = worklog_body("2026-02-01T09:00:00+01:00", 1500, "did the thing");
+            assert_eq!(
+                body,
+                serde_json::json!({
+                    "started": "2026-02-01T09:00:00+01:00",
+                    "timeSpentSeconds": 1500,
+                    "comment": "did the thing",
+                })
+            );
         }
 
         #[test]

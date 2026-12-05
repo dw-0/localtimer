@@ -144,7 +144,8 @@ async fn jira_test_connection(
     app: AppHandle,
     base: String,
 ) -> Result<localtimer::jira::JiraUser, localtimer::jira::JiraError> {
-    localtimer::jira::test_connection(&app.config().identifier, &base).await
+    let conn = localtimer::jira::Connection::new(&app.config().identifier, &base)?;
+    localtimer::jira::test_connection(&conn).await
 }
 
 // GET /rest/api/2/issue/{key} for the sync dialog (key, summary, type, status).
@@ -154,8 +155,8 @@ async fn jira_validate_issue(
     base: String,
     key: String,
 ) -> Result<localtimer::jira::IssueSummary, localtimer::jira::JiraError> {
-    localtimer::jira::validate_issue(&app.config().identifier, &base, &key)
-        .await
+    let conn = localtimer::jira::Connection::new(&app.config().identifier, &base)?;
+    localtimer::jira::validate_issue(&conn, &key).await
 }
 // GET /rest/api/2/search for the issues assigned to the connected user
 // (jql = assignee = currentUser() ORDER BY updated DESC, maxResults capped
@@ -167,13 +168,8 @@ async fn jira_search_issues(
     start_at: u32,
     max_results: u32,
 ) -> Result<localtimer::jira::SearchPage, localtimer::jira::JiraError> {
-    localtimer::jira::search_issues(
-        &app.config().identifier,
-        &base,
-        start_at,
-        max_results,
-    )
-    .await
+    let conn = localtimer::jira::Connection::new(&app.config().identifier, &base)?;
+    localtimer::jira::search_issues(&conn, start_at, max_results).await
 }
 
 // POST /rest/api/2/issue/{key}/worklog — the manual sync (ticket 03). The
@@ -189,15 +185,8 @@ async fn jira_add_worklog(
     time_spent_seconds: u64,
     comment: String,
 ) -> Result<localtimer::jira::WorklogResult, localtimer::jira::JiraError> {
-    localtimer::jira::add_worklog(
-        &app.config().identifier,
-        &base,
-        &key,
-        &started,
-        time_spent_seconds,
-        &comment,
-    )
-    .await
+    let conn = localtimer::jira::Connection::new(&app.config().identifier, &base)?;
+    localtimer::jira::add_worklog(&conn, &key, &started, time_spent_seconds, &comment).await
 }
 
 // PUT /rest/api/2/issue/{key}/worklog/{id} — the re-sync after an entry edit
@@ -214,9 +203,9 @@ async fn jira_update_worklog(
     time_spent_seconds: u64,
     comment: String,
 ) -> Result<(), localtimer::jira::JiraError> {
+    let conn = localtimer::jira::Connection::new(&app.config().identifier, &base)?;
     localtimer::jira::update_worklog(
-        &app.config().identifier,
-        &base,
+        &conn,
         &key,
         &worklog_id,
         &started,
@@ -235,13 +224,8 @@ async fn jira_delete_worklog(
     key: String,
     worklog_id: String,
 ) -> Result<(), localtimer::jira::JiraError> {
-    localtimer::jira::delete_worklog(
-        &app.config().identifier,
-        &base,
-        &key,
-        &worklog_id,
-    )
-    .await
+    let conn = localtimer::jira::Connection::new(&app.config().identifier, &base)?;
+    localtimer::jira::delete_worklog(&conn, &key, &worklog_id).await
 }
 
 // The connected user's avatar as a data URL. Fetched in Rust with the Bearer
@@ -253,7 +237,8 @@ async fn jira_get_avatar(
     app: AppHandle,
     base: String,
 ) -> Result<Option<String>, localtimer::jira::JiraError> {
-    localtimer::jira::get_avatar(&app.config().identifier, &base).await
+    let conn = localtimer::jira::Connection::new(&app.config().identifier, &base)?;
+    localtimer::jira::get_avatar(&conn).await
 }
 
 // One window creation path: called from setup(), the tray "open" item,
