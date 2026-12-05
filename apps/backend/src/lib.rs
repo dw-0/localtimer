@@ -916,13 +916,28 @@ pub mod jira {
             issue_id,
         })
     }
+    /// The worklog crossing the IPC seam as one value (`WorklogInput` on the
+    /// wire); the module owns its protocol rule, not the caller.
+    #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+    #[serde(rename_all = "camelCase")]
+    pub struct WorklogInput {
+        pub started: String,
+        pub time_spent_seconds: u64,
+        pub comment: String,
+    }
+
+    /// Jira stores worklogs in whole minutes and rejects a sub-minute
+    /// duration — the protocol rule lives where the payload is built, so no
+    /// caller can send an illegal worklog.
+    pub const MIN_WORKLOG_SECONDS: u64 = 60;
+
     /// The worklog payload POST (create) and PUT (re-sync) share — Jira
     /// takes the same three fields on both endpoints (pure).
-    fn worklog_body(started: &str, time_spent_seconds: u64, comment: &str) -> serde_json::Value {
+    fn worklog_body(worklog: &WorklogInput) -> serde_json::Value {
         serde_json::json!({
-            "started": started,
-            "timeSpentSeconds": time_spent_seconds,
-            "comment": comment,
+            "started": worklog.started,
+            "timeSpentSeconds": worklog.time_spent_seconds.max(MIN_WORKLOG_SECONDS),
+            "comment": worklog.comment,
         })
     }
 
@@ -932,13 +947,11 @@ pub mod jira {
     pub async fn add_worklog(
         conn: &Connection<'_>,
         key: &str,
-        started: &str,
-        time_spent_seconds: u64,
-        comment: &str,
+        worklog: &WorklogInput,
     ) -> Result<WorklogResult, JiraError> {
         let pat = conn.pat()?;
         let url = worklog_url(conn.base(), key);
-        let body = worklog_body(started, time_spent_seconds, comment);
+        let body = worklog_body(worklog);
         let value = post_json(client(), &url, &pat, &body).await?;
         parse_worklog(&value)
     }
@@ -952,13 +965,11 @@ pub mod jira {
         conn: &Connection<'_>,
         key: &str,
         worklog_id: &str,
-        started: &str,
-        time_spent_seconds: u64,
-        comment: &str,
+        worklog: &WorklogInput,
     ) -> Result<(), JiraError> {
         let pat = conn.pat()?;
         let url = worklog_id_url(conn.base(), key, worklog_id);
-        let body = worklog_body(started, time_spent_seconds, comment);
+        let body = worklog_body(worklog);
         let _ = put_json(client(), &url, &pat, &body).await?;
         Ok(())
     }
@@ -1439,7 +1450,11 @@ pub mod jira {
 
         #[test]
         fn add_and_update_send_the_same_worklog_payload() {
-            let body = worklog_body("2026-02-01T09:00:00+01:00", 1500, "did the thing");
+            let body = worklog_body(&WorklogInput {
+                started: "2026-02-01T09:00:00+01:00".to_string(),
+                time_spent_seconds: 1500,
+                comment: "did the thing".to_string(),
+            });
             assert_eq!(
                 body,
                 serde_json::json!({
@@ -1448,6 +1463,21 @@ pub mod jira {
                     "comment": "did the thing",
                 })
             );
+        }
+
+        #[test]
+        fn the_worklog_floor_is_owned_here_not_by_the_caller() {
+            let seconds = |n: u64| worklog_body(&WorklogInput {
+                started: "2026-02-01T09:00:00+01:00".to_string(),
+                time_spent_seconds: n,
+                comment: String::new(),
+            })["timeSpentSeconds"]
+                .as_u64()
+                .unwrap();
+            assert_eq!(seconds(5400), 5400);
+            assert_eq!(seconds(60), 60);
+            assert_eq!(seconds(59), 60);
+            assert_eq!(seconds(0), 60);
         }
 
         #[test]

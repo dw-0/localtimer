@@ -196,19 +196,6 @@ export interface WorklogResult {
   issueId: string;
 }
 
-/**
- * Jira worklogs are stored in whole minutes: a sub-minute duration is
- * rejected by the API (a generic "Unexpected response from Jira"). Floor it
- * to one minute — the smallest Jira can represent — so a very short entry
- * still syncs instead of failing.
- */
-export const MIN_WORKLOG_SECONDS = 60;
-
-/** Floor a worklog duration to Jira's whole-minute minimum (design §6). */
-export function floorWorklogSeconds(timeSpentSeconds: number): number {
-  return Math.max(MIN_WORKLOG_SECONDS, timeSpentSeconds);
-}
-
 /** What `jira_pat_status` may reveal: state and at most the last four chars. */
 export interface PatStatus {
   connected: boolean;
@@ -513,14 +500,14 @@ export class JiraService {
   /**
    * POST /issue/{key}/worklog — the manual sync (ticket 03). Returns the
    * worklog + issue ids Jira assigns; the caller stores them on the entry.
+   * The whole-minute floor (design §6) is applied in Rust, where the
+   * payload is built.
    */
   async addWorklog(key: string, worklog: WorklogInput): Promise<WorklogResult> {
     return invoke<WorklogResult>("jira_add_worklog", {
       base: await this.instanceBase(),
       key,
-      started: worklog.started,
-      timeSpentSeconds: floorWorklogSeconds(worklog.timeSpentSeconds),
-      comment: worklog.comment,
+      worklog,
     });
   }
 
@@ -538,9 +525,7 @@ export class JiraService {
       base: await this.instanceBase(),
       key,
       worklogId,
-      started: worklog.started,
-      timeSpentSeconds: floorWorklogSeconds(worklog.timeSpentSeconds),
-      comment: worklog.comment,
+      worklog,
     });
   }
 

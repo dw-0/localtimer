@@ -14,7 +14,6 @@ import {
   SearchPage,
   assignedSnapshotStatements,
   describeJiraLoadError,
-  floorWorklogSeconds,
   identityCacheStatements,
   isJiraError,
 } from "./jira.service";
@@ -174,9 +173,11 @@ describe("JiraService (command mapping)", () => {
     expect(mockInvoke).toHaveBeenCalledWith("jira_add_worklog", {
       base: "https://x/jira",
       key: "TPROJ-6023",
-      started: "2026-11-12T09:30:00.000+0100",
-      timeSpentSeconds: 5400,
-      comment: "Scan migration rollout",
+      worklog: {
+        started: "2026-11-12T09:30:00.000+0100",
+        timeSpentSeconds: 5400,
+        comment: "Scan migration rollout",
+      },
     });
   });
 
@@ -192,7 +193,7 @@ describe("JiraService (command mapping)", () => {
     ).rejects.toEqual(err);
   });
 
-  it("addWorklog floors a sub-minute duration to one minute", async () => {
+  it("addWorklog passes a sub-minute duration through unfloored — Rust owns the floor", async () => {
     mockInvoke.mockResolvedValue({ worklogId: "wl-1", issueId: "1" });
     await service.addWorklog("TPROJ-6023", {
       started: "2026-11-12T09:30:00.000+0100",
@@ -202,13 +203,15 @@ describe("JiraService (command mapping)", () => {
     expect(mockInvoke).toHaveBeenCalledWith("jira_add_worklog", {
       base: "https://x/jira",
       key: "TPROJ-6023",
-      started: "2026-11-12T09:30:00.000+0100",
-      timeSpentSeconds: 60,
-      comment: "",
+      worklog: {
+        started: "2026-11-12T09:30:00.000+0100",
+        timeSpentSeconds: 1,
+        comment: "",
+      },
     });
   });
 
-  it("updateWorklog floors a sub-minute duration to one minute", async () => {
+  it("updateWorklog passes a sub-minute duration through unfloored — Rust owns the floor", async () => {
     mockInvoke.mockResolvedValue(undefined);
     await service.updateWorklog("TPROJ-6023", "wl-1", {
       started: "2026-11-12T09:30:00.000+0100",
@@ -219,17 +222,12 @@ describe("JiraService (command mapping)", () => {
       base: "https://x/jira",
       key: "TPROJ-6023",
       worklogId: "wl-1",
-      started: "2026-11-12T09:30:00.000+0100",
-      timeSpentSeconds: 60,
-      comment: "",
+      worklog: {
+        started: "2026-11-12T09:30:00.000+0100",
+        timeSpentSeconds: 45,
+        comment: "",
+      },
     });
-  });
-
-  it("floorWorklogSeconds leaves whole-minute durations unchanged", () => {
-    expect(floorWorklogSeconds(1)).toBe(60);
-    expect(floorWorklogSeconds(59)).toBe(60);
-    expect(floorWorklogSeconds(60)).toBe(60);
-    expect(floorWorklogSeconds(5400)).toBe(5400);
   });
 
   it("deleteWorklog wraps jira_delete_worklog with base, key, and worklog id", async () => {
@@ -253,9 +251,11 @@ describe("JiraService (command mapping)", () => {
       base: "https://x/jira",
       key: "TPROJ-6023",
       worklogId: "wl-987",
-      started: "2026-11-12T09:30:00.000+0100",
-      timeSpentSeconds: 7200,
-      comment: "Updated duration",
+      worklog: {
+        started: "2026-11-12T09:30:00.000+0100",
+        timeSpentSeconds: 7200,
+        comment: "Updated duration",
+      },
     });
   });
 

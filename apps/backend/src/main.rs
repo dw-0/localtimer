@@ -181,12 +181,10 @@ async fn jira_add_worklog(
     app: AppHandle,
     base: String,
     key: String,
-    started: String,
-    time_spent_seconds: u64,
-    comment: String,
+    worklog: localtimer::jira::WorklogInput,
 ) -> Result<localtimer::jira::WorklogResult, localtimer::jira::JiraError> {
     let conn = localtimer::jira::Connection::new(&app.config().identifier, &base)?;
-    localtimer::jira::add_worklog(&conn, &key, &started, time_spent_seconds, &comment).await
+    localtimer::jira::add_worklog(&conn, &key, &worklog).await
 }
 
 // PUT /rest/api/2/issue/{key}/worklog/{id} — the re-sync after an entry edit
@@ -199,20 +197,10 @@ async fn jira_update_worklog(
     base: String,
     key: String,
     worklog_id: String,
-    started: String,
-    time_spent_seconds: u64,
-    comment: String,
+    worklog: localtimer::jira::WorklogInput,
 ) -> Result<(), localtimer::jira::JiraError> {
     let conn = localtimer::jira::Connection::new(&app.config().identifier, &base)?;
-    localtimer::jira::update_worklog(
-        &conn,
-        &key,
-        &worklog_id,
-        &started,
-        time_spent_seconds,
-        &comment,
-    )
-    .await
+    localtimer::jira::update_worklog(&conn, &key, &worklog_id, &worklog).await
 }
 
 // DELETE /rest/api/2/issue/{key}/worklog/{id} — the un-sync (ticket 04);
