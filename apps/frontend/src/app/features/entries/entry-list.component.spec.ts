@@ -700,7 +700,7 @@ describe("EntryList", () => {
 
     const fixture = await createList();
     const c = fixture.componentInstance;
-    c.setContextMenuEntry(store.entries()[0]);
+    c.view.openEntryMenu(store.entries()[0]);
     c.setEntryProject(null); // the right-click menu's project item
     await flush();
 
@@ -740,7 +740,7 @@ describe("EntryList", () => {
     }
     const fixture = await createList();
     const c = fixture.componentInstance;
-    c.setContextMenuEntry(store.entries()[0]);
+    c.view.openEntryMenu(store.entries()[0]);
     c.setEntryProject(p[0].id);
     await flush();
     const rows = await exec.select<{ updated_at: string | null }>(
@@ -765,7 +765,7 @@ describe("EntryList", () => {
     fixture.detectChanges();
     await flush();
     // The Project/Tags/Delete items act on this target; it must cover both entries.
-    const target = c.refTarget();
+    const target = c.view.refTarget();
     expect(target).not.toBeNull();
     const allIds = store
       .entries()
@@ -2068,7 +2068,7 @@ describe("EntryList", () => {
     );
   });
 
-  it("a failed delete blocks a second in-flight attempt and disarms on settle", async () => {
+  it("the armed click issues the delete once, and a failed one disarms on settle", async () => {
     await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
     const fixture = await createList();
     const c = fixture.componentInstance;
@@ -2077,22 +2077,17 @@ describe("EntryList", () => {
       .mockRejectedValue(new Error("disk full"));
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
 
-    c.setContextMenuEntry(store.entries()[0]);
-    c.onDeleteClick(); // arm
-    expect(c.confirmDelete()).toBe(true);
+    c.view.openEntryMenu(store.entries()[0]);
+    c.onDeleteClick(); // the arming click writes nothing
+    expect(remove).not.toHaveBeenCalled();
 
-    c.onDeleteClick(); // confirmed: the delete is in flight
-    expect(c.confirmDelete()).toBe(true); // still armed while in flight
-
-    c.onDeleteClick(); // ignored: a delete is in flight
-    expect(c.confirmDelete()).toBe(true);
-
+    c.onDeleteClick(); // confirmed
     // the orphan guard (ticket 05) resolves, then the delete attempt is issued
     await flush();
     expect(remove).toHaveBeenCalledTimes(1);
 
     await flush(); // the rejection + finally settle
-    expect(c.confirmDelete()).toBe(false); // disarmed after the await settled
+    expect(c.view.confirmDelete()).toBe(false); // disarmed after the await settled
 
     remove.mockRestore();
     errorSpy.mockRestore();
@@ -3528,8 +3523,8 @@ describe("EntryList", () => {
       await seedEntry(exec, "no key", isoAt(0, "09:00"), 1800, undefined, null);
       const fixture = await createList();
       const c = fixture.componentInstance;
-      c.setContextMenuEntry(store.entries()[0]);
-      expect(c.menuEntryHasJiraKey()).toBe(false);
+      c.view.openEntryMenu(store.entries()[0]);
+      expect(c.view.menuEntryHasJiraKey()).toBe(false);
     });
 
     it("is enabled when the right-clicked entry has a Jira key", async () => {
@@ -3543,15 +3538,15 @@ describe("EntryList", () => {
       );
       const fixture = await createList();
       const c = fixture.componentInstance;
-      c.setContextMenuEntry(store.entries()[0]);
-      expect(c.menuEntryHasJiraKey()).toBe(true);
+      c.view.openEntryMenu(store.entries()[0]);
+      expect(c.view.menuEntryHasJiraKey()).toBe(true);
     });
 
     it("opens the hint popover on hover when the key is missing", async () => {
       await seedEntry(exec, "no key", isoAt(0, "09:00"), 1800, undefined, null);
       const fixture = await createList();
       const c = fixture.componentInstance;
-      c.setContextMenuEntry(store.entries()[0]);
+      c.view.openEntryMenu(store.entries()[0]);
       const popover = c.jiraKeyHintPopover();
       expect(popover).toBeDefined();
       const originSpy = jest.spyOn(popover!, "setOrigin");
@@ -3574,7 +3569,7 @@ describe("EntryList", () => {
       );
       const fixture = await createList();
       const c = fixture.componentInstance;
-      c.setContextMenuEntry(store.entries()[0]);
+      c.view.openEntryMenu(store.entries()[0]);
       const popover = c.jiraKeyHintPopover();
       const openSpy = jest.spyOn(popover!, "open");
       c.onJiraKeyHintHoverEnter({ currentTarget: document.body } as MouseEvent);
@@ -3586,7 +3581,7 @@ describe("EntryList", () => {
       await seedEntry(exec, "no key", isoAt(0, "09:00"), 1800, undefined, null);
       const fixture = await createList();
       const c = fixture.componentInstance;
-      c.setContextMenuEntry(store.entries()[0]);
+      c.view.openEntryMenu(store.entries()[0]);
       const popover = c.jiraKeyHintPopover();
       const closeSpy = jest.spyOn(popover!, "close");
       c.onJiraKeyHintHoverLeave();
@@ -3717,9 +3712,9 @@ describe("EntryList", () => {
       const g = c.days()[0].groups[0];
       // opening one menu clears the other's target, so read each right after
       // it is set.
-      c.setContextMenuEntry(g.entries[0]);
+      c.view.openEntryMenu(g.entries[0]);
       const entry = c.logToJiraLabel();
-      c.setContextMenuGroup(g);
+      c.view.openGroupMenu(g);
       return { group: c.groupLogToJiraLabel(), entry };
     }
 

@@ -40,7 +40,7 @@
             <button
               hlmDropdownMenuCheckbox
               [keepOpen]="false"
-              [checked]="menuProjectId() === null"
+              [checked]="view.menuProjectId() === null"
               (click)="setEntryProject(null)">
               <span class="text-muted-foreground">No project</span>
               <hlm-dropdown-menu-checkbox-indicator />
@@ -49,7 +49,7 @@
               <button
                 hlmDropdownMenuCheckbox
                 [keepOpen]="false"
-                [checked]="menuProjectId() === p.id"
+                [checked]="view.menuProjectId() === p.id"
                 (click)="setEntryProject(p.id)">
                 <span
                   class="size-2 shrink-0 rounded-full"
@@ -76,7 +76,7 @@
             @for (t of store.tags(); track t.id) {
               <button
                 hlmDropdownMenuCheckbox
-                [checked]="menuTagIds().includes(t.id)"
+                [checked]="view.menuTagIds().includes(t.id)"
                 (click)="toggleEntryTag(t.id)">
                 <span
                   class="size-2 shrink-0 rounded-full"
@@ -100,7 +100,7 @@
             <button
               hlmDropdownMenuCheckbox
               [keepOpen]="false"
-              [checked]="menuProjectId() === null"
+              [checked]="view.menuProjectId() === null"
               (click)="setEntryProject(null)">
               <span class="text-muted-foreground">No project</span>
               <hlm-dropdown-menu-checkbox-indicator />
@@ -109,7 +109,7 @@
               <button
                 hlmDropdownMenuCheckbox
                 [keepOpen]="false"
-                [checked]="menuProjectId() === p.id"
+                [checked]="view.menuProjectId() === p.id"
                 (click)="setEntryProject(p.id)">
                 <span
                   class="size-2 shrink-0 rounded-full"
@@ -136,7 +136,7 @@
             @for (t of store.tags(); track t.id) {
               <button
                 hlmDropdownMenuCheckbox
-                [checked]="menuTagIds().includes(t.id)"
+                [checked]="view.menuTagIds().includes(t.id)"
                 (click)="toggleEntryTag(t.id)">
                 <span
                   class="size-2 shrink-0 rounded-full"
@@ -163,7 +163,7 @@
               tabindex="0"
               class="inline-flex cursor-pointer rounded focus-visible:outline-1"
               [attr.aria-label]="'Edit project'"
-              (click)="$event.stopPropagation(); openRefMenu(t)"
+              (click)="$event.stopPropagation(); view.openRefMenu(t)"
               (keydown)="onRefTriggerKeydown($event, t)">
               <app-project-badge
                 [project]="store.projectDisplay(t.projectId)"
@@ -178,7 +178,7 @@
               tabindex="0"
               class="inline-flex cursor-pointer rounded focus-visible:outline-1"
               [attr.aria-label]="'Edit tags'"
-              (click)="$event.stopPropagation(); openRefMenu(t)"
+              (click)="$event.stopPropagation(); view.openRefMenu(t)"
               (keydown)="onRefTriggerKeydown($event, t)">
               <app-tag-chip
                 [tag]="store.tagDisplay(id)"
@@ -219,7 +219,7 @@
               (mouseleave)="onJiraKeyHintHoverLeave()">
               <button
                 hlmDropdownMenuItem
-                [disabled]="!menuEntryHasJiraKey()"
+                [disabled]="!view.menuEntryHasJiraKey()"
                 (click)="logToJira()">
                 <ng-icon name="lucideTicket" />
                 {{ logToJiraLabel() }}
@@ -248,10 +248,10 @@
             <button
               hlmDropdownMenuItemKeepOpen
               variant="destructive"
-              [keepOpen]="!confirmDelete()"
+              [keepOpen]="!view.confirmDelete()"
               (click)="onDeleteClick()">
               <ng-icon name="lucideTrash2" />
-              {{ confirmDelete() ? "Confirm delete" : "Delete" }}
+              {{ view.confirmDelete() ? "Confirm delete" : "Delete" }}
             </button>
           </hlm-dropdown-menu-group>
         </hlm-dropdown-menu>
@@ -269,7 +269,7 @@
               (mouseleave)="onJiraKeyHintHoverLeave()">
               <button
                 hlmDropdownMenuItem
-                [disabled]="!groupMenuHasJiraKey()"
+                [disabled]="!view.groupMenuHasJiraKey()"
                 (click)="groupLogToJira()">
                 <ng-icon name="lucideTicket" />
                 {{ groupLogToJiraLabel() }}
@@ -298,10 +298,10 @@
             <button
               hlmDropdownMenuItemKeepOpen
               variant="destructive"
-              [keepOpen]="!confirmDelete()"
+              [keepOpen]="!view.confirmDelete()"
               (click)="onDeleteClick()">
               <ng-icon name="lucideTrash2" />
-              {{ confirmDelete() ? "Confirm delete" : "Delete" }}
+              {{ view.confirmDelete() ? "Confirm delete" : "Delete" }}
             </button>
           </hlm-dropdown-menu-group>
         </hlm-dropdown-menu>
@@ -312,8 +312,8 @@
             <button
               [hlmContextMenuTrigger]="groupMenu"
               class="flex flex-1 items-center gap-2 py-1.5 pr-2.5 pl-2 text-left"
-              (click)="setDayOpen(day.day, !isDayOpen(day.day))"
-              [attr.aria-expanded]="isDayOpen(day.day)">
+              (click)="view.setDayOpen(day.day, !view.isDayOpen(day.day))"
+              [attr.aria-expanded]="view.isDayOpen(day.day)">
               <span class="text-base font-semibold">
                 {{ dayLabel(day.day) }}
               </span>
@@ -351,7 +351,7 @@
               <ng-icon name="lucideBarChart3" class="size-4" />
             </button>
           </div>
-          @if (isDayOpen(day.day)) {
+          @if (view.isDayOpen(day.day)) {
             <div class="flex flex-col">
               @for (g of day.groups; track g.key) {
                 @if (g.entries.length > 1) {
@@ -359,25 +359,26 @@
                     <div
                       data-group-row
                       class="group flex w-full items-center gap-3 border-t border-border bg-muted/30 py-2 pr-2.5 pl-2 transition-colors"
-                      [attr.data-ctx-active]="contextMenuActiveKey() === g.key ? '' : null"
+                      [attr.data-ctx-active]="
+                        view.contextMenuActiveKey() === g.key ? '' : null
+                      "
                       [hlmContextMenuTrigger]="groupRowMenu"
-                      (contextmenu)="setContextMenuGroup(g)"
+                      (contextmenu)="view.openGroupMenu(g)"
                       (hlmContextMenuClosed)="onContextMenuClosed()">
                       <button
                         class="flex size-7 shrink-0 items-center justify-center rounded border text-xs tabular-nums transition-colors"
                         (click)="
-                          $event.stopPropagation();
-                          setOpen(g.key, !isOpen(g.key))
+                          $event.stopPropagation(); view.toggleGroup(g.key)
                         "
                         [class]="
-                          isOpen(g.key)
+                          view.isGroupOpen(g.key)
                             ? 'border-primary bg-primary text-primary-foreground'
                             : 'border-border bg-muted/40 text-muted-foreground hover:bg-muted'
                         "
                         [attr.aria-label]="
                           'Show or hide ' + g.entries.length + ' entries'
                         "
-                        [attr.aria-expanded]="isOpen(g.key)">
+                        [attr.aria-expanded]="view.isGroupOpen(g.key)">
                         @if (g.entries.length > 9) {
                           9+
                         } @else {
@@ -386,12 +387,16 @@
                       </button>
                       <app-inline-entry-editor
                         [subject]="g"
-                        [descEditing]="inlineEditAnchor() === 'd:g:' + g.key"
-                        (descEditStart)="inlineEditAnchor.set('d:g:' + g.key)"
-                        (descEditEnd)="inlineEditAnchor.set(null)"
-                        [keyEditing]="inlineEditAnchor() === 'k:g:' + g.key"
-                        (keyEditStart)="inlineEditAnchor.set('k:g:' + g.key)"
-                        (keyEditEnd)="inlineEditAnchor.set(null)">
+                        [descEditing]="
+                          view.inlineEditAnchor() === 'd:g:' + g.key
+                        "
+                        (descEditStart)="view.startInlineEdit('d:g:' + g.key)"
+                        (descEditEnd)="view.endInlineEdit()"
+                        [keyEditing]="
+                          view.inlineEditAnchor() === 'k:g:' + g.key
+                        "
+                        (keyEditStart)="view.startInlineEdit('k:g:' + g.key)"
+                        (keyEditEnd)="view.endInlineEdit()">
                         <ng-container
                           *ngTemplateOutlet="
                             chipRow;
@@ -419,35 +424,37 @@
                         <ng-icon name="lucidePlay" class="size-5" />
                       </button>
                     </div>
-                    @if (isOpen(g.key)) {
+                    @if (view.isGroupOpen(g.key)) {
                       <div class="flex flex-col">
                         @for (e of g.entries; track e.id) {
                           <div
                             data-entry-row
                             class="group flex w-full items-center gap-3 border-t border-border bg-muted/15 py-2 pr-2.5 pl-11 text-left transition-colors"
-                            [attr.data-ctx-active]="contextMenuActiveKey() === e.id ? '' : null"
+                            [attr.data-ctx-active]="
+                              view.contextMenuActiveKey() === e.id ? '' : null
+                            "
                             [hlmContextMenuTrigger]="entryMenu"
-                            (contextmenu)="setContextMenuEntry(e)"
+                            (contextmenu)="view.openEntryMenu(e)"
                             (hlmContextMenuClosed)="onContextMenuClosed()">
                             <app-inline-entry-editor
                               [subject]="e"
                               [descEditing]="
-                                inlineEditAnchor() === 'd:e:' + e.id
+                                view.inlineEditAnchor() === 'd:e:' + e.id
                               "
                               (descEditStart)="
-                                inlineEditAnchor.set('d:e:' + e.id)
+                                view.startInlineEdit('d:e:' + e.id)
                               "
-                              (descEditEnd)="inlineEditAnchor.set(null)"
+                              (descEditEnd)="view.endInlineEdit()"
                               [keyEditing]="
-                                inlineEditAnchor() === 'k:e:' + e.id
+                                view.inlineEditAnchor() === 'k:e:' + e.id
                               "
                               (keyEditStart)="
-                                inlineEditAnchor.set('k:e:' + e.id)
+                                view.startInlineEdit('k:e:' + e.id)
                               "
-                              (keyEditEnd)="inlineEditAnchor.set(null)"
-                              [timeEditing]="timeEditId() === e.id"
-                              (timeEditOpen)="timeEditId.set(e.id)"
-                              (timeEditClose)="timeEditId.set(null)">
+                              (keyEditEnd)="view.endInlineEdit()"
+                              [timeEditing]="view.timeEditId() === e.id"
+                              (timeEditOpen)="view.startTimeEdit(e.id)"
+                              (timeEditClose)="view.endTimeEdit()">
                               <ng-container
                                 *ngTemplateOutlet="
                                   chipRow;
@@ -483,29 +490,33 @@
                   <div
                     data-entry-row
                     class="group flex w-full items-center gap-3 border-t border-border bg-muted/30 py-2 pr-2.5 pl-2 transition-colors"
-                    [attr.data-ctx-active]="contextMenuActiveKey() === g.entries[0].id ? '' : null"
+                    [attr.data-ctx-active]="
+                      view.contextMenuActiveKey() === g.entries[0].id
+                        ? ''
+                        : null
+                    "
                     [hlmContextMenuTrigger]="entryMenu"
-                    (contextmenu)="setContextMenuEntry(g.entries[0])"
+                    (contextmenu)="view.openEntryMenu(g.entries[0])"
                     (hlmContextMenuClosed)="onContextMenuClosed()">
                     <app-inline-entry-editor
                       [subject]="g.entries[0]"
                       [descEditing]="
-                        inlineEditAnchor() === 'd:e:' + g.entries[0].id
+                        view.inlineEditAnchor() === 'd:e:' + g.entries[0].id
                       "
                       (descEditStart)="
-                        inlineEditAnchor.set('d:e:' + g.entries[0].id)
+                        view.startInlineEdit('d:e:' + g.entries[0].id)
                       "
-                      (descEditEnd)="inlineEditAnchor.set(null)"
+                      (descEditEnd)="view.endInlineEdit()"
                       [keyEditing]="
-                        inlineEditAnchor() === 'k:e:' + g.entries[0].id
+                        view.inlineEditAnchor() === 'k:e:' + g.entries[0].id
                       "
                       (keyEditStart)="
-                        inlineEditAnchor.set('k:e:' + g.entries[0].id)
+                        view.startInlineEdit('k:e:' + g.entries[0].id)
                       "
-                      (keyEditEnd)="inlineEditAnchor.set(null)"
-                      [timeEditing]="timeEditId() === g.entries[0].id"
-                      (timeEditOpen)="timeEditId.set(g.entries[0].id)"
-                      (timeEditClose)="timeEditId.set(null)">
+                      (keyEditEnd)="view.endInlineEdit()"
+                      [timeEditing]="view.timeEditId() === g.entries[0].id"
+                      (timeEditOpen)="view.startTimeEdit(g.entries[0].id)"
+                      (timeEditClose)="view.endTimeEdit()">
                       <ng-container
                         *ngTemplateOutlet="
                           chipRow;
@@ -554,7 +565,7 @@
       }
     }
   </div>
-  @if (showBackToTop()) {
+  @if (view.showBackToTop()) {
     <button
       class="absolute right-4 bottom-4 z-10 flex size-10 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-md transition-colors hover:bg-muted hover:text-foreground"
       aria-label="Scroll back to top"

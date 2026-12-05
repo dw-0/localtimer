@@ -6,7 +6,6 @@ import {
   ElementRef,
   inject,
   OnDestroy,
-  signal,
   TemplateRef,
   viewChild,
   type Signal,
@@ -76,6 +75,7 @@ import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
 import { InlineEntryEditor } from "./inline-entry-editor.component";
 import { JiraSyncService } from "./jira-sync.service";
 import { LedgerCommitService } from "./ledger-commit.service";
+import { LedgerViewState, type RefTarget } from "./ledger-view-state";
 import { HlmDropdownMenuItemKeepOpen } from "./menu-item-keep-open.directive";
 import { ProjectDayDialog } from "./project-day-dialog.component";
 
@@ -112,13 +112,6 @@ export class LoadOlderSentinel implements OnDestroy {
     this.io.unobserve(this.el.nativeElement);
     this.io.observe(this.el.nativeElement);
   }
-}
-
-/** The project/tag menu's act-on target: one entry, or a whole group. */
-export interface RefTarget {
-  ids: number[];
-  projectId: number | null;
-  tagIds: number[];
 }
 
 /**
@@ -185,32 +178,9 @@ export class EntryList {
   private readonly jiraSync = inject(JiraSyncService);
   private readonly rounding = inject(RoundingService);
 
-  /** Inline time editor: the entry whose start/end/duration are being edited
-   *  inline right now, if any (at most one at a time). */
-  readonly timeEditId = signal<number | null>(null);
-  /** The row + target currently being edited inline, if any (at most one
-   *  editor at a time). "d:g:<key>" / "d:e:<id>" arm the description-only
-   *  editor, "k:g:<key>" / "k:e:<id>" the key-only editor. */
-  readonly inlineEditAnchor = signal<string | null>(null);
-  /** The entry a right-click context menu was opened on, if any
-   *  (duplicate/delete act on the whole entry). */
-  readonly contextMenuEntry = signal<TimeEntry | null>(null);
-  /** The group a right-click context menu was opened on, if any
-   *  (edit/delete act on every entry of the group). */
-  readonly contextMenuGroup = signal<EntryGroup | null>(null);
-  /** Key of the row the context menu is currently open on (entry id or group
-   *  key), or null. Set on open, cleared on close — keeps the row highlighted
-   *  while the menu is up, since :hover is lost when the mouse moves onto the
-   *  menu. */
-  readonly contextMenuActiveKey = signal<string | number | null>(null);
-  /** Two-step delete arming: first click arms (menu stays open, label reads
-   *  "Confirm delete"), second click performs the delete. */
-  readonly confirmDelete = signal(false);
-  /** The entry — or group of entries — the project/tag menu acts on. */
-  readonly refTarget = signal<RefTarget | null>(null);
-  /** The scroll position past which the back-to-top button is offered. */
-  private static readonly BACK_TO_TOP_AT = 200;
-  readonly showBackToTop = signal(false);
+  /** What the list shows: expansion, menu/inline-edit targets, delete arming,
+   *  back-to-top. Per-list instance — see {@link LedgerViewState}. */
+  readonly view = new LedgerViewState();
   private readonly list: Signal<ElementRef<Element>> = viewChild.required(
     "list",
     {
@@ -228,8 +198,7 @@ export class EntryList {
   readonly jiraKeyHintPopover = viewChild<BrnPopover>("jiraKeyHintPopover");
 
   onScroll(): void {
-    const show = this.list().nativeElement.scrollTop > EntryList.BACK_TO_TOP_AT;
-    if (show !== this.showBackToTop()) this.showBackToTop.set(show);
+    this.view.trackScroll(this.list().nativeElement.scrollTop);
   }
 
   scrollToTop(): void {
@@ -246,49 +215,14 @@ export class EntryList {
     void this.timer.start(description, tagIds, projectId, jiraKey ?? "");
   }
 
-  /** Right-click on an entry row: remember which entry the shared menu acts on. */
-  setContextMenuEntry(entry: TimeEntry): void {
-    this.confirmDelete.set(false);
-    this.contextMenuGroup.set(null);
-    this.contextMenuEntry.set(entry);
-    this.contextMenuActiveKey.set(entry.id);
-    this.openRefMenu({
-      ids: [entry.id],
-      projectId: entry.projectId,
-      tagIds: entry.tagIds,
-    });
-  }
-  /** Right-click on a group row: remember which group the shared menu acts on;
-   *  the project/tag submenus and delete target every entry of the group. */
-  setContextMenuGroup(group: EntryGroup): void {
-    this.confirmDelete.set(false);
-    this.contextMenuEntry.set(null);
-    this.contextMenuGroup.set(group);
-    this.contextMenuActiveKey.set(group.key);
-    this.openRefMenu({
-      ids: group.entries.map((e) => e.id),
-      projectId: group.projectId,
-      tagIds: group.tagIds,
-    });
-  }
-
-  /** The target's current project (null = none) — the menu checkmarks. */
-  readonly menuProjectId = computed(() => this.refTarget()?.projectId ?? null);
-  /** The target's current tag ids — the menu checkmarks. */
-  readonly menuTagIds = computed(() => this.refTarget()?.tagIds ?? []);
-  /** Make the project/tag menus act on this row's entry or group. */
-  openRefMenu(target: RefTarget): void {
-    this.refTarget.set(target);
-  }
-
   /** Enter/Space on a chip trigger: the CDK opens the menu; sync the target. */
   onRefTriggerKeydown(e: KeyboardEvent, target: RefTarget): void {
-    if (e.key === "Enter" || e.key === " ") this.openRefMenu(target);
+    if (e.key === "Enter" || e.key === " ") this.view.openRefMenu(target);
   }
 
   /** Assign (or clear, null) the target's project from the menu. */
   setEntryProject(projectId: number | null): void {
-    const t = this.refTarget();
+    const t = this.view.refTarget();
     if (!t || t.projectId === projectId) return;
     safeRun("Update failed", () => this.ledger.editGroup(t.ids, { projectId }));
   }
@@ -296,7 +230,7 @@ export class EntryList {
   /** Toggle one tag on the target. The toggle re-keys the row's group,
    * re-rendering it and closing the menu with it. */
   toggleEntryTag(tagId: number): void {
-    const t = this.refTarget();
+    const t = this.view.refTarget();
     if (!t) return;
     const has = t.tagIds.includes(tagId);
     const tagIds = has
@@ -325,7 +259,7 @@ export class EntryList {
 
   /** Create (or reuse) a project and assign it to the target. */
   createProjectForEntry(): void {
-    const t = this.refTarget();
+    const t = this.view.refTarget();
     if (!t) return;
     this.dialog.open(ReferenceCreateDialog, {
       context: {
@@ -340,7 +274,7 @@ export class EntryList {
 
   /** Create (or reuse) a tag and add it to the target. */
   createTagForEntry(): void {
-    const t = this.refTarget();
+    const t = this.view.refTarget();
     if (!t) return;
     this.dialog.open(ReferenceCreateDialog, {
       context: {
@@ -362,20 +296,20 @@ export class EntryList {
 
   /** Open the editor for the right-clicked entry. */
   editEntry(): void {
-    const e = this.contextMenuEntry();
+    const e = this.view.contextMenuEntry();
     if (!e) return;
     this.openEdit(e);
   }
   /** Open the group editor for the right-clicked group; its description, project
    *  and tags apply to every entry of the group. */
   editGroup(): void {
-    const g = this.contextMenuGroup();
+    const g = this.view.contextMenuGroup();
     if (!g) return;
     this.openEditGroup(g);
   }
   /** New entry that is an exact copy of the right-clicked entry (same day + group). */
   async duplicateEntry(): Promise<void> {
-    const e = this.contextMenuEntry();
+    const e = this.view.contextMenuEntry();
     if (!e) return;
     await this.ledger.add({
       description: e.description,
@@ -391,7 +325,7 @@ export class EntryList {
    *  JiraSyncService — the label depends on the group's sync state, so a
    *  multi-entry group and its rows never disagree. */
   readonly logToJiraLabel = computed(() => {
-    const e = this.contextMenuEntry();
+    const e = this.view.contextMenuEntry();
     if (!e) return "Log to Jira";
     const group = this.findGroupForEntry(e);
     return group && groupSyncState(group) !== "unsynced"
@@ -399,7 +333,7 @@ export class EntryList {
       : "Log to Jira";
   });
   logToJira(): void {
-    const e = this.contextMenuEntry();
+    const e = this.view.contextMenuEntry();
     if (!e) return;
     const group = this.findGroupForEntry(e);
     if (group && group.entries.length > 1) {
@@ -411,23 +345,17 @@ export class EntryList {
 
   /** Group-level "Log to Jira" label (for the group row context menu). */
   readonly groupLogToJiraLabel = computed(() => {
-    const g = this.contextMenuGroup();
+    const g = this.view.contextMenuGroup();
     if (!g) return "Log to Jira";
     return groupSyncState(g) !== "unsynced" ? "Re-log to Jira" : "Log to Jira";
   });
   groupLogToJira(): void {
-    const g = this.contextMenuGroup();
+    const g = this.view.contextMenuGroup();
     if (!g) return;
     void this.jiraSync.openJiraSyncGroup(g);
   }
-  /** The group carries a Jira key, i.e. "Log to Jira" is usable. */
-  groupMenuHasJiraKey(): boolean {
-    const g = this.contextMenuGroup();
-    if (!g) return false;
-    return g.entries[0].jiraKey !== null && g.entries[0].jiraKey !== "";
-  }
   onGroupJiraKeyHintHoverEnter(event: MouseEvent): void {
-    if (this.groupMenuHasJiraKey()) return;
+    if (this.view.groupMenuHasJiraKey()) return;
     const popover = this.jiraKeyHintPopover();
     if (!popover) return;
     popover.setOrigin(event.currentTarget as HTMLElement);
@@ -444,16 +372,10 @@ export class EntryList {
     return null;
   }
 
-  /** The right-clicked entry carries a Jira key, i.e. "Log to Jira" is usable.
-   *  Without a key the menu item is disabled and hovering it explains why. */
-  menuEntryHasJiraKey(): boolean {
-    const e = this.contextMenuEntry();
-    return e !== null && e.jiraKey !== null && e.jiraKey !== "";
-  }
   /** Hovering the disabled "Log to Jira" item opens the hint popover, anchored
    *  to the item itself. */
   onJiraKeyHintHoverEnter(event: MouseEvent): void {
-    if (this.menuEntryHasJiraKey()) return;
+    if (this.view.menuEntryHasJiraKey()) return;
     const popover = this.jiraKeyHintPopover();
     if (!popover) return;
     popover.setOrigin(event.currentTarget as HTMLElement);
@@ -465,44 +387,32 @@ export class EntryList {
   }
   /** Context menu closed: drop the row highlight and dismiss the hint popover. */
   onContextMenuClosed(): void {
-    this.contextMenuActiveKey.set(null);
+    this.view.closeContextMenu();
     this.onJiraKeyHintHoverLeave();
   }
-  private readonly deleteInFlight = signal(false);
 
-  /** Two-step destructive delete: the first click only arms the item — the menu
-   *  stays open and the label switches to "Confirm delete" — and the second click
-   *  removes the right-clicked entry, or the whole group. The armed state is only
-   *  released once the delete has settled, so a failure re-arms honestly instead of
-   *  silently disarming. */
+  /** Two-step destructive delete: the view state decides whether this click
+   *  only arms the item or performs it; the commit itself lives here. */
   onDeleteClick(): void {
-    if (this.deleteInFlight()) return;
-    if (!this.confirmDelete()) {
-      this.confirmDelete.set(true);
-      return;
-    }
-    this.deleteInFlight.set(true);
+    if (!this.view.clickDelete()) return;
     void this.performDelete()
       .catch((err: unknown) => {
         reportFailure("Delete failed", err);
       })
-      .finally(() => {
-        this.deleteInFlight.set(false);
-        this.confirmDelete.set(false);
-      });
+      .finally(() => this.view.endDelete());
   }
   /** Delete the armed target: the whole group if a group menu was opened, else one entry. */
   private async performDelete(): Promise<void> {
-    const g = this.contextMenuGroup();
+    const g = this.view.contextMenuGroup();
     if (g) {
       await this.ledger.remove(g.entries.map((e) => e.id));
-      this.contextMenuGroup.set(null);
+      this.view.contextMenuGroup.set(null);
       return;
     }
-    const e = this.contextMenuEntry();
+    const e = this.view.contextMenuEntry();
     if (!e) return;
     await this.ledger.remove([e.id]);
-    this.contextMenuEntry.set(null);
+    this.view.contextMenuEntry.set(null);
   }
 
   readonly days = computed(() =>
@@ -572,10 +482,6 @@ export class EntryList {
   dayBilledFmt(seconds: number): string {
     return durationHm(seconds);
   }
-  /** UI-only group collapse state (not persisted). Multi-entry rows start collapsed. */
-  private readonly openState = signal<Record<string, boolean>>({});
-  private readonly dayOpenState = signal<Record<string, boolean>>({});
-
   openEdit(e: TimeEntry): void {
     this.dialog.open(EntryEditDialog, {
       context: { entry: e },
@@ -606,40 +512,19 @@ export class EntryList {
     void this.jiraSync.openJiraSyncDay(day);
   }
 
-  /** Only the row itself, not the nested buttons (keydown would bubble). */
-  isOpen(key: string): boolean {
-    return this.openState()[key] ?? false;
-  }
-
-  isDayOpen(day: string): boolean {
-    return this.dayOpenState()[day] ?? true;
-  }
-
-  setDayOpen(day: string, open: boolean): void {
-    this.dayOpenState.update((m) => ({ ...m, [day]: open }));
-  }
-
-  setOpen(key: string, open: boolean): void {
-    this.openState.update((m) => ({ ...m, [key]: open }));
-  }
-
   /** Every day section in the list. */
   readonly dayKeys = computed(() => this.days().map((d) => d.day));
 
   /** "Expand all" is only offered while at least one day is collapsed. */
   readonly anyDayCollapsed = computed(() =>
-    this.dayKeys().some((day) => !this.isDayOpen(day)),
+    this.dayKeys().some((day) => !this.view.isDayOpen(day)),
   );
 
   collapseAll(): void {
-    const state: Record<string, boolean> = {};
-    for (const day of this.dayKeys()) state[day] = false;
-    this.dayOpenState.set(state);
+    this.view.collapseAll(this.dayKeys());
   }
 
   expandAll(): void {
-    const state: Record<string, boolean> = {};
-    for (const day of this.dayKeys()) state[day] = true;
-    this.dayOpenState.set(state);
+    this.view.expandAll(this.dayKeys());
   }
 }
