@@ -1,13 +1,67 @@
+/// The database module: it owns the database's name, where that name resolves
+/// to on disk, and how a batch of statements is written there.
 pub mod db {
     use rusqlite::{params_from_iter, Connection};
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
+
+    /// The plugin-sql url the running build uses. The frontend loads the DB
+    /// this reports (preload and migrations use the same value), so both sides
+    /// can never drift apart.
+    pub fn name() -> &'static str {
+        name_for(cfg!(debug_assertions))
+    }
+
+    /// The url for a build profile. Dev builds (`tauri dev`) use app.dev.db so
+    /// testing never touches the production app.db in the same config
+    /// directory; cfg!(debug_assertions) is true exactly for `tauri dev` builds
+    /// and false for `tauri build`. The profile is a parameter so tests can pin
+    /// both selections — cfg! is not injectable.
+    pub fn name_for(debug: bool) -> &'static str {
+        if debug {
+            "sqlite:app.dev.db"
+        } else {
+            "sqlite:app.db"
+        }
+    }
+
+    /// The file a plugin-sql url names, joined onto `base`.
+    ///
+    /// The connection must land on the exact file the plugin-sql pool uses.
+    /// That resolution is private to the plugin (tauri-plugin-sql 2.5.0,
+    /// wrapper::path_mapper: the name after "sqlite:" joined onto the app
+    /// CONFIG directory), and the plugin exposes no pool/connection accessor
+    /// (DbPool::sqlite() is commented out in 2.5.0) — so this mirrors the
+    /// resolution and callers open their own connection. It must follow
+    /// name(), the same string the frontend Database.load()s; do not re-derive
+    /// the name anywhere else. Pitfall history: an earlier version used
+    /// app_data_dir() instead of app_config_dir(), silently created a second
+    /// empty database and failed with "no such table" while every read
+    /// (plugin-sql pool) worked. If the plugin ever gains a public pool
+    /// accessor, prefer borrowing it over this mirrored path.
+    pub fn path_under(base: &Path, url: &str) -> Result<PathBuf, String> {
+        let name = url
+            .split_once(':')
+            .map(|(_, n)| n)
+            .ok_or_else(|| format!("{url} is not a 'sqlite:<file>' url"))?;
+        let mut path = base.to_path_buf();
+        path.push(name);
+        Ok(path)
+    }
+
+    /// The database file this build uses, for a running app. `base` is the app
+    /// CONFIG directory — see `path_under` for why that is the one dir.
+    pub fn path(app: &tauri::AppHandle) -> tauri::Result<PathBuf> {
+        use tauri::Manager as _;
+        path_under(&app.path().app_config_dir()?, name())
+            .map_err(|e| tauri::Error::Io(std::io::Error::other(e)))
+    }
 
     /// Executes all statements on a single connection, atomically.
     /// One BEGIN before the first statement, one COMMIT when all succeed;
     /// any failure rolls the whole batch back and returns the error.
     ///
     /// Callers must pass the exact file the frontend's plugin-sql pool
-    /// uses — see main.rs `db_transaction` for the resolution and why.
+    /// uses — see `path_under` for the resolution and why.
     pub fn run_transaction(
         db_path: &Path,
         statements: &[(String, Vec<serde_json::Value>)],

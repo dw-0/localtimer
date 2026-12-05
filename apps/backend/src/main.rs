@@ -15,22 +15,9 @@ use tauri::{
     WindowEvent,
 };
 
-// Dev builds (`tauri dev`) use app.dev.db so testing never touches the
-// production app.db in the same config directory. cfg!(debug_assertions)
-// is true exactly for `tauri dev` builds and false for `tauri build`.
-fn sql_database() -> &'static str {
-    if cfg!(debug_assertions) {
-        "sqlite:app.dev.db"
-    } else {
-        "sqlite:app.db"
-    }
-}
-
-// The frontend loads the DB this reports (preload and migrations use the same
-// value), so both sides can never drift apart.
 #[tauri::command]
 fn db_name() -> String {
-    sql_database().to_string()
+    localtimer::db::name().to_string()
 }
 /// Version + build metadata for the About pane. The version comes from
 /// tauri.conf.json (single source of truth); build number, date and commit
@@ -114,34 +101,12 @@ async fn export_csv(
 // connection, so multi-statement writes can neither stay on one connection
 // nor roll back.
 //
-// The connection must land on the exact file the plugin-sql pool uses.
-// That resolution is private to the plugin (tauri-plugin-sql 2.5.0,
-// wrapper::path_mapper: the name after "sqlite:" joined onto the app
-// CONFIG directory), and the plugin exposes no pool/connection accessor
-// (DbPool::sqlite() is commented out in 2.5.0) — so we mirror the
-// resolution here and open our own connection. It must follow
-// sql_database(), the same string the frontend Database.load()s; do not
-// re-derive the name from anywhere else. Pitfall history: an earlier
-// version used app_data_dir() instead of app_config_dir(), silently
-// created a second empty database and failed with "no such table" while
-// every read (plugin-sql pool) worked. If the plugin ever gains a public
-// pool accessor, prefer borrowing it over this mirrored path.
 #[tauri::command]
 async fn db_transaction(
     app: AppHandle,
     statements: Vec<(String, Vec<serde_json::Value>)>,
 ) -> tauri::Result<()> {
-    let name =
-        sql_database()
-            .split_once(':')
-            .map(|(_, n)| n)
-            .ok_or_else(|| {
-                tauri::Error::Io(std::io::Error::other(
-                    "db name must be a 'sqlite:<file>' url",
-                ))
-            })?;
-    let mut path = app.path().app_config_dir()?;
-    path.push(name);
+    let path = localtimer::db::path(&app)?;
     localtimer::db::run_transaction(&path, &statements)
         .map_err(|e| tauri::Error::Io(std::io::Error::other(e)))
 }
@@ -409,7 +374,7 @@ fn main() {
         .plugin(
             tauri_plugin_sql::Builder::new()
                 .add_migrations(
-                    sql_database(),
+                    localtimer::db::name(),
                     localtimer::schema::MIGRATIONS
                         .iter()
                         .map(|(version, description, sql)| {
