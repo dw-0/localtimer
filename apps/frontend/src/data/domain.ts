@@ -248,9 +248,10 @@ export interface SkippedDayUnit {
 export type GroupSyncState = "unsynced" | "out-of-date" | "synced";
 
 /**
- * The sync state of a group. A group is unsynced when not every entry carries
- * a complete sync record; out-of-date when every entry is synced and at least
- * one was edited after its last sync; else synced. Pure — reuses
+ * The sync state of a group — the one rule the views read for the "Log to
+ * Jira" label and the synced badge. A group is unsynced when not every entry
+ * carries a complete sync record; out-of-date when every entry is synced and
+ * at least one was edited after its last sync; else synced. Pure — reuses
  * {@link jiraSynced} and {@link jiraOutOfDate}.
  */
 export function groupSyncState(group: EntryGroup): GroupSyncState {

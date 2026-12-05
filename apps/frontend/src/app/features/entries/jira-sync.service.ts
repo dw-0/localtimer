@@ -8,6 +8,7 @@ import {
   TimeEntry,
   classifyDayForSync,
   groupRepresentative,
+  groupSyncState,
   jiraSyncRecord,
   jiraSynced,
 } from "../../../data/domain";
@@ -273,14 +274,15 @@ export class JiraSyncService {
 
   /**
    * Entry point for a multi-entry group (ticket 03/04 group): "Log to Jira"
-   * or "Re-log to Jira" for the whole group as a single worklog.
-   * The group's entries are represented by a synthetic entry (total duration,
-   * earliest start). Sync state is written to ALL entries of the group.
+   * or "Re-log to Jira" for the whole group as a single worklog. The dialog
+   * follows the group's sync state — a group with a member missing its sync
+   * record is unsynced and gets a fresh worklog. Sync state is written to ALL
+   * entries of the group.
    */
   async openJiraSyncGroup(group: EntryGroup): Promise<void> {
     const rep = groupRepresentative(group);
     const ids = group.entries.map((e) => e.id);
-    if (jiraSynced(rep)) {
+    if (groupSyncState(group) !== "unsynced") {
       await this.openRelogGroup(group, rep, ids);
     } else {
       await this.openSyncGroup(group, rep, ids);

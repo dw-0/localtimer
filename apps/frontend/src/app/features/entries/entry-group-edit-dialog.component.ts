@@ -17,8 +17,7 @@ import { HlmLabel } from "@spartan-ng/helm/label";
 import {
   EntryGroup,
   TimeEntry,
-  groupRepresentative,
-  jiraSynced,
+  groupSyncState,
 } from "../../../data/domain";
 import { EntriesService } from "../../../data/entries.service";
 import { isValidJiraKey } from "../../../data/jira-key";
@@ -96,10 +95,10 @@ export class EntryGroupEditDialog {
    *  identity), so the first entry's key seeds the field. */
   readonly jiraMode = this.settings.jiraMode;
   readonly jiraKey = signal(this.ctx.group.entries[0].jiraKey ?? "");
-  /** "Log to Jira" for an unsynced group, "Re-log to Jira" for a synced one —
-   *  the group shares one sync state across all its entries (ticket 03/04). */
+  /** "Log to Jira" for an unsynced group, "Re-log to Jira" once the whole
+   *  group is synced (ticket 03/04) — the same all-members rule as the list. */
   readonly logToJiraLabel = computed(() =>
-    jiraSynced(groupRepresentative(this.ctx.group))
+    groupSyncState(this.ctx.group) !== "unsynced"
       ? "Re-log to Jira"
       : "Log to Jira",
   );

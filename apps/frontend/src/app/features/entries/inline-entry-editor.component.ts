@@ -24,6 +24,7 @@ import {
   EntryGroup,
   TimeEntry,
   groupRepresentative,
+  groupSyncState,
   jiraOutOfDate,
   jiraSynced,
 } from "../../../data/domain";
@@ -406,34 +407,36 @@ export class InlineEntryEditor {
   );
 
   /** Whether the subject's Jira link is active (worklog synced). A synced
-   *  subject's key is locked — change it by removing the link first (Re-log → Remove). */
+   *  subject's key is locked — change it by removing the link first (Re-log → Remove).
+   *  A group reads as synced only when every member is (groupSyncState). */
   readonly subjectSynced = computed(() => {
+    if (!this.jiraMode()) return false;
     const e = this.entry();
-    if (e) return this.jiraMode() && jiraSynced(e);
+    if (e) return jiraSynced(e);
     const g = this.group();
-    if (!g) return false;
-    return this.jiraMode() && jiraSynced(groupRepresentative(g));
+    return g !== null && groupSyncState(g) !== "unsynced";
   });
 
   /**
    * The synced badge (ticket 03): "→ {KEY} · synced" — or "out of date" when
-   *  the entry was edited after the last sync (ticket 04). Works for both
-   *  single entries and multi-entry groups (a group's sync state is shared
-   *  across all members). Only in Jira mode.
+   *  the subject was edited after the last sync (ticket 04). Both single
+   *  entries and groups read their state off the same rule the "Log to Jira"
+   *  label uses. Only in Jira mode.
    */
   readonly syncBadge = computed(() => {
+    if (!this.jiraMode()) return null;
     const e = this.entry();
     if (e) {
-      if (!this.jiraMode() || !jiraSynced(e)) return null;
-      const suffix = jiraOutOfDate(e) ? "out of date" : "synced";
-      return `→ ${e.jiraIssueKey} · ${suffix}`;
+      if (!jiraSynced(e)) return null;
+      return `→ ${e.jiraIssueKey} · ${jiraOutOfDate(e) ? "out of date" : "synced"}`;
     }
     const g = this.group();
-    if (!g || !this.jiraMode()) return null;
-    const rep = groupRepresentative(g);
-    if (!jiraSynced(rep)) return null;
-    const suffix = jiraOutOfDate(rep) ? "out of date" : "synced";
-    return `→ ${rep.jiraIssueKey} · ${suffix}`;
+    if (!g) return null;
+    const state = groupSyncState(g);
+    if (state === "unsynced") return null;
+    return `→ ${groupRepresentative(g).jiraIssueKey} · ${
+      state === "out-of-date" ? "out of date" : "synced"
+    }`;
   });
 
   readonly keyText = signal("");

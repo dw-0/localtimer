@@ -51,7 +51,7 @@ import {
   DayGroup,
   EntryGroup,
   groupedByDay,
-  groupRepresentative,
+  groupSyncState,
   jiraOutOfDate,
   jiraSynced,
   projectTotalsForDay,
@@ -397,18 +397,15 @@ export class EntryList {
   }
 
   /** "Log to Jira" (ticket 03) / "Re-log to Jira" (ticket 04): guarded by
-   *  JiraSyncService — the label depends on whether the right-clicked entry is
-   *  already synced. For multi-entry groups, the action covers the whole group. */
+   *  JiraSyncService — the label depends on the group's sync state, so a
+   *  multi-entry group and its rows never disagree. */
   readonly logToJiraLabel = computed(() => {
     const e = this.contextMenuEntry();
     if (!e) return "Log to Jira";
     const group = this.findGroupForEntry(e);
-    if (group && group.entries.length > 1) {
-      return jiraSynced(groupRepresentative(group))
-        ? "Re-log to Jira"
-        : "Log to Jira";
-    }
-    return jiraSynced(e) ? "Re-log to Jira" : "Log to Jira";
+    return group && groupSyncState(group) !== "unsynced"
+      ? "Re-log to Jira"
+      : "Log to Jira";
   });
   logToJira(): void {
     const e = this.contextMenuEntry();
@@ -425,9 +422,7 @@ export class EntryList {
   readonly groupLogToJiraLabel = computed(() => {
     const g = this.contextMenuGroup();
     if (!g) return "Log to Jira";
-    return jiraSynced(groupRepresentative(g))
-      ? "Re-log to Jira"
-      : "Log to Jira";
+    return groupSyncState(g) !== "unsynced" ? "Re-log to Jira" : "Log to Jira";
   });
   groupLogToJira(): void {
     const g = this.contextMenuGroup();

@@ -3629,4 +3629,104 @@ describe("EntryList", () => {
       expect(row.hasAttribute("data-ctx-active")).toBe(false);
     });
   });
+
+  describe("Jira action labels follow the group's sync state", () => {
+    type Sync = "none" | "current" | "out-of-date";
+
+    async function seedGroup(rows: { hm: string; sync: Sync }[]): Promise<void> {
+      for (const r of rows) {
+        const id = await seedEntry(
+          exec,
+          "standup",
+          isoAt(0, r.hm),
+          1800,
+          undefined,
+          "TPROJ-1",
+        );
+        if (r.sync === "none") continue;
+        const outOfDate = r.sync === "out-of-date";
+        const syncedAt = outOfDate ? isoAt(0, "10:00") : isoAt(0, "12:00");
+        const updatedAt = outOfDate ? isoAt(0, "11:00") : null;
+        await exec.execute(
+          `UPDATE time_entries SET jira_worklog_id = ?, jira_issue_key = 'TPROJ-1', jira_issue_id = '9', jira_synced_at = ?, updated_at = ? WHERE id = ?`,
+          [`wl-${id}`, syncedAt, updatedAt, id],
+        );
+      }
+    }
+
+    /** The group's and the entry's "Log to Jira" labels for the given members. */
+    async function labelsFor(
+      rows: { hm: string; sync: Sync }[],
+    ): Promise<{ group: string; entry: string }> {
+      await seedGroup(rows);
+      const fixture = await createList();
+      const c = fixture.componentInstance;
+      const g = c.days()[0].groups[0];
+      // opening one menu clears the other's target, so read each right after
+      // it is set.
+      c.setContextMenuEntry(g.entries[0]);
+      const entry = c.logToJiraLabel();
+      c.setContextMenuGroup(g);
+      return { group: c.groupLogToJiraLabel(), entry };
+    }
+
+    it("reads Re-log for a group whose every entry is synced and current", async () => {
+      const labels = await labelsFor([
+        { hm: "09:00", sync: "current" },
+        { hm: "09:30", sync: "current" },
+      ]);
+      expect(labels).toEqual({
+        group: "Re-log to Jira",
+        entry: "Re-log to Jira",
+      });
+    });
+
+    it("reads Re-log for a group whose every entry is synced but out of date", async () => {
+      const labels = await labelsFor([
+        { hm: "09:00", sync: "current" },
+        { hm: "09:30", sync: "out-of-date" },
+      ]);
+      expect(labels).toEqual({
+        group: "Re-log to Jira",
+        entry: "Re-log to Jira",
+      });
+    });
+
+    it("reads Log for a group with mixed sync state, even when the earliest entry is synced", async () => {
+      const labels = await labelsFor([
+        { hm: "09:00", sync: "current" },
+        { hm: "09:30", sync: "none" },
+      ]);
+      expect(labels).toEqual({ group: "Log to Jira", entry: "Log to Jira" });
+    });
+
+    it("reads Log for a group whose entries are all unsynced", async () => {
+      const labels = await labelsFor([
+        { hm: "09:00", sync: "none" },
+        { hm: "09:30", sync: "none" },
+      ]);
+      expect(labels).toEqual({ group: "Log to Jira", entry: "Log to Jira" });
+    });
+
+    it("keeps the single-entry row on the entry's own sync state", async () => {
+      expect(await labelsFor([{ hm: "09:00", sync: "current" }])).toEqual({
+        group: "Re-log to Jira",
+        entry: "Re-log to Jira",
+      });
+    });
+
+    it("keeps a single out-of-date entry on Re-log", async () => {
+      expect(await labelsFor([{ hm: "09:00", sync: "out-of-date" }])).toEqual({
+        group: "Re-log to Jira",
+        entry: "Re-log to Jira",
+      });
+    });
+
+    it("keeps a single unsynced entry on Log", async () => {
+      expect(await labelsFor([{ hm: "09:00", sync: "none" }])).toEqual({
+        group: "Log to Jira",
+        entry: "Log to Jira",
+      });
+    });
+  });
 });

@@ -639,3 +639,80 @@ describe("JiraSyncService.jiraBusy (progress toast state)", () => {
     expect(svc.jiraBusy()).toEqual(idle);
   });
 });
+
+/**
+ * openJiraSyncGroup picks the dialog from the GROUP's sync state, not from
+ * the representative entry: a group is unsynced unless every member carries a
+ * complete sync record (groupSyncState).
+ */
+describe("JiraSyncService.openJiraSyncGroup", () => {
+  let jira: { patStatus: jest.Mock };
+  let dialog: { open: jest.Mock };
+  let svc: JiraSyncService;
+
+  const entry = (id: number, synced: boolean) => ({
+    id,
+    description: "Work",
+    startedAt: `2026-01-01T${String(id).padStart(2, "0")}:00:00`,
+    duration: 1800,
+    projectId: null,
+    tagIds: [],
+    jiraKey: "PROJ-1",
+    jiraIssueKey: synced ? "PROJ-1" : null,
+    jiraWorklogId: synced ? `w${id}` : null,
+    jiraIssueId: synced ? `i${id}` : null,
+    jiraSyncedAt: synced ? "2026-01-01T10:00:00" : null,
+    updatedAt: null,
+  });
+
+  beforeEach(async () => {
+    jira = {
+      patStatus: jest
+        .fn()
+        .mockResolvedValue({ connected: true, last4: "7890" }),
+    };
+    // closed$ resolves to null — both branches bail out after the open.
+    dialog = { open: jest.fn(() => ({ closed$: of(null) })) };
+    await TestBed.configureTestingModule({
+      providers: [
+        JiraSyncService,
+        { provide: JiraService, useValue: jira },
+        { provide: EntriesService, useValue: {} },
+        {
+          provide: AppSettings,
+          useValue: { jiraMode: () => true, jiraBase: () => "https://x" },
+        },
+        { provide: TimeStore, useValue: { refresh: jest.fn() } },
+        { provide: HlmDialogService, useValue: dialog },
+      ],
+    }).compileComponents();
+    svc = TestBed.inject(JiraSyncService);
+  });
+
+  const openedDialog = (): string =>
+    (dialog.open.mock.calls[0][0] as { name: string }).name;
+
+  it("opens the sync dialog for a group whose every entry is synced", async () => {
+    await svc.openJiraSyncGroup({
+      key: "k",
+      description: "Work",
+      projectId: null,
+      tagIds: [],
+      entries: [entry(9, true), entry(10, true)],
+      totalSeconds: 3600,
+    });
+    expect(openedDialog()).toBe("JiraRelogDialog");
+  });
+
+  it("opens the sync dialog for a group with mixed sync state", async () => {
+    await svc.openJiraSyncGroup({
+      key: "k",
+      description: "Work",
+      projectId: null,
+      tagIds: [],
+      entries: [entry(9, true), entry(10, false)],
+      totalSeconds: 3600,
+    });
+    expect(openedDialog()).toBe("JiraSyncDialog");
+  });
+});
