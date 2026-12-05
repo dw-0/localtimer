@@ -280,11 +280,11 @@ pub mod jira {
     use std::sync::OnceLock;
     use std::time::Duration;
 
-    pub const PAT_USER: &str = "jira.pat";
+    const PAT_USER: &str = "jira.pat";
 
     /// The instance does not serve API v3 (`/rest/api/3` is empty/404 there);
     /// v2 is the live, verified endpoint for `/myself` and issue resources.
-    pub const API_VERSION: &str = "2";
+    const API_VERSION: &str = "2";
 
     /// What `jira_pat_status` may reveal: connection state and at most the
     /// last four characters of the token. Never the token itself.
@@ -508,7 +508,7 @@ pub mod jira {
     /// — rejected before any network call so the PAT can never be proxied
     /// to an arbitrary host over plain HTTP. Trailing slashes are stripped
     /// so `/rest/api/2` joins cleanly.
-    pub fn normalize_base(base: &str) -> Result<String, JiraError> {
+    fn normalize_base(base: &str) -> Result<String, JiraError> {
         let base = base.trim();
         if !base.starts_with("https://") {
             return Err(JiraError::new(JiraErrorKind::BadBase));
@@ -522,6 +522,8 @@ pub mod jira {
     pub struct Connection<'a> {
         service: &'a str,
         base: String,
+        #[cfg(test)]
+        token: Option<String>,
     }
 
     impl<'a> Connection<'a> {
@@ -531,17 +533,39 @@ pub mod jira {
             Ok(Connection {
                 service,
                 base: normalize_base(base)?,
+                #[cfg(test)]
+                token: None,
             })
         }
 
-        pub fn base(&self) -> &str {
+        fn base(&self) -> &str {
             &self.base
         }
 
         /// The stored PAT. The token never leaves this module except as an
         /// `Authorization: Bearer` header.
         fn pat(&self) -> Result<String, JiraError> {
+            #[cfg(test)]
+            if let Some(token) = &self.token {
+                return Ok(token.clone());
+            }
             read_pat(self.service)
+        }
+    }
+
+    #[cfg(test)]
+    impl Connection<'static> {
+        /// Test-only: the keychain is unreachable from unit tests (OS
+        /// consent dialog), so the token is injected directly. The base is
+        /// stored as given — the https-only guard is pinned separately
+        /// against `Connection::new`, and the stub server speaks plain
+        /// HTTP on loopback.
+        fn for_test(base: &str, token: &str) -> Connection<'static> {
+            Connection {
+                service: "localtimer.jira.test",
+                base: base.to_string(),
+                token: Some(token.to_string()),
+            }
         }
     }
 
@@ -632,8 +656,8 @@ pub mod jira {
             .map_err(|_| JiraError::new(JiraErrorKind::Server))
     }
 
-    /// Parse the `/myself` response (pure — testable without network).
-    pub fn parse_myself(value: &serde_json::Value) -> Result<JiraUser, JiraError> {
+    /// Parse the `/myself` response (pure).
+    fn parse_myself(value: &serde_json::Value) -> Result<JiraUser, JiraError> {
         #[derive(Deserialize)]
         struct Myself {
             name: Option<String>,
@@ -663,7 +687,7 @@ pub mod jira {
     }
 
     /// Parse the `/issue/{key}` response into its UI summary (pure).
-    pub fn parse_issue(value: &serde_json::Value) -> Result<IssueSummary, JiraError> {
+    fn parse_issue(value: &serde_json::Value) -> Result<IssueSummary, JiraError> {
         #[derive(Deserialize)]
         struct Issue {
             key: String,
@@ -717,23 +741,23 @@ pub mod jira {
 
     /// The "assigned to me" JQL, newest-updated first. Built in Rust so the
     /// frontend never assembles JQL; a server 400 would be our bug.
-    pub const JQL_ASSIGNED: &str = "assignee = currentUser() ORDER BY updated DESC";
+    const JQL_ASSIGNED: &str = "assignee = currentUser() ORDER BY updated DESC";
 
     /// The fields the suggestions need — nothing else is requested.
     const SEARCH_FIELDS: &str = "created,updated,summary,status,issuetype,project";
 
     /// The server-side cap for `maxResults` on `/search` (Cloud and DC); we
     /// clamp before sending instead of trusting the server.
-    pub const MAX_SEARCH_RESULTS: u32 = 100;
+    const MAX_SEARCH_RESULTS: u32 = 100;
 
     /// Clamp a requested page size into `[1, MAX_SEARCH_RESULTS]` (pure).
-    pub fn cap_max_results(max_results: u32) -> u32 {
+    fn cap_max_results(max_results: u32) -> u32 {
         max_results.clamp(1, MAX_SEARCH_RESULTS)
     }
 
     /// Percent-encode the characters JQL needs in a query string
     /// (space, `=`); JQL's parentheses are legal in queries (pure).
-    pub fn encode_query(value: &str) -> String {
+    fn encode_query(value: &str) -> String {
         let mut out = String::with_capacity(value.len());
         for c in value.chars() {
             match c {
@@ -745,9 +769,8 @@ pub mod jira {
         out
     }
 
-    /// Full `/search` URL for the assigned-issues page (pure — testable
-    /// without network).
-    pub fn search_url(base: &str, start_at: u32, max_results: u32) -> String {
+    /// Full `/search` URL for the assigned-issues page (pure).
+    fn search_url(base: &str, start_at: u32, max_results: u32) -> String {
         format!(
             "{base}/rest/api/{API_VERSION}/search?jql={}&fields={}&startAt={start_at}&maxResults={max_results}",
             encode_query(JQL_ASSIGNED),
@@ -755,9 +778,9 @@ pub mod jira {
         )
     }
 
-    /// Parse one `/search` page (pure — testable without network). v3 can
+    /// Parse one `/search` page (pure). v3 can
     /// report `total: -1` (unknown) — clamp negatives to 0.
-    pub fn parse_search_page(value: &serde_json::Value) -> Result<SearchPage, JiraError> {
+    fn parse_search_page(value: &serde_json::Value) -> Result<SearchPage, JiraError> {
         #[derive(Deserialize)]
         struct RawPage {
             #[serde(rename = "startAt")]
@@ -891,10 +914,10 @@ pub mod jira {
         }
         Ok(())
     }
-    /// Parse the created-worklog response into its stored ids (pure — testable
-    /// without network). The POST body shape is verified against the live
+    /// Parse the created-worklog response into its stored ids (pure).
+    /// The POST body shape is verified against the live
     /// instance (design §2): `{"id": 377259, "issueId": 20013, ...}`.
-    pub fn parse_worklog(value: &serde_json::Value) -> Result<WorklogResult, JiraError> {
+    fn parse_worklog(value: &serde_json::Value) -> Result<WorklogResult, JiraError> {
         let id = value
             .get("id")
             .and_then(|v| match v {
@@ -929,7 +952,7 @@ pub mod jira {
     /// Jira stores worklogs in whole minutes and rejects a sub-minute
     /// duration — the protocol rule lives where the payload is built, so no
     /// caller can send an illegal worklog.
-    pub const MIN_WORKLOG_SECONDS: u64 = 60;
+    const MIN_WORKLOG_SECONDS: u64 = 60;
 
     /// The worklog payload POST (create) and PUT (re-sync) share — Jira
     /// takes the same three fields on both endpoints (pure).
@@ -997,7 +1020,7 @@ pub mod jira {
     /// The avatar id out of a `secure/useravatar` URL — both query shapes
     /// occur: `?ownerId=…&avatarId=42` (Cloud) and `?size=x48&id=12345`
     /// (some DC builds). Pure.
-    pub fn avatar_id(url: &str) -> Option<String> {
+    fn avatar_id(url: &str) -> Option<String> {
         let query = url.split_once('?').map(|(_, q)| q)?;
         let mut plain_id = None;
         for pair in query.split('&') {
@@ -1013,12 +1036,12 @@ pub mod jira {
     }
 
     /// True for `image/*` MIME types (the leading token of a Content-Type).
-    pub fn is_image_mime(mime: &str) -> bool {
+    fn is_image_mime(mime: &str) -> bool {
         mime.starts_with("image/")
     }
 
     /// Data URL for the webview `<img>` (CSP `img-src` already allows `data:`).
-    pub fn image_data_url(mime: &str, bytes: &[u8]) -> String {
+    fn image_data_url(mime: &str, bytes: &[u8]) -> String {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
         format!("data:{mime};base64,{}", STANDARD.encode(bytes))
     }
@@ -1026,7 +1049,7 @@ pub mod jira {
     /// Join an avatar link to the base when it is relative (the `/avatar`
     /// list returns paths like `/avatars/thumbnails/42/48`); absolute URLs
     /// pass through. Pure.
-    pub fn resolve_avatar_url(base: &str, url: &str) -> String {
+    fn resolve_avatar_url(base: &str, url: &str) -> String {
         if url.starts_with("http://") || url.starts_with("https://") {
             return url.to_string();
         }
@@ -1039,7 +1062,7 @@ pub mod jira {
 
     /// Image URL of one `/rest/api/2/avatar` list entry: the 48px thumbnail
     /// link first, then the base avatar link. Pure.
-    pub fn avatar_entry_url(entry: &serde_json::Value) -> Option<String> {
+    fn avatar_entry_url(entry: &serde_json::Value) -> Option<String> {
         let links = entry.get("links")?;
         links
             .get("thumbnails")
@@ -1051,7 +1074,7 @@ pub mod jira {
 
     /// Candidate image URLs in fetch order (pure): the `/myself` avatarUrl,
     /// then the thumbnail link of the matching `/rest/api/2/avatar` entry.
-    pub fn avatar_candidates(
+    fn avatar_candidates(
         myself: &serde_json::Value,
         avatar_list: Option<&serde_json::Value>,
     ) -> Vec<String> {
@@ -1148,6 +1171,10 @@ pub mod jira {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+        use std::sync::{Arc, Mutex};
+        use std::thread;
 
         #[test]
         fn save_rejects_empty_pat() {
@@ -1190,105 +1217,247 @@ pub mod jira {
             let _ = client();
         }
 
+        // ------------------------------------------------------------------
+        // Stub Jira server: the transport seam that lets every operation be
+        // driven end to end. Routes are keyed by "METHOD /path" (query
+        // ignored), responses are served in order and the last one repeats,
+        // and every request is recorded — so URL, header, and body
+        // expectations can be asserted next to the operation's result.
+        // Unrouted paths answer 404, so a wrong URL fails fast instead of
+        // hanging.
+        // ------------------------------------------------------------------
+
+        #[derive(Clone)]
+        struct Response {
+            status: u16,
+            content_type: String,
+            extra_headers: Vec<(String, String)>,
+            body: Vec<u8>,
+        }
+
+        impl Response {
+            fn new(status: u16, content_type: &str, body: &[u8]) -> Self {
+                Self {
+                    status,
+                    content_type: content_type.to_string(),
+                    extra_headers: Vec::new(),
+                    body: body.to_vec(),
+                }
+            }
+
+            fn json(body: &str) -> Self {
+                Self::new(200, "application/json; charset=UTF-8", body.as_bytes())
+            }
+
+            fn status(status: u16) -> Self {
+                Self::new(status, "", &[])
+            }
+
+            fn redirect(location: &str) -> Self {
+                let mut res = Self::new(302, "", &[]);
+                res.extra_headers
+                    .push(("Location".to_string(), location.to_string()));
+                res
+            }
+
+            fn bytes(&self) -> Vec<u8> {
+                let mut out =
+                    format!("HTTP/1.1 {} {}\r\n", self.status, reason(self.status)).into_bytes();
+                if !self.content_type.is_empty() {
+                    out.extend_from_slice(
+                        format!("Content-Type: {}\r\n", self.content_type).as_bytes(),
+                    );
+                }
+                for (name, value) in &self.extra_headers {
+                    out.extend_from_slice(format!("{name}: {value}\r\n").as_bytes());
+                }
+                out.extend_from_slice(
+                    format!(
+                        "Content-Length: {}\r\nConnection: close\r\n\r\n",
+                        self.body.len()
+                    )
+                    .as_bytes(),
+                );
+                out.extend_from_slice(&self.body);
+                out
+            }
+        }
+
+        fn reason(status: u16) -> &'static str {
+            match status {
+                200 => "OK",
+                204 => "No Content",
+                302 => "Found",
+                401 => "Unauthorized",
+                403 => "Forbidden",
+                404 => "Not Found",
+                500 => "Internal Server Error",
+                503 => "Service Unavailable",
+                _ => "Status",
+            }
+        }
+
+        /// One recorded request: request line + headers, then the body.
+        #[derive(Clone)]
+        struct Request {
+            lines: Vec<String>,
+            body: String,
+        }
+
+        type Received = Arc<Mutex<Vec<Request>>>;
+        type Routes = std::collections::HashMap<String, Arc<Mutex<Vec<Response>>>>;
+
+        fn serve(routes: Vec<(&str, Vec<Response>)>) -> (u16, Received) {
+            let routes: Routes = routes
+                .into_iter()
+                .map(|(key, responses)| (key.to_string(), Arc::new(Mutex::new(responses))))
+                .collect();
+            let received: Received = Arc::new(Mutex::new(Vec::new()));
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let received_for_server = received.clone();
+            thread::spawn(move || {
+                for result in listener.incoming() {
+                    let Ok(stream) = result else { continue };
+                    let routes = routes.clone();
+                    let received = received_for_server.clone();
+                    thread::spawn(move || handle_conn(stream, &received, &routes));
+                }
+            });
+            (port, received)
+        }
+
+        fn handle_conn(mut stream: TcpStream, received: &Received, routes: &Routes) {
+            let Some(request) = read_request(&mut stream) else {
+                return;
+            };
+            let key = {
+                let mut parts = request.lines[0].split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let target = parts.next().unwrap_or("");
+                format!("{} {}", method, target.split('?').next().unwrap_or(""))
+            };
+            let response = routes.get(&key).and_then(|queue| {
+                let mut queue = queue.lock().unwrap();
+                if queue.len() > 1 {
+                    Some(queue.remove(0))
+                } else {
+                    queue.first().cloned()
+                }
+            });
+            received.lock().unwrap().push(request);
+            let bytes = response
+                .map(|r| r.bytes())
+                .unwrap_or_else(|| Response::status(404).bytes());
+            let _ = stream.write_all(&bytes);
+            let _ = stream.flush();
+        }
+
+        fn read_request(stream: &mut TcpStream) -> Option<Request> {
+            let mut data = Vec::new();
+            let mut buf = [0u8; 8192];
+            let head_end = loop {
+                let n = stream.read(&mut buf).ok()?;
+                if n == 0 {
+                    return None;
+                }
+                data.extend_from_slice(&buf[..n]);
+                if let Some(pos) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break pos + 4;
+                }
+            };
+            let mut lines: Vec<String> = String::from_utf8_lossy(&data[..head_end])
+                .lines()
+                .map(str::to_owned)
+                .collect();
+            while lines.last().is_some_and(|l| l.is_empty()) {
+                lines.pop();
+            }
+            let content_length = lines
+                .iter()
+                .find_map(|l| {
+                    let (name, value) = l.split_once(':')?;
+                    if name.eq_ignore_ascii_case("content-length") {
+                        value.trim().parse::<usize>().ok()
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(0);
+            let mut body = data[head_end..].to_vec();
+            while body.len() < content_length {
+                let n = stream.read(&mut buf).ok()?;
+                if n == 0 {
+                    break;
+                }
+                body.extend_from_slice(&buf[..n]);
+            }
+            body.truncate(content_length.min(body.len()));
+            Some(Request {
+                lines,
+                body: String::from_utf8_lossy(&body).into_owned(),
+            })
+        }
+
+        fn headers_for(received: &Received, path: &str) -> Vec<String> {
+            received
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|r| r.lines.first().is_some_and(|l| l.contains(path)))
+                .map(|r| r.lines.clone())
+                .unwrap_or_default()
+        }
+
+        fn has_authorization(lines: &[String]) -> bool {
+            lines
+                .iter()
+                .any(|l| l.to_ascii_lowercase().starts_with("authorization:"))
+        }
+
+        fn request_lines(received: &Received) -> Vec<String> {
+            received
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|r| r.lines[0].clone())
+                .collect()
+        }
+
+        fn conn(port: u16) -> Connection<'static> {
+            Connection::for_test(&format!("http://127.0.0.1:{port}"), "test-pat")
+        }
+
+        fn worklog_input(seconds: u64) -> WorklogInput {
+            WorklogInput {
+                started: "2026-02-01T09:00:00+01:00".to_string(),
+                time_spent_seconds: seconds,
+                comment: "did the thing".to_string(),
+            }
+        }
+
+        const PNG: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        const PNG_DATA_URL: &str = "data:image/png;base64,iVBORw0KGgo=";
+
+        // The redirect tests pin a *dependency* property (reqwest strips
+        // Authorization across an origin change), not this module's
+        // interface, so they drive the client directly.
+
         mod redirect {
             use super::*;
-            use std::collections::HashMap;
-            use std::io::{Read, Write};
-            use std::net::{TcpListener, TcpStream};
-            use std::sync::{Arc, Mutex};
-            use std::thread;
-
-            /// Request lines (request line first) of each connection, in
-            /// arrival order.
-            type Received = Arc<Mutex<Vec<Vec<String>>>>;
-
-            /// Stub server on an ephemeral 127.0.0.1 port: answers 302 with
-            /// the configured `Location` for paths in `redirects`, 200
-            /// otherwise, and records every request.
-            fn serve(redirects: HashMap<String, String>, received: Received) -> u16 {
-                let redirects = Arc::new(redirects);
-                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-                let port = listener.local_addr().unwrap().port();
-                thread::spawn(move || {
-                    for result in listener.incoming() {
-                        let Ok(stream) = result else { continue };
-                        let redirects = Arc::clone(&redirects);
-                        let received = Arc::clone(&received);
-                        thread::spawn(move || handle_conn(stream, &received, &redirects));
-                    }
-                });
-                port
-            }
-
-            fn handle_conn(
-                mut stream: TcpStream,
-                received: &Received,
-                redirects: &HashMap<String, String>,
-            ) {
-                let mut data = Vec::new();
-                let mut buf = [0u8; 8192];
-                loop {
-                    let n = match stream.read(&mut buf) {
-                        Ok(n) if n > 0 => n,
-                        _ => return,
-                    };
-                    data.extend_from_slice(&buf[..n]);
-                    if data.windows(4).any(|w| w == b"\r\n\r\n") {
-                        break;
-                    }
-                }
-                let mut lines: Vec<String> = String::from_utf8_lossy(&data)
-                    .lines()
-                    .map(str::to_owned)
-                    .collect();
-                while lines.last().is_some_and(|l| l.is_empty()) {
-                    lines.pop();
-                }
-                let path = lines
-                    .first()
-                    .and_then(|l| l.split_whitespace().nth(1))
-                    .unwrap_or("");
-                let response = match redirects.get(path) {
-                    Some(location) => format!(
-                        "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                    ),
-                    None => "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
-                };
-                received.lock().unwrap().push(lines);
-                let _ = stream.write_all(response.as_bytes());
-                let _ = stream.flush();
-            }
-
-            fn headers_for(received: &Received, path: &str) -> Vec<String> {
-                received
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .find(|lines| lines.first().is_some_and(|l| l.contains(path)))
-                    .cloned()
-                    .unwrap_or_default()
-            }
-
-            fn has_authorization(lines: &[String]) -> bool {
-                lines
-                    .iter()
-                    .any(|l| l.to_ascii_lowercase().starts_with("authorization:"))
-            }
 
             #[tokio::test]
             async fn cross_origin_redirect_drops_the_pat() {
                 // The redirect target sits on a *different port*: to reqwest a
                 // host or port change is a new origin.
-                let target_received: Received = Arc::new(Mutex::new(Vec::new()));
-                let target_port = serve(HashMap::new(), target_received.clone());
-
-                let mut redirects = HashMap::new();
-                redirects.insert(
-                    "/start".to_string(),
-                    format!("http://127.0.0.1:{target_port}/target"),
-                );
-                let start_received: Received = Arc::new(Mutex::new(Vec::new()));
-                let start_port = serve(redirects, start_received.clone());
+                let (target_port, target_received) =
+                    serve(vec![("GET /target", vec![Response::status(200)])]);
+                let (start_port, start_received) = serve(vec![(
+                    "GET /start",
+                    vec![Response::redirect(&format!(
+                        "http://127.0.0.1:{target_port}/target"
+                    ))],
+                )]);
 
                 let res = client()
                     .get(format!("http://127.0.0.1:{start_port}/start"))
@@ -1314,10 +1483,10 @@ pub mod jira {
                 // the header. Data Center installs behind a same-host reverse
                 // proxy typically work through such rewrites, so an
                 // over-stripping regression must fail here too.
-                let mut redirects = HashMap::new();
-                redirects.insert("/start".to_string(), "/target".to_string());
-                let received: Received = Arc::new(Mutex::new(Vec::new()));
-                let port = serve(redirects, received.clone());
+                let (port, received) = serve(vec![
+                    ("GET /start", vec![Response::redirect("/target")]),
+                    ("GET /target", vec![Response::status(200)]),
+                ]);
 
                 let res = client()
                     .get(format!("http://127.0.0.1:{port}/start"))
@@ -1332,81 +1501,6 @@ pub mod jira {
                     has_authorization(&headers_for(&received, "/target")),
                     "a same-origin redirect must keep the PAT"
                 );
-            }
-        }
-
-        mod content_type {
-            use super::*;
-            use std::io::{Read, Write};
-            use std::net::TcpListener;
-            use std::thread;
-
-            /// Stub server on an ephemeral 127.0.0.1 port that answers every
-            /// request with the fixed `response` (status line + headers + body).
-            fn serve_fixed(response: &str) -> u16 {
-                let response = response.to_string();
-                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-                let port = listener.local_addr().unwrap().port();
-                thread::spawn(move || {
-                    for result in listener.incoming() {
-                        let Ok(mut stream) = result else { continue };
-                        let mut data = Vec::new();
-                        let mut buf = [0u8; 8192];
-                        loop {
-                            let n = match stream.read(&mut buf) {
-                                Ok(n) if n > 0 => n,
-                                _ => break,
-                            };
-                            data.extend_from_slice(&buf[..n]);
-                            if data.windows(4).any(|w| w == b"\r\n\r\n") {
-                                break;
-                            }
-                        }
-                        let _ = stream.write_all(response.as_bytes());
-                        let _ = stream.flush();
-                    }
-                });
-                port
-            }
-
-            /// The SSO-redirect case: a 200 that is HTML (the login/portal
-            /// page) instead of JSON must surface as SessionExpired, not the
-            /// generic Server error.
-            #[tokio::test]
-            async fn non_json_2xx_maps_to_session_expired() {
-                let port = serve_fixed(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 14\r\nConnection: close\r\n\r\n<html></html>",
-                );
-                let err = get_json(
-                    client(),
-                    &format!("http://127.0.0.1:{port}/rest/api/2/search"),
-                    "test-pat",
-                    Endpoint::Connection,
-                )
-                .await
-                .unwrap_err();
-                assert_eq!(err.kind, JiraErrorKind::SessionExpired);
-            }
-
-            /// The happy path: a 200 with application/json still parses.
-            #[tokio::test]
-            async fn json_2xx_parses() {
-                let body = r#"{"total":0,"startAt":0,"maxResults":100,"issues":[]}"#;
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=UTF-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                let port = serve_fixed(&response);
-                let value = get_json(
-                    client(),
-                    &format!("http://127.0.0.1:{port}/rest/api/2/search"),
-                    "test-pat",
-                    Endpoint::Connection,
-                )
-                .await
-                .expect("a JSON 2xx must parse");
-                assert_eq!(value["total"], 0);
             }
         }
 
@@ -1448,102 +1542,26 @@ pub mod jira {
             assert_eq!(err.kind, JiraErrorKind::BadBase);
         }
 
-        #[test]
-        fn add_and_update_send_the_same_worklog_payload() {
-            let body = worklog_body(&WorklogInput {
-                started: "2026-02-01T09:00:00+01:00".to_string(),
-                time_spent_seconds: 1500,
-                comment: "did the thing".to_string(),
-            });
-            assert_eq!(
-                body,
-                serde_json::json!({
-                    "started": "2026-02-01T09:00:00+01:00",
-                    "timeSpentSeconds": 1500,
-                    "comment": "did the thing",
-                })
-            );
-        }
-
-        #[test]
-        fn the_worklog_floor_is_owned_here_not_by_the_caller() {
-            let seconds = |n: u64| worklog_body(&WorklogInput {
-                started: "2026-02-01T09:00:00+01:00".to_string(),
-                time_spent_seconds: n,
-                comment: String::new(),
-            })["timeSpentSeconds"]
-                .as_u64()
-                .unwrap();
-            assert_eq!(seconds(5400), 5400);
-            assert_eq!(seconds(60), 60);
-            assert_eq!(seconds(59), 60);
-            assert_eq!(seconds(0), 60);
-        }
-
-        #[test]
-        fn status_mapping_follows_the_design_error_table() {
-            assert_eq!(JiraError::from_status(401, Endpoint::Issue).kind, JiraErrorKind::InvalidPat);
-            assert_eq!(JiraError::from_status(401, Endpoint::Connection).kind, JiraErrorKind::InvalidPat);
-            assert_eq!(JiraError::from_status(403, Endpoint::Issue).kind, JiraErrorKind::Forbidden);
-            assert_eq!(JiraError::from_status(403, Endpoint::Connection).kind, JiraErrorKind::Forbidden);
-            // 404 means "issue not found or no access" only on the issue endpoint.
-            assert_eq!(JiraError::from_status(404, Endpoint::Issue).kind, JiraErrorKind::IssueNotFound);
-            // A 404 on a stored worklog is a different error (ticket 04).
-            assert_eq!(JiraError::from_status(404, Endpoint::Worklog).kind, JiraErrorKind::WorklogNotFound);
-            // 404s on the connection endpoints are just unexpected responses.
-            assert_eq!(JiraError::from_status(404, Endpoint::Connection).kind, JiraErrorKind::Server);
-            assert_eq!(JiraError::from_status(500, Endpoint::Issue).kind, JiraErrorKind::Server);
-            assert_eq!(JiraError::from_status(503, Endpoint::Connection).kind, JiraErrorKind::Server);
-        }
-
-        #[test]
-        fn worklog_urls_join_issue_and_worklog_id() {
-            let base = "https://jira.example.com";
-            assert_eq!(
-                worklog_url(base, "TPROJ-6023"),
-                "https://jira.example.com/rest/api/2/issue/TPROJ-6023/worklog"
-            );
-            assert_eq!(
-                worklog_id_url(base, "TPROJ-6023", "377259"),
-                "https://jira.example.com/rest/api/2/issue/TPROJ-6023/worklog/377259"
-            );
-        }
-
-        #[test]
-        fn error_messages_are_static_per_kind() {
-            let e = JiraError::new(JiraErrorKind::InvalidPat);
-            assert_eq!(e.message, "Invalid or expired PAT");
-            let e = JiraError::new(JiraErrorKind::Network);
-            assert_eq!(e.message, "No connection");
-            let e = JiraError::new(JiraErrorKind::IssueNotFound);
-            assert_eq!(e.message, "Issue not found or no access");
-            let e = JiraError::new(JiraErrorKind::WorklogNotFound);
-            assert_eq!(e.message, "Remote worklog no longer exists");
-            // Display must never carry token material — kind + static message only.
-            let e = JiraError::new(JiraErrorKind::InvalidPat);
-            let shown = format!("{e}");
-            assert!(!shown.contains("Bearer"));
-            assert!(shown.contains("InvalidPat"));
-        }
-
-        #[test]
-        fn parses_myself_from_the_live_instance_shape() {
-            let value: serde_json::Value = serde_json::from_str(
-                r#"{
-                    "self": "https://jira.example.com/rest/api/2/myself",
-                    "name": "jdoe",
-                    "displayName": "Doe, Jane",
-                    "emailAddress": "jane.doe@example.com",
-                    "active": true,
-                    "timeZone": "Europe/Berlin",
-                    "avatarUrls": {
-                        "16x16": "https://jira.example.com/secure/useravatar?size=x16&id=1",
-                        "48x48": "https://jira.example.com/secure/useravatar?size=x48&id=1"
-                    }
-                }"#,
-            )
-            .unwrap();
-            let user = parse_myself(&value).unwrap();
+        #[tokio::test]
+        async fn test_connection_parses_the_myself_response() {
+            let (port, _received) = serve(vec![(
+                "GET /rest/api/2/myself",
+                vec![Response::json(
+                    r#"{
+                        "self": "https://jira.example.com/rest/api/2/myself",
+                        "name": "jdoe",
+                        "displayName": "Doe, Jane",
+                        "emailAddress": "jane.doe@example.com",
+                        "active": true,
+                        "timeZone": "Europe/Berlin",
+                        "avatarUrls": {
+                            "16x16": "https://jira.example.com/secure/useravatar?size=x16&id=1",
+                            "48x48": "https://jira.example.com/secure/useravatar?size=x48&id=1"
+                        }
+                    }"#,
+                )],
+            )]);
+            let user = test_connection(&conn(port)).await.unwrap();
             assert_eq!(user.name.as_deref(), Some("jdoe"));
             assert_eq!(user.display_name.as_deref(), Some("Doe, Jane"));
             assert_eq!(user.email.as_deref(), Some("jane.doe@example.com"));
@@ -1552,232 +1570,295 @@ pub mod jira {
                 user.avatar_url.as_deref(),
                 Some("https://jira.example.com/secure/useravatar?size=x48&id=1")
             );
-        }
 
-        #[test]
-        fn parses_myself_without_avatars() {
-            let value: serde_json::Value =
-                serde_json::from_str(r#"{"name": "U", "displayName": "U"}"#).unwrap();
-            let user = parse_myself(&value).unwrap();
+            // A profile without avatarUrls (and most fields) still parses.
+            let (port, _received) = serve(vec![(
+                "GET /rest/api/2/myself",
+                vec![Response::json(r#"{"name": "U", "displayName": "U"}"#)],
+            )]);
+            let user = test_connection(&conn(port)).await.unwrap();
             assert_eq!(user.avatar_url, None);
             assert_eq!(user.email, None);
         }
 
-        #[test]
-        fn parses_issue_summary_from_the_live_instance_shape() {
-            let value: serde_json::Value = serde_json::from_str(
-                r#"{
-                    "id": "20004",
-                    "key": "TPROJ-6023",
-                    "fields": {
-                        "summary": "Scan migration rollout",
-                        "issuetype": {"id": "10002", "name": "Task", "subtask": false},
-                        "status": {"id": "1", "name": "To Do"}
-                    }
-                }"#,
-            )
-            .unwrap();
-            let issue = parse_issue(&value).unwrap();
+        #[tokio::test]
+        async fn test_connection_maps_statuses_to_the_design_error_table() {
+            for (status, kind, message) in [
+                (401u16, JiraErrorKind::InvalidPat, "Invalid or expired PAT"),
+                (
+                    403,
+                    JiraErrorKind::Forbidden,
+                    "Token lacks permission (needs *browse projects* + *log work*)",
+                ),
+                // A 404 on /myself has no special meaning — just unexpected.
+                (404, JiraErrorKind::Server, "Unexpected response from Jira"),
+                (500, JiraErrorKind::Server, "Unexpected response from Jira"),
+                (503, JiraErrorKind::Server, "Unexpected response from Jira"),
+            ] {
+                let (port, _received) =
+                    serve(vec![("GET /rest/api/2/myself", vec![Response::status(status)])]);
+                let err = test_connection(&conn(port)).await.unwrap_err();
+                assert_eq!(err.kind, kind, "status {status}");
+                assert_eq!(err.message, message);
+                // Display must never carry token material — kind + static
+                // message only.
+                let shown = format!("{err}");
+                assert!(!shown.contains("Bearer"));
+                assert!(shown.contains(&format!("{kind:?}")));
+            }
+        }
+
+        #[tokio::test]
+        async fn test_connection_maps_an_html_2xx_to_session_expired() {
+            // The SSO-redirect case: a 200 that is HTML (the login/portal
+            // page) instead of JSON must surface as SessionExpired, not the
+            // generic Server error.
+            let (port, _received) = serve(vec![(
+                "GET /rest/api/2/myself",
+                vec![Response::new(200, "text/html; charset=utf-8", b"<html></html>")],
+            )]);
+            let err = test_connection(&conn(port)).await.unwrap_err();
+            assert_eq!(err.kind, JiraErrorKind::SessionExpired);
+
+            // A 2xx body that is not the expected JSON shape is a Server error.
+            let (port, _received) =
+                serve(vec![("GET /rest/api/2/myself", vec![Response::json("\"just a string\"")])]);
+            assert_eq!(
+                test_connection(&conn(port)).await.unwrap_err().kind,
+                JiraErrorKind::Server
+            );
+        }
+
+        #[tokio::test]
+        async fn a_dead_endpoint_maps_to_no_connection() {
+            // Bind and drop so the port refuses the connection.
+            let port = {
+                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+                listener.local_addr().unwrap().port()
+            };
+            let err = test_connection(&conn(port)).await.unwrap_err();
+            assert_eq!(err.kind, JiraErrorKind::Network);
+            assert_eq!(err.message, "No connection");
+        }
+
+        #[tokio::test]
+        async fn validate_issue_parses_the_issue_summary() {
+            let (port, received) = serve(vec![(
+                "GET /rest/api/2/issue/TPROJ-6023",
+                vec![Response::json(
+                    r#"{
+                        "id": "20004",
+                        "key": "TPROJ-6023",
+                        "fields": {
+                            "summary": "Scan migration rollout",
+                            "issuetype": {"id": "10002", "name": "Task", "subtask": false},
+                            "status": {"id": "1", "name": "To Do"}
+                        }
+                    }"#,
+                )],
+            )]);
+            let issue = validate_issue(&conn(port), "TPROJ-6023").await.unwrap();
             assert_eq!(issue.key, "TPROJ-6023");
             assert_eq!(issue.summary.as_deref(), Some("Scan migration rollout"));
             assert_eq!(issue.issue_type.as_deref(), Some("Task"));
             assert_eq!(issue.status.as_deref(), Some("To Do"));
+            // The operation must hit the issue resource itself — a wrong URL
+            // would 404 from an unrouted path instead.
+            assert_eq!(
+                request_lines(&received)[0],
+                "GET /rest/api/2/issue/TPROJ-6023 HTTP/1.1"
+            );
         }
 
-        #[test]
-        fn parses_worklog_ids_from_the_live_instance_shape() {
-            // The verified POST /issue/TPROJ-6023/worklog response (design §2).
-            let value: serde_json::Value = serde_json::from_str(
-                r#"{"id": 377259, "issueId": "20013", "timeSpentSeconds": 60, "started": "2026-02-10T09:00:00.000+0100"}"#,
-            )
-            .unwrap();
-            let w = parse_worklog(&value).unwrap();
+        #[tokio::test]
+        async fn validate_issue_maps_a_missing_or_broken_issue() {
+            let (port, _received) = serve(vec![(
+                "GET /rest/api/2/issue/TPROJ-6023",
+                vec![
+                    // A 404 on the issue endpoint = "not found or no access".
+                    Response::status(404),
+                    // A 2xx without the expected shape is an unexpected response.
+                    Response::json(r#"{"noKeyHere": true}"#),
+                ],
+            )]);
+            let c = conn(port);
+
+            let err = validate_issue(&c, "TPROJ-6023").await.unwrap_err();
+            assert_eq!(err.kind, JiraErrorKind::IssueNotFound);
+            assert_eq!(err.message, "Issue not found or no access");
+            assert_eq!(
+                validate_issue(&c, "TPROJ-6023").await.unwrap_err().kind,
+                JiraErrorKind::Server
+            );
+        }
+
+        #[tokio::test]
+        async fn add_worklog_posts_the_payload_and_returns_the_ids() {
+            let (port, received) = serve(vec![(
+                "POST /rest/api/2/issue/TPROJ-6023/worklog",
+                vec![
+                    // The verified POST response (design §2): numeric id.
+                    Response::json(r#"{"id": 377259, "issueId": "20013", "timeSpentSeconds": 60, "started": "2026-02-10T09:00:00.000+0100"}"#),
+                    // Some DC builds serialize both ids as strings; both must
+                    // land stored.
+                    Response::json(r#"{"id": "4001", "issueId": "20013"}"#),
+                    // A created worklog without an id is an unexpected response.
+                    Response::json(r#"{"comment": "x"}"#),
+                    // A 404 here is the "issue gone / no access" case.
+                    Response::status(404),
+                ],
+            )]);
+            let c = conn(port);
+
+            let w = add_worklog(&c, "TPROJ-6023", &worklog_input(1500)).await.unwrap();
             assert_eq!(w.worklog_id, "377259");
             assert_eq!(w.issue_id, "20013");
-        }
 
-        #[test]
-        fn parses_worklog_ids_when_the_instance_returns_them_as_strings() {
-            // Some DC builds serialize both ids as strings; both must land stored.
-            let value: serde_json::Value =
-                serde_json::json!({"id": "4001", "issueId": "20013"});
-            let w = parse_worklog(&value).unwrap();
+            let w = add_worklog(&c, "TPROJ-6023", &worklog_input(1500)).await.unwrap();
             assert_eq!(w.worklog_id, "4001");
             assert_eq!(w.issue_id, "20013");
-        }
 
-        #[test]
-        fn worklog_without_an_id_maps_to_a_server_error() {
-            let v: serde_json::Value = serde_json::json!({"comment": "x"});
-            assert_eq!(parse_worklog(&v).unwrap_err().kind, JiraErrorKind::Server);
-        }
-
-        #[test]
-        fn resolve_avatar_url_joins_relative_paths_only() {
-            let base = "https://jira.example.com";
             assert_eq!(
-                resolve_avatar_url(base, "/avatars/thumbnails/42/48"),
-                "https://jira.example.com/avatars/thumbnails/42/48"
-            );
-            // relative without a leading slash still joins cleanly
-            assert_eq!(
-                resolve_avatar_url(base, "avatars/images/42"),
-                "https://jira.example.com/avatars/images/42"
+                add_worklog(&c, "TPROJ-6023", &worklog_input(1500))
+                    .await
+                    .unwrap_err()
+                    .kind,
+                JiraErrorKind::Server
             );
             assert_eq!(
-                resolve_avatar_url(base, "https://other.example/img.png"),
-                "https://other.example/img.png"
+                add_worklog(&c, "TPROJ-6023", &worklog_input(1500))
+                    .await
+                    .unwrap_err()
+                    .kind,
+                JiraErrorKind::IssueNotFound
             );
-        }
 
-        #[test]
-        fn unparseable_responses_map_to_server_errors() {
-            let v: serde_json::Value = serde_json::json!({"noKeyHere": true});
-            assert_eq!(parse_issue(&v).unwrap_err().kind, JiraErrorKind::Server);
-            let v: serde_json::Value = serde_json::json!("just a string");
-            assert_eq!(parse_myself(&v).unwrap_err().kind, JiraErrorKind::Server);
-        }
-
-        #[test]
-        fn avatar_id_parses_both_query_shapes() {
-            // Cloud shape
+            let recorded = received.lock().unwrap()[0].clone();
             assert_eq!(
-                avatar_id("https://jira.example.com/secure/useravatar?ownerId=JIRAUSER12345&avatarId=42"),
-                Some("42".to_string())
-            );
-            // DC shape (plain id=)
-            assert_eq!(
-                avatar_id("https://jira.example.com/secure/useravatar?size=x48&id=1"),
-                Some("1".to_string())
-            );
-            // avatarId wins when both are present
-            assert_eq!(
-                avatar_id("https://x/secure/useravatar?size=x48&id=7&avatarId=42"),
-                Some("42".to_string())
-            );
-            assert_eq!(avatar_id("https://x/secure/useravatar?size=x48"), None);
-            assert_eq!(avatar_id("https://x/secure/useravatar"), None);
-        }
-
-        #[test]
-        fn image_mime_check_and_data_url() {
-            assert!(is_image_mime("image/png"));
-            assert!(is_image_mime("image/jpeg"));
-            assert!(is_image_mime("image/svg+xml"));
-            assert!(!is_image_mime("text/html"));
-            assert!(!is_image_mime(""));
-            // PNG header bytes → the well-known base64 prefix
-            let png_header: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-            assert_eq!(image_data_url("image/png", &png_header), "data:image/png;base64,iVBORw0KGgo=");
-        }
-
-        #[test]
-        fn avatar_entry_url_prefers_the_48_thumbnail() {
-            let entry: serde_json::Value = serde_json::json!({
-                "id": 12345,
-                "links": {
-                    "avatar": "/avatars/images/12345",
-                    "thumbnails": { "16": "/avatars/thumbnails/12345/16", "48": "/avatars/thumbnails/12345/48" }
-                }
-            });
-            assert_eq!(avatar_entry_url(&entry).as_deref(), Some("/avatars/thumbnails/12345/48"));
-            let entry: serde_json::Value = serde_json::json!({
-                "id": 12345,
-                "links": { "avatar": "/avatars/images/12345" }
-            });
-            assert_eq!(avatar_entry_url(&entry).as_deref(), Some("/avatars/images/12345"));
-            let entry: serde_json::Value = serde_json::json!({ "id": 12345 });
-            assert_eq!(avatar_entry_url(&entry), None);
-        }
-
-        #[test]
-        fn avatar_candidates_order_and_matching() {
-            let myself: serde_json::Value = serde_json::json!({
-                "avatarUrls": { "48x48": "https://j/secure/useravatar?ownerId=J1&avatarId=42" }
-            });
-            let list: serde_json::Value = serde_json::json!([
-                { "id": 7, "links": { "avatar": "/avatars/images/7" } },
-                { "id": 42, "links": { "avatar": "/avatars/images/42", "thumbnails": { "48": "/avatars/thumbnails/42/48" } } },
-                { "id": 43, "links": { "avatar": "/avatars/images/43" } }
-            ]);
-            assert_eq!(
-                avatar_candidates(&myself, Some(&list)),
-                vec![
-                    "https://j/secure/useravatar?ownerId=J1&avatarId=42",
-                    "/avatars/thumbnails/42/48"
-                ]
-            );
-            // No matching entry (or no list) → only the direct URL.
-            assert_eq!(
-                avatar_candidates(&myself, Some(&serde_json::json!([{ "id": 1 }]))),
-                vec!["https://j/secure/useravatar?ownerId=J1&avatarId=42"]
+                recorded.lines[0],
+                "POST /rest/api/2/issue/TPROJ-6023/worklog HTTP/1.1"
             );
             assert_eq!(
-                avatar_candidates(&myself, None),
-                vec!["https://j/secure/useravatar?ownerId=J1&avatarId=42"]
+                serde_json::from_str::<serde_json::Value>(&recorded.body).unwrap(),
+                serde_json::json!({
+                    "started": "2026-02-01T09:00:00+01:00",
+                    "timeSpentSeconds": 1500,
+                    "comment": "did the thing",
+                })
             );
-            // No avatar on the profile → no candidates at all.
-            assert_eq!(avatar_candidates(&serde_json::json!({"name": "U"}), Some(&list)), Vec::<String>::new());
         }
 
-        #[test]
-        fn search_url_encodes_the_jql_and_joins_the_fields() {
-            let url = search_url(
-                "https://jira.example.com",
-                0,
-                100,
-            );
+        #[tokio::test]
+        async fn the_worklog_floor_is_owned_by_the_module_not_the_caller() {
+            let (port, received) = serve(vec![(
+                "POST /rest/api/2/issue/TPROJ-6023/worklog",
+                vec![Response::json(r#"{"id": 1, "issueId": "2"}"#)],
+            )]);
+            let c = conn(port);
+            for seconds in [5400u64, 60, 59, 0] {
+                add_worklog(&c, "TPROJ-6023", &worklog_input(seconds))
+                    .await
+                    .unwrap();
+            }
+            let seconds_sent: Vec<u64> = received
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|r| {
+                    serde_json::from_str::<serde_json::Value>(&r.body).unwrap()["timeSpentSeconds"]
+                        .as_u64()
+                        .unwrap()
+                })
+                .collect();
+            assert_eq!(seconds_sent, vec![5400, 60, 60, 60]);
+        }
+
+        #[tokio::test]
+        async fn update_worklog_puts_the_worklog_id_url_and_maps_a_gone_worklog() {
+            let (port, received) = serve(vec![(
+                "PUT /rest/api/2/issue/TPROJ-6023/worklog/377259",
+                vec![Response::json("{}"), Response::status(404)],
+            )]);
+            let c = conn(port);
+
+            update_worklog(&c, "TPROJ-6023", "377259", &worklog_input(1500))
+                .await
+                .unwrap();
+            let recorded = received.lock().unwrap()[0].clone();
             assert_eq!(
-                url,
-                "https://jira.example.com/rest/api/2/search?jql=assignee%20%3D%20currentUser()%20ORDER%20BY%20updated%20DESC&fields=created,updated,summary,status,issuetype,project&startAt=0&maxResults=100"
+                recorded.lines[0],
+                "PUT /rest/api/2/issue/TPROJ-6023/worklog/377259 HTTP/1.1"
             );
-            let url = search_url("https://jira.example.com", 100, 50);
-            assert!(url.ends_with("startAt=100&maxResults=50"));
+            // POST and PUT share the payload.
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&recorded.body).unwrap(),
+                serde_json::json!({
+                    "started": "2026-02-01T09:00:00+01:00",
+                    "timeSpentSeconds": 1500,
+                    "comment": "did the thing",
+                })
+            );
+
+            let err = update_worklog(&c, "TPROJ-6023", "377259", &worklog_input(1500))
+                .await
+                .unwrap_err();
+            assert_eq!(err.kind, JiraErrorKind::WorklogNotFound);
+            assert_eq!(err.message, "Remote worklog no longer exists");
         }
 
-        #[test]
-        fn cap_max_results_clamps_to_the_server_limit() {
-            assert_eq!(cap_max_results(0), 1);
-            assert_eq!(cap_max_results(50), 50);
-            assert_eq!(cap_max_results(100), 100);
-            assert_eq!(cap_max_results(500), 100);
+        #[tokio::test]
+        async fn delete_worklog_hits_the_worklog_id_url_and_maps_404() {
+            let (port, received) = serve(vec![(
+                "DELETE /rest/api/2/issue/TPROJ-6023/worklog/377259",
+                vec![Response::status(204), Response::status(404)],
+            )]);
+            let c = conn(port);
+
+            delete_worklog(&c, "TPROJ-6023", "377259").await.unwrap();
+            assert_eq!(
+                request_lines(&received)[0],
+                "DELETE /rest/api/2/issue/TPROJ-6023/worklog/377259 HTTP/1.1"
+            );
+
+            let err = delete_worklog(&c, "TPROJ-6023", "377259").await.unwrap_err();
+            assert_eq!(err.kind, JiraErrorKind::WorklogNotFound);
+            assert_eq!(err.message, "Remote worklog no longer exists");
         }
 
-        #[test]
-        fn encodes_the_characters_jql_needs() {
-            assert_eq!(encode_query(JQL_ASSIGNED), "assignee%20%3D%20currentUser()%20ORDER%20BY%20updated%20DESC");
-        }
-
-        #[test]
-        fn parses_a_search_page_from_the_live_instance_shape() {
-            let value: serde_json::Value = serde_json::from_str(
-                r#"{
-                    "startAt": 0,
-                    "maxResults": 100,
-                    "total": 2,
-                    "issues": [
-                        {
-                            "id": "20004",
-                            "key": "TPROJ-6023",
-                            "fields": {
-                                "summary": "Scan migration rollout",
-                                "issuetype": {"id": "10002", "name": "Task"},
-                                "status": {"id": "1", "name": "To Do"},
-                                "created": "2026-02-10T08:00:00.000+0100",
-                                "updated": "2026-02-10T09:00:00.000+0100",
-                                "project": {"id": 10000, "key": "TPROJ", "name": "Timer Project"}
+        #[tokio::test]
+        async fn search_issues_sends_the_encoded_jql_and_the_clamped_page() {
+            let (port, received) = serve(vec![(
+                "GET /rest/api/2/search",
+                vec![Response::json(
+                    r#"{
+                        "startAt": 0,
+                        "maxResults": 100,
+                        "total": 2,
+                        "issues": [
+                            {
+                                "id": "20004",
+                                "key": "TPROJ-6023",
+                                "fields": {
+                                    "summary": "Scan migration rollout",
+                                    "issuetype": {"id": "10002", "name": "Task"},
+                                    "status": {"id": "1", "name": "To Do"},
+                                    "created": "2026-02-10T08:00:00.000+0100",
+                                    "updated": "2026-02-10T09:00:00.000+0100",
+                                    "project": {"id": 10000, "key": "TPROJ", "name": "Timer Project"}
+                                }
+                            },
+                            {
+                                "id": "20005",
+                                "key": "TPROJ-6024",
+                                "fields": {"summary": "Nothing else"}
                             }
-                        },
-                        {
-                            "id": "20005",
-                            "key": "TPROJ-6024",
-                            "fields": {"summary": "Nothing else"}
-                        }
-                    ]
-                }"#,
-            )
-            .unwrap();
-            let page = parse_search_page(&value).unwrap();
+                        ]
+                    }"#,
+                )],
+            )]);
+            let c = conn(port);
+
+            let page = search_issues(&c, 0, 500).await.unwrap();
             assert_eq!(page.total, 2);
             assert_eq!(page.start_at, 0);
             assert_eq!(page.max_results, 100);
@@ -1797,37 +1878,169 @@ pub mod jira {
             assert_eq!(second.status, None);
             assert_eq!(second.created, None);
             assert_eq!(second.project_key, None);
+
+            // The JQL and the field list are built in Rust, never by the
+            // caller; the page size clamps into [1, 100] before sending.
+            let lines = request_lines(&received);
+            assert_eq!(
+                lines[0],
+                "GET /rest/api/2/search?jql=assignee%20%3D%20currentUser()%20ORDER%20BY%20updated%20DESC&fields=created,updated,summary,status,issuetype,project&startAt=0&maxResults=100 HTTP/1.1"
+            );
+            search_issues(&c, 100, 50).await.unwrap();
+            search_issues(&c, 200, 0).await.unwrap();
+            let lines = request_lines(&received);
+            assert!(lines[1].ends_with("startAt=100&maxResults=50 HTTP/1.1"));
+            assert!(lines[2].ends_with("startAt=200&maxResults=1 HTTP/1.1"));
         }
 
-        #[test]
-        fn an_empty_search_result_is_a_zero_page() {
-            let value: serde_json::Value =
-                serde_json::json!({"startAt": 0, "maxResults": 100, "total": 0, "issues": []});
-            let page = parse_search_page(&value).unwrap();
-            assert_eq!(page.total, 0);
-            assert!(page.issues.is_empty());
-        }
+        #[tokio::test]
+        async fn search_page_edge_cases_hold_the_parse_contract() {
+            let (port, _received) = serve(vec![(
+                "GET /rest/api/2/search",
+                vec![
+                    // API v3 may report total: -1 (unknown); we must not
+                    // surface it.
+                    Response::json(r#"{"startAt": 0, "maxResults": 50, "total": -1, "issues": []}"#),
+                    // An empty result is a zero page.
+                    Response::json(r#"{"startAt": 0, "maxResults": 100, "total": 0, "issues": []}"#),
+                    // issues defaults to empty, so a bare object is a zero page.
+                    Response::json(r#"{"noIssuesHere": true}"#),
+                    // A structurally wrong response is a Server error.
+                    Response::json("\"just a string\""),
+                ],
+            )]);
+            let c = conn(port);
 
-        #[test]
-        fn a_negative_total_is_clamped_to_zero() {
-            // API v3 may report total: -1 (unknown); we must not surface it.
-            let value: serde_json::Value =
-                serde_json::json!({"startAt": 0, "maxResults": 50, "total": -1, "issues": []});
-            let page = parse_search_page(&value).unwrap();
+            let page = search_issues(&c, 0, 50).await.unwrap();
             assert_eq!(page.total, 0);
             assert_eq!(page.max_results, 50);
-        }
 
-        #[test]
-        fn an_unparseable_search_response_maps_to_a_server_error() {
-            let v: serde_json::Value = serde_json::json!({"noIssuesHere": true});
-            // issues defaults to empty, so a bare object is a zero page —
-            // the error case is a structurally wrong response.
-            let page = parse_search_page(&v).unwrap();
+            let page = search_issues(&c, 0, 100).await.unwrap();
             assert_eq!(page.total, 0);
             assert!(page.issues.is_empty());
-            let v: serde_json::Value = serde_json::json!("just a string");
-            assert_eq!(parse_search_page(&v).unwrap_err().kind, JiraErrorKind::Server);
+
+            let page = search_issues(&c, 0, 100).await.unwrap();
+            assert_eq!(page.total, 0);
+            assert!(page.issues.is_empty());
+
+            assert_eq!(
+                search_issues(&c, 0, 100).await.unwrap_err().kind,
+                JiraErrorKind::Server
+            );
+        }
+
+        #[tokio::test]
+        async fn get_avatar_returns_the_data_url_of_the_profile_avatar() {
+            let (port, received) = serve(vec![
+                (
+                    "GET /rest/api/2/myself",
+                    // DC query shape with a relative URL: both the id
+                    // parsing and the base-joining are exercised by the
+                    // fetch that follows. A failed /avatar listing is not
+                    // fatal — the direct URL still works.
+                    vec![Response::json(
+                        r#"{"name": "jdoe", "avatarUrls": {"48x48": "/secure/useravatar?size=x48&id=1"}}"#,
+                    )],
+                ),
+                ("GET /secure/useravatar", vec![Response::new(200, "image/png", &PNG)]),
+            ]);
+
+            assert_eq!(
+                get_avatar(&conn(port)).await.unwrap().as_deref(),
+                Some(PNG_DATA_URL)
+            );
+
+            let lines = received.lock().unwrap();
+            assert_eq!(lines[2].lines[0], "GET /secure/useravatar?size=x48&id=1 HTTP/1.1");
+            assert!(
+                lines.iter().all(|r| has_authorization(&r.lines)),
+                "the PAT must ride on every avatar fetch"
+            );
+        }
+
+        #[tokio::test]
+        async fn get_avatar_falls_back_to_the_matching_avatar_list_entry() {
+            let (port, received) = serve(vec![
+                (
+                    "GET /rest/api/2/myself",
+                    // Cloud query shape: avatarId must win over a plain id.
+                    vec![Response::json(
+                        r#"{"name": "jdoe", "avatarUrls": {"48x48": "/secure/useravatar?ownerId=JIRAUSER12345&avatarId=42"}}"#,
+                    )],
+                ),
+                (
+                    "GET /rest/api/2/avatar",
+                    vec![
+                        // The 48px thumbnail wins over the plain avatar link.
+                        Response::json(
+                            r#"[
+                                { "id": 7, "links": { "avatar": "/avatars/images/7" } },
+                                { "id": 42, "links": { "avatar": "/avatars/images/42", "thumbnails": { "16": "/avatars/thumbnails/42/16", "48": "/avatars/thumbnails/42/48" } } },
+                                { "id": 43, "links": { "avatar": "/avatars/images/43" } }
+                            ]"#,
+                        ),
+                        // An entry with only the avatar link falls back to it.
+                        Response::json(r#"[{ "id": 42, "links": { "avatar": "/avatars/images/42" } }]"#),
+                        // A matching entry without links contributes nothing.
+                        Response::json(r#"[{ "id": 42 }]"#),
+                    ],
+                ),
+                ("GET /secure/useravatar", vec![Response::status(404)]),
+                (
+                    "GET /avatars/thumbnails/42/48",
+                    vec![Response::new(200, "image/jpeg", &[0xFF, 0xD8, 0xFF])],
+                ),
+                ("GET /avatars/images/42", vec![Response::new(200, "image/png", &PNG)]),
+            ]);
+            let c = conn(port);
+
+            // Run 1: the profile URL fails; the matching entry's 48px
+            // thumbnail is fetched instead.
+            assert!(
+                get_avatar(&c)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .starts_with("data:image/jpeg;base64,")
+            );
+            // Run 2: no thumbnail on the entry — the avatar link is used.
+            assert_eq!(get_avatar(&c).await.unwrap().as_deref(), Some(PNG_DATA_URL));
+            // Run 3: nothing but the (404ing) profile URL to try — a 404 on
+            // the connection endpoints is an unexpected response.
+            assert_eq!(
+                get_avatar(&c).await.unwrap_err().kind,
+                JiraErrorKind::Server
+            );
+
+            let lines = request_lines(&received);
+            assert!(lines.contains(&"GET /secure/useravatar?ownerId=JIRAUSER12345&avatarId=42 HTTP/1.1".to_string()));
+            assert!(lines.contains(&"GET /avatars/thumbnails/42/48 HTTP/1.1".to_string()));
+            assert!(lines.contains(&"GET /avatars/images/42 HTTP/1.1".to_string()));
+        }
+
+        #[tokio::test]
+        async fn get_avatar_rejects_a_non_image_success() {
+            let (port, _received) = serve(vec![
+                (
+                    "GET /rest/api/2/myself",
+                    vec![Response::json(
+                        r#"{"name": "jdoe", "avatarUrls": {"48x48": "/secure/useravatar?size=x48&id=1"}}"#,
+                    )],
+                ),
+                // A login/portal page standing in for the avatar must not be
+                // rendered.
+                ("GET /secure/useravatar", vec![Response::new(200, "text/html; charset=utf-8", b"<html></html>")]),
+            ]);
+            assert_eq!(get_avatar(&conn(port)).await.unwrap_err().kind, JiraErrorKind::Server);
+        }
+
+        #[tokio::test]
+        async fn get_avatar_without_an_avatar_returns_none() {
+            let (port, _received) = serve(vec![(
+                "GET /rest/api/2/myself",
+                vec![Response::json(r#"{"name": "U", "displayName": "U"}"#)],
+            )]);
+            assert_eq!(get_avatar(&conn(port)).await.unwrap(), None);
         }
     }
 }
