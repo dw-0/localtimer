@@ -7,6 +7,7 @@ import {
   RoundingMode,
   RoundingRate,
 } from "./rounding";
+import { decodeSetting, readSetting } from "./settings-codec";
 import { SettingsService } from "./settings.service";
 
 /**
@@ -18,7 +19,8 @@ import { SettingsService } from "./settings.service";
  * the rate never touches existing entries; only a manual "recompute all"
  * fires the full sweep.
  *
- * Settings keys (string values in the `settings` table):
+ * Settings keys are decoded by `settings-codec` (string values in the `settings`
+ * table):
  * - `roundingEnabled`: "1" / "0"
  * - `roundingIncrement`: integer minutes as a string
  * - `roundingMode`: "up" / "down" / "nearest"
@@ -31,12 +33,14 @@ export class RoundingService {
   /** The current rate, or null when rounding is off / misconfigured. */
   async currentRate(): Promise<RoundingRate | null> {
     const [enabled, increment, mode] = await Promise.all([
-      this.settings.get("roundingEnabled"),
-      this.settings.get("roundingIncrement"),
-      this.settings.get("roundingMode"),
+      readSetting(this.settings, "roundingEnabled"),
+      // A corrupt or unset increment means "misconfigured", not "the default":
+      // the rate stays null until the user sets one (AppSettings.load keeps the
+      // default instead, so the UI and the billed figures agree on a valid row).
+      decodeSetting(this.settings, "roundingIncrement"),
+      readSetting(this.settings, "roundingMode"),
     ]);
-    const m: RoundingMode = mode === "up" || mode === "down" ? mode : "nearest";
-    return rateFromSettings(enabled === "1", Number(increment), m);
+    return rateFromSettings(enabled, increment, mode);
   }
 
   /** The billed triple for a duration under the current rate (all-null when off). */

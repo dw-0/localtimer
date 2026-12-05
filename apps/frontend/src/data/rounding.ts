@@ -48,18 +48,24 @@ export interface RoundingRate {
   mode: RoundingMode;
 }
 
+/** A billable increment is a whole number of minutes above zero. */
+export function isBillableIncrement(increment: number): boolean {
+  return Number.isInteger(increment) && increment > 0;
+}
+
 /**
  * The rate in force from the settings values, or null when rounding is off or
  * the increment is not a positive integer. Views feed it the AppSettings
- * signals; `RoundingService.currentRate()` feeds it the settings-table strings.
+ * signals; `RoundingService.currentRate()` feeds it decoded settings-table
+ * values (`undefined` = unset or corrupt, which is never billable).
  */
 export function rateFromSettings(
   enabled: boolean,
-  increment: number,
+  increment: number | undefined,
   mode: RoundingMode,
 ): RoundingRate | null {
   if (!enabled) return null;
-  if (!Number.isInteger(increment) || increment <= 0) return null;
+  if (increment === undefined || !isBillableIncrement(increment)) return null;
   return { increment, mode };
 }
 

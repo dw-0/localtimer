@@ -1,4 +1,5 @@
 import { TimeEntry } from "../../../data/domain";
+import type { TimelineVariant } from "../../../data/settings-codec";
 import { dayOf, dayShift, pad2 } from "../../core/time";
 
 /** Seconds in a day — the day-local axis of every timeline variant. */
@@ -221,7 +222,9 @@ export function blockText(entry: TimeEntry, jiraMode: boolean): string {
   return key ? `${key} | ${entry.description}` : entry.description;
 }
 
-export type TimelineVariant = "week" | "day" | "month";
+// The persisted value is decoded in `data/settings-codec`; re-exported here so
+// the pane components keep importing the variant from the timeline module.
+export type { TimelineVariant };
 
 export const TIMELINE_VARIANTS: { key: TimelineVariant; label: string }[] = [
   { key: "day", label: "Day" },

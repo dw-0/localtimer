@@ -2,6 +2,7 @@ import { Injectable, inject } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
 import { type BatchStatement, EXECUTOR } from "./executor";
 import { normalizeJiraKey } from "./jira-key";
+import { readSetting } from "./settings-codec";
 import { SettingsService } from "./settings.service";
 
 /**
@@ -274,7 +275,7 @@ export class JiraService {
    * tables stay untouched — data remains, nothing is cleared.
    */
   private async persistenceEnabled(): Promise<boolean> {
-    return (await this.settings.get("jiraMode")) === "1";
+    return readSetting(this.settings, "jiraMode");
   }
 
   /** Connection state of the keychain PAT; never the token itself. */
