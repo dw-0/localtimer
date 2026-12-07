@@ -1984,6 +1984,71 @@ pub mod jira {
             assert_eq!(err.kind, JiraErrorKind::BadBase);
         }
 
+        /// Regression guard: every command registered in main.rs's
+        /// `generate_handler!` must be allowed by at least one ACL permission
+        /// set. Tauri rejects an invoke of a command missing from the
+        /// capability at runtime ("Command not found" / "not allowed"), which
+        /// is invisible to unit tests — a new Jira command once reached a
+        /// smoke test this way because the `jira` permission set was never
+        /// updated.
+        #[test]
+        fn every_registered_command_is_acl_allowed() {
+            let main_src = include_str!("../src/main.rs");
+            let handler = main_src
+                .split("generate_handler![")
+                .nth(1)
+                .and_then(|s| s.split(']').next())
+                .expect("main.rs must register commands with generate_handler!");
+            let registered: Vec<&str> = handler
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect();
+            assert!(
+                !registered.is_empty(),
+                "no commands found in generate_handler!"
+            );
+
+            let perms_dir =
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("permissions");
+            let mut allowed: std::collections::HashSet<String> = Default::default();
+            for entry in std::fs::read_dir(&perms_dir).expect("permissions/ directory") {
+                let path = entry
+                    .expect("readable permission entry")
+                    .path()
+                    .join("default.json");
+                if !path.exists() {
+                    continue;
+                }
+                let json: serde_json::Value = serde_json::from_str(
+                    &std::fs::read_to_string(&path).expect("readable permission json"),
+                )
+                .expect("valid permission json");
+                for perm in json["permission"].as_array().into_iter().flatten() {
+                    for cmd in perm["commands"]["allow"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                    {
+                        if let Some(c) = cmd.as_str() {
+                            allowed.insert(c.to_string());
+                        }
+                    }
+                }
+            }
+
+            let missing: Vec<&str> = registered
+                .iter()
+                .copied()
+                .filter(|c| !allowed.contains(*c))
+                .collect();
+            assert!(
+                missing.is_empty(),
+                "commands registered but not ACL-allowed: {missing:?} — \
+                 add them to permissions/*/default.json"
+            );
+        }
+
         #[tokio::test]
         async fn test_connection_parses_the_myself_response() {
             let (port, _received) = serve(vec![(

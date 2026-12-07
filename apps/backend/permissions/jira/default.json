@@ -12,6 +12,8 @@
           "jira_test_connection",
           "jira_validate_issue",
           "jira_search_issues",
+          "jira_list_custom_fields",
+          "jira_discover_field_values",
           "jira_add_worklog",
           "jira_update_worklog",
           "jira_delete_worklog",
