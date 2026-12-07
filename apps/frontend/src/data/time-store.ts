@@ -146,7 +146,7 @@ export class TimeStore {
       this.oldestLoadedDay() ?? dayShift(dayOf(new Date()), -(WINDOW_DAYS - 1));
     const [entries, tags, projects, older, anyEntry] = await Promise.all([
       this.entriesService.listRange(fromDay),
-      this.tagsService.list(),
+      this.tagsService.listWithSourceField(),
       this.projectsService.list(),
       this.entriesService.hasOlder(fromDay),
       this.entriesService.hasAny(),

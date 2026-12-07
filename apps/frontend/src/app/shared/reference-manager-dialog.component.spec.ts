@@ -352,4 +352,89 @@ describe("ReferenceManagerDialog", () => {
       });
     });
   }
+
+  describe("(tags — rule-created)", () => {
+    let exec: NodeSqliteExecutor;
+    let dialog: HlmDialogService;
+
+    const flushAll = async () => {
+      await flush();
+      await flush();
+    };
+
+    beforeEach(async () => {
+      exec = new NodeSqliteExecutor();
+      // rule-created tag: the migration-0011 provenance marker is non-null
+      await exec.execute(
+        "INSERT INTO tags (label, color, source_field) VALUES (?, ?, ?)",
+        ["Backend", "#3b82f6", "customfield_xxxxx"],
+      );
+      await exec.execute(
+        "INSERT INTO tags (label, color, source_field) VALUES (?, ?, ?)",
+        ["Manual", "#8b5cf6", null],
+      );
+
+      await TestBed.configureTestingModule({
+        imports: [ReferenceManagerDialog],
+        providers: [{ provide: EXECUTOR, useValue: exec }],
+      }).compileComponents();
+
+      dialog = TestBed.inject(HlmDialogService);
+      await dialog.open(ReferenceManagerDialog, {
+        context: { kind: "tags" },
+        ariaDescribedBy: REFERENCE_MANAGER_DESCRIPTION_ID,
+      });
+      await flushAll();
+    });
+
+    const names = async (): Promise<string[]> =>
+      (
+        await exec.select<{ label: string }>(
+          "SELECT label FROM tags ORDER BY id",
+        )
+      ).map((r) => r.label);
+
+    it("marks rule-created tags in the list, manual tags stay plain", () => {
+      const dlg = dialogRoot();
+      const marked = [
+        ...dlg.querySelectorAll('[title^="Created by Jira rule"]'),
+      ];
+      expect(marked.length).toBe(1);
+      expect(marked[0].getAttribute("title")).toBe(
+        "Created by Jira rule (customfield_xxxxx)",
+      );
+    });
+
+    it("hides rename for a rule-created tag but keeps it for a manual one", async () => {
+      selectRow("Backend");
+      await flushAll();
+      expect(dialogRoot().querySelector('[aria-label="Save name"]')).toBeNull();
+      expect(dialogRoot().textContent).toContain("Created by a Jira rule");
+
+      selectRow("Manual");
+      await flushAll();
+      expect(
+        dialogRoot().querySelector('[aria-label="Save name"]'),
+      ).not.toBeNull();
+    });
+
+    it("still lets the user recolor and delete a rule-created tag", async () => {
+      selectRow("Backend");
+      await flushAll();
+
+      // color stays editable
+      const trigger = dialogRoot().querySelector(
+        '[aria-label="Choose color for Backend"]',
+      ) as HTMLButtonElement;
+      expect(trigger).not.toBeNull();
+
+      // delete keeps the existing two-step warning
+      dialogButton("Delete tag").click();
+      await flushAll();
+      expect(dialogRoot().textContent).toContain("Delete anyway?");
+      dialogButton("Delete").click();
+      await flushAll();
+      expect(await names()).toEqual(["Manual"]);
+    });
+  });
 });

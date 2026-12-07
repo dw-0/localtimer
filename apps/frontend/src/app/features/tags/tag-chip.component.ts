@@ -1,12 +1,12 @@
 import { Component, input, output } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideX } from "@ng-icons/lucide";
+import { lucideTicket, lucideX } from "@ng-icons/lucide";
 import { Tag } from "../../../data/domain";
 
 /** The tag chip: colored label. One definition, used in the entry list and the tag picker. */
 @Component({
   selector: "app-tag-chip",
-  providers: [provideIcons({ lucideX })],
+  providers: [provideIcons({ lucideX, lucideTicket })],
   imports: [NgIcon],
   template: `
     <span
@@ -18,6 +18,12 @@ import { Tag } from "../../../data/domain";
       [style.color]="tag().color"
       [style.borderColor]="tag().color ? tag().color + '40' : null">
       {{ tag().label }}
+      @if (ruleCreated()) {
+        <ng-icon
+          name="lucideTicket"
+          class="size-3 shrink-0 opacity-70"
+          [title]="provenanceHint()" />
+      }
       @if (removable()) {
         <button
           class="-mr-0.5 inline-flex size-4 items-center justify-center rounded-full transition-colors hover:bg-foreground/10"
@@ -33,4 +39,14 @@ export class TagChip {
   readonly tag = input.required<Tag>();
   readonly removable = input(false);
   readonly remove = output();
+
+  /** True for rule-created tags: `sourceField` is the Jira field that made them. */
+  ruleCreated(): boolean {
+    return this.tag().sourceField != null && this.tag().sourceField !== "";
+  }
+
+  /** Tooltip for the provenance marker. */
+  provenanceHint(): string {
+    return `Created by Jira rule (${this.tag().sourceField})`;
+  }
 }

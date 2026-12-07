@@ -58,6 +58,12 @@
               class="size-2.5 shrink-0 rounded-full"
               [style.background]="item.color"></span>
             <span class="min-w-0 flex-1 truncate">{{ displayName(item) }}</span>
+            @if (sourceField(item)) {
+              <ng-icon
+                name="lucideTicket"
+                class="size-3 shrink-0 text-muted-foreground opacity-70"
+                [title]="provenanceHint(item)" />
+            }
             <span class="shrink-0 text-xs text-muted-foreground tabular-nums">{{
               usage(item.id)
             }}</span>
@@ -81,6 +87,12 @@
             <span class="min-w-0 truncate text-sm font-medium">{{
               displayName(item)
             }}</span>
+            @if (sourceField(item)) {
+              <ng-icon
+                name="lucideTicket"
+                class="size-3 shrink-0 text-muted-foreground opacity-70"
+                [title]="provenanceHint(item)" />
+            }
           </div>
           <p class="mt-1 text-xs text-muted-foreground">
             Used in {{ usage(item.id) }}
@@ -96,29 +108,38 @@
             [label]="displayName(item)" />
         </div>
 
-        <div class="flex flex-col gap-1.5">
-          <span hlmLabel>Rename</span>
-          <div class="flex items-center gap-1.5">
-            <input
-              hlmInput
-              autocomplete="off"
-              autocorrect="off"
-              class="h-8 flex-1"
-              [value]="renameValue()"
-              (input)="renameValue.set($any($event.target).value)"
-              (keydown.enter)="$event.preventDefault(); commitRename()"
-              (keydown.escape)="$event.stopPropagation(); revertRename()" />
-            <button
-              hlmBtn
-              variant="secondary"
-              size="icon-sm"
-              aria-label="Save name"
-              [disabled]="!renameDirty()"
-              (click)="commitRename()">
-              <ng-icon name="lucideCheck" />
-            </button>
+        @if (renameLocked()) {
+          <div class="flex flex-col gap-1.5">
+            <span hlmLabel>Rename</span>
+            <p class="text-xs text-muted-foreground">
+              Created by a Jira rule — its label is kept as the rule spells it.
+            </p>
           </div>
-        </div>
+        } @else {
+          <div class="flex flex-col gap-1.5">
+            <span hlmLabel>Rename</span>
+            <div class="flex items-center gap-1.5">
+              <input
+                hlmInput
+                autocomplete="off"
+                autocorrect="off"
+                class="h-8 flex-1"
+                [value]="renameValue()"
+                (input)="renameValue.set($any($event.target).value)"
+                (keydown.enter)="$event.preventDefault(); commitRename()"
+                (keydown.escape)="$event.stopPropagation(); revertRename()" />
+              <button
+                hlmBtn
+                variant="secondary"
+                size="icon-sm"
+                aria-label="Save name"
+                [disabled]="!renameDirty()"
+                (click)="commitRename()">
+                <ng-icon name="lucideCheck" />
+              </button>
+            </div>
+          </div>
+        }
 
         <div class="mt-auto flex flex-col gap-1.5">
           <span hlmLabel>Delete</span>

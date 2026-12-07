@@ -4,6 +4,7 @@ import {
   lucideCheck,
   lucidePlus,
   lucideSearch,
+  lucideTicket,
   lucideTrash2,
 } from "@ng-icons/lucide";
 import { injectBrnDialogContext } from "@spartan-ng/brain/dialog";
@@ -69,7 +70,13 @@ const CONFIG: Record<
   selector: "app-reference-manager-dialog",
   host: { class: "min-w-0" },
   providers: [
-    provideIcons({ lucidePlus, lucideSearch, lucideCheck, lucideTrash2 }),
+    provideIcons({
+      lucidePlus,
+      lucideSearch,
+      lucideCheck,
+      lucideTrash2,
+      lucideTicket,
+    }),
   ],
   imports: [
     NgIcon,
@@ -133,6 +140,25 @@ export class ReferenceManagerDialog {
     return "label" in item ? item.label : item.name;
   }
 
+  /** The creating Jira field id for a rule-created tag, or null. */
+  sourceField(item: RefItem): string | null {
+    return "sourceField" in item ? (item.sourceField ?? null) : null;
+  }
+
+  /**
+   * Rule-created tags (a non-null `sourceField`) keep the spelling the rule
+   * chose: the rule is the source of truth and never mutates its tags, so the
+   * rename affordance is hidden. Color stays editable, delete stays allowed.
+   */
+  readonly renameLocked = computed(() => {
+    const item = this.selected();
+    return item ? this.sourceField(item) !== null : false;
+  });
+
+  provenanceHint(item: RefItem): string {
+    return `Created by Jira rule (${this.sourceField(item)})`;
+  }
+
   usage(id: number): number {
     return this.counts()[id] ?? 0;
   }
@@ -172,7 +198,7 @@ export class ReferenceManagerDialog {
 
   async commitRename(): Promise<void> {
     const item = this.selected();
-    if (!item) return;
+    if (!item || this.renameLocked()) return;
     const name = this.renameValue().trim();
     if (!name || name === this.displayName(item)) return;
     try {

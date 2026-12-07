@@ -8,11 +8,17 @@ import {
   signal,
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideCheck, lucidePlus, lucideTag } from "@ng-icons/lucide";
+import {
+  lucideCheck,
+  lucidePlus,
+  lucideTag,
+  lucideTicket,
+} from "@ng-icons/lucide";
 import { BrnPopover } from "@spartan-ng/brain/popover";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
+import { Tag } from "../../../data/domain";
 import { TagsService } from "../../../data/tags.service";
 import { TimeStore } from "../../../data/time-store";
 import { reportFailure } from "../../shared/errors";
@@ -26,7 +32,9 @@ import { TagChip } from "./tag-chip.component";
  */
 @Component({
   selector: "app-tag-picker",
-  providers: [provideIcons({ lucideCheck, lucidePlus, lucideTag })],
+  providers: [
+    provideIcons({ lucideCheck, lucidePlus, lucideTag, lucideTicket }),
+  ],
   imports: [NgIcon, HlmButton, HlmInput, HlmPopoverImports, TagChip],
   template: `
     <div class="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -80,6 +88,12 @@ import { TagChip } from "./tag-chip.component";
                   [style.background]="t.color"
                   [class.bg-muted-foreground/30]="!t.color"></span>
                 <span class="truncate">{{ t.label }}</span>
+                @if (t.sourceField) {
+                  <ng-icon
+                    name="lucideTicket"
+                    class="size-3 shrink-0 text-muted-foreground opacity-70"
+                    [title]="provenanceHint(t)" />
+                }
                 @if (tagIds().includes(t.id)) {
                   <ng-icon
                     name="lucideCheck"
@@ -125,6 +139,11 @@ export class TagPicker {
       q !== "" && !this.store.tags().some((t) => t.label.toLowerCase() === q)
     );
   });
+
+  /** Tooltip for the rule-created marker in the tag list. */
+  provenanceHint(tag: Tag): string {
+    return `Created by Jira rule (${tag.sourceField})`;
+  }
 
   private emit(next: number[]): void {
     this.tagIdsChange.emit(next);
