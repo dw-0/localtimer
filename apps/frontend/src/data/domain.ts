@@ -122,6 +122,12 @@ export interface Tag {
   id: number;
   label: string;
   color: string | null;
+  /**
+   * Tag provenance (migration 0011): the Jira custom field id that created
+   * the tag, or null/absent for a manual tag. Written once at creation and
+   * immutable afterwards; only the tag readers that select the column set it.
+   */
+  sourceField?: string | null;
 }
 
 export interface Project {

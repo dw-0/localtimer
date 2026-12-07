@@ -263,6 +263,36 @@ export function describeJiraLoadError(err: unknown): string {
   return String(err);
 }
 
+/**
+ * One selectable tag source (`jira_list_custom_fields`): the custom field id —
+ * exactly the key the issue `fields` object uses — plus display name and
+ * schema type. Already narrowed to custom fields in Rust.
+ */
+export interface CustomFieldDef {
+  id: string;
+  name: string;
+  /** `schema.type`; a display hint only — classification is structural. */
+  fieldType: string;
+  /** `schema.custom`; gate/display only. */
+  customType: string | null;
+}
+
+/** The structural shape of a field value, classified in Rust from the JSON. */
+export type FieldShape = "string" | "select" | "selectArray";
+
+/**
+ * One tag-value candidate of a sample issue (`jira_discover_field_values`):
+ * picker preview data plus the same shapes the apply path re-reads. Fields
+ * whose value is null, a date, a number or a user object are absent.
+ */
+export interface FieldValueCandidate {
+  fieldId: string;
+  fieldName: string | null;
+  fieldType: string | null;
+  shape: FieldShape;
+  values: string[];
+}
+
 @Injectable({ providedIn: "root" })
 export class JiraService {
   private readonly exec = inject(EXECUTOR);
@@ -281,6 +311,24 @@ export class JiraService {
   /** Connection state of the keychain PAT; never the token itself. */
   patStatus(): Promise<PatStatus> {
     return invoke<PatStatus>("jira_pat_status");
+  }
+
+  /**
+   * GET /field, narrowed to custom fields in Rust — the tag-source picker's
+   * instance-global list. Fresh on every call; the caller that needs a
+   * session cache wraps this (see `JiraRulesService.listCustomFields`).
+   */
+  async listCustomFields(): Promise<CustomFieldDef[]> {
+    return invoke<CustomFieldDef[]>("jira_list_custom_fields");
+  }
+
+  /**
+   * GET /issue/{key} with `fields=*all&expand=schema,names`: every
+   * `customfield_`-shaped tag candidate of one issue (ids, names, types and
+   * values in one request). Preview data for the picker; nothing is stored.
+   */
+  async discoverFieldValues(key: string): Promise<FieldValueCandidate[]> {
+    return invoke<FieldValueCandidate[]>("jira_discover_field_values", { key });
   }
 
   savePat(pat: string): Promise<void> {

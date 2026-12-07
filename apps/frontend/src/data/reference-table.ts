@@ -26,6 +26,12 @@ export type RefKind = "tags" | "projects";
 export class ReferenceTable {
   private readonly table: string;
   private readonly col: string;
+  /**
+   * The tag-provenance column (`tags.source_field`, migration 0011): the Jira
+   * custom field id that created the tag, NULL for a manual tag. Written once
+   * at creation and never updated; the projects table has no such column.
+   */
+  private readonly srcCol: string | null;
 
   constructor(
     private readonly exec: Executor,
@@ -33,6 +39,7 @@ export class ReferenceTable {
   ) {
     this.table = this.kind === "tags" ? "tags" : "projects";
     this.col = this.kind === "tags" ? "label" : "name";
+    this.srcCol = this.kind === "tags" ? "source_field" : null;
   }
 
   list<T>(): Promise<T[]> {
@@ -41,22 +48,63 @@ export class ReferenceTable {
     );
   }
 
-  async create<T>(name: string): Promise<T> {
+  /**
+   * One creation path for both manual tags and rule-created tags: the color
+   * comes from the same {@link PALETTE} cycle, and only the rule path passes a
+   * `sourceField`. The marker is written here and never changed afterwards.
+   */
+  async create<T>(name: string, sourceField?: string | null): Promise<T> {
+    const src = this.srcCol;
+    const columns = src ? `${this.col}, color, ${src}` : `${this.col}, color`;
     const rows = await this.exec.select<T>(
-      `INSERT INTO ${this.table} (${this.col}, color) VALUES (?, ?) RETURNING id, ${this.col}, color`,
-      [name.trim(), await this.nextColor()],
+      `INSERT INTO ${this.table} (${columns}) VALUES (?, ?${src ? ", ?" : ""}) RETURNING id, ${this.col}, color`,
+      [name.trim(), await this.nextColor(), ...(src ? [sourceField ?? null] : [])],
     );
     return rows[0];
   }
 
-  ensure<T>(name: string): Promise<T> {
+  ensure<T>(name: string, sourceField?: string | null): Promise<T> {
     const existing = this.exec
       .select<T>(
         `SELECT id, ${this.col}, color FROM ${this.table} WHERE lower(${this.col}) = lower(?)`,
         [name.trim()],
       )
       .then((rows) => rows[0]);
-    return existing.then((row) => row ?? this.create<T>(name));
+    return existing.then((row) => row ?? this.create<T>(name, sourceField));
+  }
+
+  /**
+   * Case-insensitive lookup by label/name (tag identity is case-insensitive at
+   * the DB boundary, migration 0003); null when nothing matches.
+   */
+  findByLabel<T>(label: string): Promise<T | null> {
+    return this.exec
+      .select<T>(
+        `SELECT id, ${this.col}, color FROM ${this.table} WHERE lower(${this.col}) = lower(?)`,
+        [label.trim()],
+      )
+      .then((rows) => rows[0] ?? null);
+  }
+
+  /**
+   * Tag list with provenance: `sourceField` is the creating custom field id
+   * (null = manual). Tag rows only — the projects table has no such column,
+   * so there `list()` stays the single reader.
+   */
+  listWithSourceField<T extends { sourceField?: string | null }>(): Promise<T[]> {
+    return this.exec
+      .select<{
+        id: number;
+        label: string;
+        color: string | null;
+        source_field: string | null;
+      }>(
+        `SELECT id, ${this.col}, color, ${this.srcCol ?? "NULL"} AS source_field FROM ${this.table} ORDER BY ${this.col} COLLATE NOCASE, id`,
+      )
+      .then(
+        (rows) =>
+          rows.map((r) => ({ ...r, sourceField: r.source_field })) as unknown as T[],
+      );
   }
 
   setColor(id: number, color: string): Promise<void> {

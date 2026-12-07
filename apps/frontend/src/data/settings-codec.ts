@@ -105,6 +105,114 @@ const CODECS: { [K in keyof PersistedSettings]: Codec<PersistedSettings[K]> } =
 
 export type SettingKey = keyof PersistedSettings;
 
+/**
+ * One Jira auto-apply rule (ticket 02): a Jira project key (the text before
+ * the first `-`, uppercase-normalized — one rule per key) maps to an app
+ * project (required) plus 0..n Jira custom field ids used as tag sources.
+ * Deliberately free of instance details: everything the user configures lives
+ * here, nothing is hardcoded.
+ */
+export interface JiraRule {
+  /** Jira project segment, e.g. `PROJECTKEY` — always uppercase, unique. */
+  projectKey: string;
+  /** The app project the rule assigns; renames follow the id. */
+  projectId: number;
+  /** Jira custom field ids (`customfield_xxxxx`); empty = project only. */
+  tagSources: string[];
+}
+
+/** A rule row: projectKey uppercase and non-empty, projectId a number. */
+function isValidRule(r: unknown): r is JiraRule {
+  if (typeof r !== "object" || r === null) return false;
+  const rule = r as Partial<JiraRule>;
+  const key = rule.projectKey;
+  if (typeof key !== "string" || key.trim() === "") return false;
+  if (typeof rule.projectId !== "number" || !Number.isFinite(rule.projectId)) {
+    return false;
+  }
+  if (!Array.isArray(rule.tagSources)) return false;
+  return rule.tagSources.every(
+    (s): s is string => typeof s === "string" && s.trim() !== "",
+  );
+}
+
+/**
+ * One rule list that survives decoding: uppercase, trimmed project keys,
+ * blank tag sources dropped, duplicate keys rejected (the settings UI refuses
+ * them at save time with `validateJiraRules`, so a stored duplicate means the
+ * row was written elsewhere — the whole list is dropped rather than silently
+ * picking a winner, since the model forbids two rules per key). A key typed in
+ * lower case is accepted and upper-cased here: normalization belongs to the
+ * codec, so the stored row is never the only defense.
+ */export function parseJiraRules(raw: string | null): JiraRule[] {
+  if (raw === null || raw.trim() === "") return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const seen = new Set<string>();
+  const rules: JiraRule[] = [];
+  for (const item of parsed) {
+    if (!isValidRule(item)) return [];
+    const key = item.projectKey.trim().toUpperCase();
+    if (seen.has(key)) return [];
+    seen.add(key);
+    rules.push({
+      projectKey: key,
+      projectId: item.projectId,
+      tagSources: item.tagSources.map((s) => s.trim()),
+    });
+  }
+  return rules;
+}
+
+/** The stored shape of the rule list; a JSON string in the `settings` table. */
+export function serializeJiraRules(rules: JiraRule[]): string {
+  return JSON.stringify(rules);
+}
+
+/**
+ * Save-time check for the settings UI: `null` = the list is saveable, an
+ * uppercase non-empty duplicate key otherwise ("a rule for this project key
+ * already exists"). The returned list is normalized (uppercase keys, trimmed
+ * tag sources) and stops at the duplicate — the caller shows the message and
+ * keeps its own editor state.
+ */
+export function validateJiraRules(
+  rules: readonly JiraRule[],
+): { rules: JiraRule[]; duplicateKey: string | null } {
+  const seen = new Set<string>();
+  const normalized: JiraRule[] = [];
+  for (const r of rules) {
+    const key = (r.projectKey ?? "").trim().toUpperCase();
+    if (seen.has(key)) return { rules: normalized, duplicateKey: key };
+    seen.add(key);
+    normalized.push({
+      projectKey: key,
+      projectId: r.projectId,
+      tagSources: (r.tagSources ?? []).map((s) => s.trim()),
+    });
+  }
+  return { rules: normalized, duplicateKey: null };
+}
+
+/** Read the rule list; unset or corrupt reads as an empty list, never null. */
+export async function readJiraRules(
+  settings: SettingsService,
+): Promise<JiraRule[]> {
+  return parseJiraRules(await settings.get("jiraRules"));
+}
+
+export async function writeJiraRules(
+  settings: SettingsService,
+  rules: JiraRule[],
+): Promise<void> {
+  await settings.set("jiraRules", serializeJiraRules(rules));
+}
+
 /** Every key's default; the signals start here, before the first read lands. */
 export const SETTINGS_DEFAULTS: PersistedSettings = {
   theme: CODECS.theme.fallback,
