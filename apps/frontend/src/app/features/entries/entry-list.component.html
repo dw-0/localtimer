@@ -320,11 +320,16 @@
       </ng-template>
       @for (day of days(); track day.day) {
         <section class="px-4 py-2">
-          <div class="flex items-stretch border-t bg-muted/30">
+          <div
+            data-day-header
+            class="flex items-stretch border-t bg-muted/30 transition-colors">
             <button
               [hlmContextMenuTrigger]="groupMenu"
+              (contextmenu)="view.openDayMenu()"
+              (hlmContextMenuClosed)="onContextMenuClosed()"
+              (mousedown)="onDayHeaderMouseDown()"
               class="flex flex-1 items-center gap-2 py-1.5 pr-2.5 pl-2 text-left"
-              (click)="view.setDayOpen(day.day, !view.isDayOpen(day.day))"
+              (click)="toggleDay(day)"
               [attr.aria-expanded]="view.isDayOpen(day.day)">
               <span class="text-base font-semibold">
                 {{ dayLabel(day.day) }}

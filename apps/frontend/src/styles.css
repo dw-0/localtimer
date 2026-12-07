@@ -260,17 +260,19 @@ hlm-calendar[data-slot="calendar"] table td > button[data-range-end]:hover {
   color: var(--primary-foreground);
 }
 
-/* Ledger row hover + context-menu-active highlight: accent tint. The :hover
-   state is lost when the mouse moves onto the context menu, so the row the
+/* Ledger day-header / row hover + context-menu-active highlight: accent tint.
+   The :hover state is lost when the mouse moves onto the context menu, so the row the
    menu is open on is kept highlighted via [data-ctx-active]. */
 [data-entry-row]:hover,
 [data-group-row]:hover,
+[data-day-header]:hover,
 [data-entry-row][data-ctx-active],
 [data-group-row][data-ctx-active] {
   background-color: color-mix(in oklab, var(--primary) 10%, transparent);
 }
 :root.dark [data-entry-row]:hover,
 :root.dark [data-group-row]:hover,
+:root.dark [data-day-header]:hover,
 :root.dark [data-entry-row][data-ctx-active],
 :root.dark [data-group-row][data-ctx-active] {
   background-color: color-mix(in oklab, var(--primary) 14%, transparent);
