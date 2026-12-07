@@ -10,8 +10,8 @@
 } @else if (drafts().length === 0) {
   <div class="flex min-w-0 flex-col gap-2 rounded-md border border-dashed p-3">
     <p class="text-xs text-muted-foreground">
-      Noch keine Regel – lege eine an, um den Tickets eines Jira-Projekts
-      automatisch ein App-Projekt und Tags zuzuweisen.
+      No rules yet — add one to automatically assign an app project and tags
+      to the tickets of a Jira project.
     </p>
     <button
       hlmBtn
@@ -197,7 +197,7 @@
                     <p class="text-[11px] text-muted-foreground">
                       {{
                         fields().length === 0
-                          ? "Keine Felder gefunden – Jira-Verbindung prüfen."
+                          ? "No fields found — check the Jira connection."
                           : "No field matches."
                       }}
                     </p>

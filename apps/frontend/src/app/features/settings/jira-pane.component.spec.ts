@@ -131,7 +131,7 @@ describe("JiraPane", () => {
     const { el } = await renderPane();
     expect(el.textContent).toContain("Jira Mode");
     expect(el.textContent).toContain(
-      "Jira verbinden und Worklogs synchronisieren",
+      "Connect Jira and sync worklogs",
     );
     expect(isChecked(modeToggle(el))).toBe(false);
     expect(modeToggle(el).disabled).toBe(false);

@@ -96,7 +96,7 @@ describe("JiraRulesSection", () => {
 
   it("shows the empty state and saves nothing", async () => {
     const { el, rules, click } = await render();
-    expect(el.textContent).toContain("Noch keine Regel");
+    expect(el.textContent).toContain("No rules yet");
     await click("Add rule");
     expect(rules.saveRules).not.toHaveBeenCalled();
   });
