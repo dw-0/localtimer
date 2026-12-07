@@ -164,3 +164,30 @@ fn migration_0005_upgrades_a_pre_0005_database() {
         .unwrap();
     assert_eq!(key, "");
 }
+
+#[test]
+fn migration_0011_upgrades_a_pre_0011_database() {
+    let path = temp_db("m0011_upgrade");
+    let conn = Connection::open(&path).unwrap();
+    apply_migrations(&conn, 10);
+
+    // Old data, written while the column did not exist.
+    conn.execute(
+        "INSERT INTO tags (label, color) VALUES ('legacy', '#ffffff')",
+        [],
+    )
+    .unwrap();
+
+    apply_migrations(&conn, 11);
+
+    // Existing tags come back with NULL provenance (manual), and the column
+    // is nullable with no default.
+    let source: Option<String> = conn
+        .query_row("SELECT source_field FROM tags WHERE label = 'legacy'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(source, None);
+
+    let (notnull, dflt) = column_info(&conn, "tags", "source_field");
+    assert!(!notnull, "tags.source_field must be nullable");
+    assert!(dflt.is_none(), "tags.source_field must have no default");
+}

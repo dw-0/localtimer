@@ -52,6 +52,21 @@
     "timeSpentSeconds": 5400,
     "comment": "Scan migration rollout"
   },
+  "customFieldDef": {
+    "id": "customfield_xxxxx",
+    "name": "Booking code",
+    "fieldType": "option",
+    "customType": "com.atlassian.jira.plugin.system.customfieldtypes:select"
+  },
+  "fieldValueCandidate": {
+    "fieldId": "customfield_xxxxx",
+    "fieldName": "Booking code",
+    "fieldType": "option",
+    "shape": "select",
+    "values": [
+      "RT-0001"
+    ]
+  },
   "jiraErrorKinds": [
     {
       "kind": "badBase",

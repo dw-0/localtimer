@@ -253,6 +253,11 @@ pub mod schema {
             "billed (rounded) time + the rate it was computed under (increment + mode)",
             include_str!("../../../migrations/0010_billed_time.sql"),
         ),
+        (
+            11,
+            "tag provenance: the jira custom field that created a tag (null = manual)",
+            include_str!("../../../migrations/0011_tag_source_field.sql"),
+        ),
     ];
 }
 
@@ -494,6 +499,54 @@ pub mod jira {
         pub start_at: u32,
         pub max_results: u32,
         pub issues: Vec<SearchIssue>,
+    }
+
+    /// A selectable tag source for the rule editor (`jira_list_custom_fields`):
+    /// the custom field id — exactly the key the issue `fields` object uses —
+    /// plus the display name and schema type. Only `custom: true` entries
+    /// cross this boundary: `/field` is instance-global and can run to
+    /// hundreds of entries, so the narrow projection (and the filter) happens
+    /// in Rust *before* the IPC boundary instead of shipping a `custom` flag
+    /// the frontend would re-filter.
+    #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+    #[serde(rename_all = "camelCase")]
+    pub struct CustomFieldDef {
+        pub id: String,
+        pub name: String,
+        /// `schema.type`: "option" | "array" | "string" | ... — a display
+        /// hint only; value classification is structural (see `FieldShape`).
+        pub field_type: String,
+        /// `schema.custom`, e.g. "...customfieldtypes:select" — gate/display
+        /// only, never the classification basis.
+        pub custom_type: Option<String>,
+    }
+
+    /// The structural shape of a custom field's value, classified from the
+    /// JSON itself (never from `schema.type`, which survives instances
+    /// differently): a plain string, a single select object (`{value, ...}`),
+    /// or an array of string/select values. `disabled` select options keep
+    /// their `value` — historical entries must keep their tags.
+    #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+    #[serde(rename_all = "camelCase")]
+    pub enum FieldShape {
+        String,
+        Select,
+        SelectArray,
+    }
+
+    /// One tag-value candidate found in a sample issue
+    /// (`jira_discover_field_values`). Preview data for the picker —
+    /// nothing is stored here; the apply path re-reads the issue later.
+    #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+    #[serde(rename_all = "camelCase")]
+    pub struct FieldValueCandidate {
+        pub field_id: String,
+        /// Display name from `expand=names`; null when the instance omits it.
+        pub field_name: Option<String>,
+        /// `schema.type` from `expand=schema`; null when the instance omits it.
+        pub field_type: Option<String>,
+        pub shape: FieldShape,
+        pub values: Vec<String>,
     }
     /// Result of the worklog POST (`jira_add_worklog`): the ids Jira returns
     /// on the created worklog. Both are stored on the local entry — the
@@ -911,6 +964,167 @@ pub mod jira {
         let value = get_json(client(), &url, &pat, Endpoint::Connection).await?;
         parse_search_page(&value)
     }
+
+    // -- Custom-field discovery (tag sources for the rule editor) ---------
+    // Two thin GETs: `/field` for the instance-wide field list, and one
+    // sample issue with `expand=schema,names` for per-field values. Fresh on
+    // every call (no cache here — caching is the frontend's job, same rule
+    // as `search_issues`).
+
+    /// Parse the `/field` response into the narrow picker projection (pure).
+    /// Non-custom entries are dropped here; a response that is not an array
+    /// is the unexpected-response `Server` error.
+    fn parse_field_defs(value: &serde_json::Value) -> Result<Vec<CustomFieldDef>, JiraError> {
+        let fields = value
+            .as_array()
+            .ok_or_else(|| JiraError::new(JiraErrorKind::Server))?;
+        Ok(fields
+            .iter()
+            .filter(|f| f.get("custom").and_then(|c| c.as_bool()) == Some(true))
+            .filter_map(|f| {
+                let id = f.get("id")?.as_str()?;
+                let name = f.get("name")?.as_str()?;
+                let schema = f.get("schema");
+                Some(CustomFieldDef {
+                    id: id.to_string(),
+                    name: name.to_string(),
+                    // A field without a schema still exists and is selectable;
+                    // the type is a display hint, so it degrades to "unknown".
+                    field_type: schema
+                        .and_then(|s| s.get("type"))
+                        .and_then(|t| t.as_str())
+                        .unwrap_or("unknown")
+                        .to_string(),
+                    custom_type: schema
+                        .and_then(|s| s.get("custom"))
+                        .and_then(|c| c.as_str())
+                        .map(str::to_string),
+                })
+            })
+            .collect())
+    }
+
+    /// `jira_list_custom_fields`: GET `/field` — the instance-global field
+    /// list, narrowed to custom fields before it crosses the IPC boundary.
+    /// A 404 here has no special meaning (`Endpoint::Connection`). PAT read
+    /// from the keychain in Rust.
+    pub async fn list_custom_fields(
+        conn: &Connection<'_>,
+    ) -> Result<Vec<CustomFieldDef>, JiraError> {
+        let pat = conn.pat()?;
+        let url = format!("{}/rest/api/{API_VERSION}/field", conn.base());
+        let value = get_json(client(), &url, &pat, Endpoint::Connection).await?;
+        parse_field_defs(&value)
+    }
+
+    /// Trimmed non-empty tag string, or None (pure). Blank values are not
+    /// tags; the trim is what the picker and the tag store compare.
+    fn tag_value(raw: &str) -> Option<String> {
+        let trimmed = raw.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    }
+
+    /// Structural classification of one field value (pure): string →
+    /// `String`; object with a string `value` (the select option shape,
+    /// `disabled` included) → `Select`; array of string/select values,
+    /// elements without a string `value` dropped → `SelectArray`. Null,
+    /// numbers, booleans, user objects, `{from,to}` intervals and anything
+    /// else yield None — skipped, silently.
+    fn tag_values(value: &serde_json::Value) -> Option<(FieldShape, Vec<String>)> {
+        use serde_json::Value;
+        match value {
+            Value::String(s) => tag_value(s).map(|t| (FieldShape::String, vec![t])),
+            Value::Object(o) => o
+                .get("value")
+                .and_then(|v| v.as_str())
+                .and_then(tag_value)
+                .map(|t| (FieldShape::Select, vec![t])),
+            Value::Array(items) => {
+                let values: Vec<String> = items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Value::String(s) => tag_value(s),
+                        Value::Object(o) => o
+                            .get("value")
+                            .and_then(|v| v.as_str())
+                            .and_then(tag_value),
+                        _ => None,
+                    })
+                    .collect();
+                (!values.is_empty()).then_some((FieldShape::SelectArray, values))
+            }
+            _ => None,
+        }
+    }
+
+    /// Schema gate (pure): exclude the obvious non-tag types from the
+    /// candidate list — date, number, user (scalars, and arrays over those
+    /// items). Everything else passes; the actual shape comes from the
+    /// structure of the value, never from the schema.
+    fn excluded_by_schema(schema: Option<&serde_json::Value>) -> bool {
+        let is_non_tag = |t: &str| matches!(t, "date" | "number" | "user");
+        let schema_type = schema.and_then(|s| s.get("type")).and_then(|t| t.as_str());
+        schema_type.is_some_and(is_non_tag)
+            || schema
+                .and_then(|s| s.get("items"))
+                .and_then(|i| i.as_str())
+                .is_some_and(is_non_tag)
+    }
+
+    /// Parse the sample-issue response into per-field candidates (pure).
+    /// Only `customfield_`-prefixed fields are candidates (tag sources are
+    /// custom fields); null values and schema-excluded types drop out.
+    /// Candidates come back in field-id order (serde_json maps iterate
+    /// sorted, so the order is deterministic across runs).
+    fn parse_field_value_candidates(value: &serde_json::Value) -> Vec<FieldValueCandidate> {
+        let Some(fields) = value.get("fields").and_then(|f| f.as_object()) else {
+            return Vec::new();
+        };
+        let names = value.get("names").and_then(|n| n.as_object());
+        let schemas = value.get("schema").and_then(|s| s.as_object());
+        fields
+            .iter()
+            .filter(|(field_id, _)| field_id.starts_with("customfield_"))
+            .filter_map(|(field_id, raw)| {
+                let schema = schemas.and_then(|s| s.get(field_id));
+                if excluded_by_schema(schema) {
+                    return None;
+                }
+                let (shape, values) = tag_values(raw)?;
+                Some(FieldValueCandidate {
+                    field_id: field_id.clone(),
+                    field_name: names
+                        .and_then(|n| n.get(field_id))
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string),
+                    field_type: schema
+                        .and_then(|s| s.get("type"))
+                        .and_then(|t| t.as_str())
+                        .map(str::to_string),
+                    shape,
+                    values,
+                })
+            })
+            .collect()
+    }
+
+    /// `jira_discover_field_values`: GET `/issue/{key}` with `fields=*all`
+    /// and `expand=schema,names` — one request carries ids, names, types and
+    /// values. 404 maps to `IssueNotFound` via `Endpoint::Issue`. The result
+    /// is preview data for the picker; nothing is stored.
+    pub async fn discover_field_values(
+        conn: &Connection<'_>,
+        key: &str,
+    ) -> Result<Vec<FieldValueCandidate>, JiraError> {
+        let pat = conn.pat()?;
+        let url = format!(
+            "{base}/rest/api/{API_VERSION}/issue/{key}?fields=*all&expand=schema,names",
+            base = conn.base()
+        );
+        let value = get_json(client(), &url, &pat, Endpoint::Issue).await?;
+        Ok(parse_field_value_candidates(&value))
+    }
+
     /// POST with Bearer PAT; `Ok(value)` on 2xx, `Err(JiraError)` mapped from
     /// the status code otherwise. Never inspects or reports the body of a
     /// failed response (no server payload, no token material).
@@ -1303,6 +1517,21 @@ pub mod jira {
                     started: "2026-11-12T09:30:00.000+0100".to_string(),
                     time_spent_seconds: 5400,
                     comment: "Scan migration rollout".to_string(),
+                },
+                "customFieldDef": CustomFieldDef {
+                    id: "customfield_xxxxx".to_string(),
+                    name: "Booking code".to_string(),
+                    field_type: "option".to_string(),
+                    custom_type: Some(
+                        "com.atlassian.jira.plugin.system.customfieldtypes:select".to_string()
+                    ),
+                },
+                "fieldValueCandidate": FieldValueCandidate {
+                    field_id: "customfield_xxxxx".to_string(),
+                    field_name: Some("Booking code".to_string()),
+                    field_type: Some("option".to_string()),
+                    shape: FieldShape::Select,
+                    values: vec!["RT-0001".to_string()],
                 },
                 "jiraErrorKinds": error_kinds_snapshot(),
             });
@@ -2099,6 +2328,157 @@ pub mod jira {
             let lines = request_lines(&received);
             assert!(lines[1].ends_with("startAt=100&maxResults=50 HTTP/1.1"));
             assert!(lines[2].ends_with("startAt=200&maxResults=1 HTTP/1.1"));
+        }
+
+        #[tokio::test]
+        async fn list_custom_fields_filters_and_projects_to_the_narrow_shape() {
+            let (port, received) = serve(vec![(
+                "GET /rest/api/2/field",
+                vec![
+                    Response::json(
+                        r#"[
+                            {"id": "summary", "name": "Summary", "custom": false,
+                             "schema": {"type": "string", "system": "summary"}},
+                            {"id": "customfield_xxxxx", "name": "Booking code", "custom": true,
+                             "schema": {"type": "option",
+                                        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:select"}},
+                            {"id": "customfield_yyyyy", "name": "Labels", "custom": true,
+                             "schema": {"type": "array", "items": "string",
+                                        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:labels"}},
+                            {"id": "customfield_zzzzz", "name": "No schema", "custom": true}
+                        ]"#,
+                    ),
+                    // A response that is not an array is an unexpected response.
+                    Response::json(r#"{"no": "array"}"#),
+                ],
+            )]);
+            let c = conn(port);
+
+            let defs = list_custom_fields(&c).await.unwrap();
+            assert_eq!(defs, vec![
+                CustomFieldDef {
+                    id: "customfield_xxxxx".to_string(),
+                    name: "Booking code".to_string(),
+                    field_type: "option".to_string(),
+                    custom_type: Some(
+                        "com.atlassian.jira.plugin.system.customfieldtypes:select".to_string()
+                    ),
+                },
+                CustomFieldDef {
+                    id: "customfield_yyyyy".to_string(),
+                    name: "Labels".to_string(),
+                    field_type: "array".to_string(),
+                    custom_type: Some(
+                        "com.atlassian.jira.plugin.system.customfieldtypes:labels".to_string()
+                    ),
+                },
+                // A custom field without a schema stays a candidate; its type
+                // degrades to "unknown" instead of dropping out.
+                CustomFieldDef {
+                    id: "customfield_zzzzz".to_string(),
+                    name: "No schema".to_string(),
+                    field_type: "unknown".to_string(),
+                    custom_type: None,
+                },
+            ]);
+            // Non-custom fields never cross the boundary, and the request
+            // hits /field itself (no `type=custom` query parameter — the
+            // filter lives in Rust).
+            assert_eq!(request_lines(&received)[0], "GET /rest/api/2/field HTTP/1.1");
+
+            assert_eq!(
+                list_custom_fields(&c).await.unwrap_err().kind,
+                JiraErrorKind::Server
+            );
+        }
+
+        #[tokio::test]
+        async fn discover_field_values_classifies_structurally_and_gates_by_schema() {
+            let (port, received) = serve(vec![(
+                "GET /rest/api/2/issue/TPROJ-6023",
+                vec![
+                    Response::json(
+                        r#"{
+                            "key": "TPROJ-6023",
+                            "names": {
+                                "customfield_xxxxx": "Booking code",
+                                "customfield_yyyyy": "Labels",
+                                "customfield_zzzzz": "Due date",
+                                "customfield_wwwww": "Reporter",
+                                "customfield_vvvvv": "Empty option",
+                                "customfield_uuuuu": "Mixed options",
+                                "customfield_ttttt": "Interval"
+                            },
+                            "schema": {
+                                "customfield_xxxxx": {"type": "option", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:select"},
+                                "customfield_yyyyy": {"type": "array", "items": "string", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:labels"},
+                                "customfield_zzzzz": {"type": "array", "items": "date"},
+                                "customfield_wwwww": {"type": "user"},
+                                "customfield_vvvvv": {"type": "option"},
+                                "customfield_uuuuu": {"type": "array", "items": "option"},
+                                "customfield_ttttt": {"type": "array", "items": "any"}
+                            },
+                            "fields": {
+                                "summary": "Scan migration rollout",
+                                "customfield_xxxxx": {"id": "10041", "value": "RT-0001", "disabled": false},
+                                "customfield_yyyyy": ["alpha", "beta"],
+                                "customfield_zzzzz": ["2026-02-10"],
+                                "customfield_wwwww": {"displayName": "Doe, Jane"},
+                                "customfield_vvvvv": null,
+                                "customfield_uuuuu": [{"value": "gamma", "disabled": true}, {"id": "9", "displayName": "no value here"}],
+                                "customfield_ttttt": {"from": "2026-02-10", "to": "2026-02-11"}
+                            }
+                        }"#,
+                    ),
+                    // A bare object (no fields) is an empty candidate list.
+                    Response::json(r#"{"key": "TPROJ-6023"}"#),
+                    // A 404 on the issue endpoint is "not found or no access".
+                    Response::status(404),
+                ],
+            )]);
+            let c = conn(port);
+
+            let candidates = discover_field_values(&c, "TPROJ-6023").await.unwrap();
+            // Order is the (deterministic) field-id order — serde_json maps
+            // iterate sorted.
+            assert_eq!(candidates, vec![
+                // A `disabled` option keeps its value; an element without a
+                // string `value` is dropped, silently.
+                FieldValueCandidate {
+                    field_id: "customfield_uuuuu".to_string(),
+                    field_name: Some("Mixed options".to_string()),
+                    field_type: Some("array".to_string()),
+                    shape: FieldShape::SelectArray,
+                    values: vec!["gamma".to_string()],
+                },
+                FieldValueCandidate {
+                    field_id: "customfield_xxxxx".to_string(),
+                    field_name: Some("Booking code".to_string()),
+                    field_type: Some("option".to_string()),
+                    shape: FieldShape::Select,
+                    values: vec!["RT-0001".to_string()],
+                },
+                FieldValueCandidate {
+                    field_id: "customfield_yyyyy".to_string(),
+                    field_name: Some("Labels".to_string()),
+                    field_type: Some("array".to_string()),
+                    shape: FieldShape::SelectArray,
+                    values: vec!["alpha".to_string(), "beta".to_string()],
+                },
+            ]);
+            // The gate (date/user) and the structure (null, object without
+            // `value`) drop the rest — schema alone never classifies. The
+            // request carries ids, names, types and values in one call.
+            assert_eq!(
+                request_lines(&received)[0],
+                "GET /rest/api/2/issue/TPROJ-6023?fields=*all&expand=schema,names HTTP/1.1"
+            );
+
+            assert!(discover_field_values(&c, "TPROJ-6023").await.unwrap().is_empty());
+
+            let err = discover_field_values(&c, "TPROJ-6023").await.unwrap_err();
+            assert_eq!(err.kind, JiraErrorKind::IssueNotFound);
+            assert_eq!(err.message, "Issue not found or no access");
         }
 
         #[tokio::test]

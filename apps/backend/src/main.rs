@@ -164,6 +164,31 @@ async fn jira_search_issues(
     localtimer::jira::search_issues(&localtimer::jira::connect(&app)?, start_at, max_results).await
 }
 
+// GET /rest/api/2/field — the instance-wide custom field list (the tag-source
+// picker's skeleton). Narrow projection: only `custom: true` entries cross
+// the IPC boundary, as {id, name, fieldType, customType} — filtered in Rust
+// before the boundary, not via a flag the frontend would re-filter. Fresh on
+// every call — the frontend caches.
+#[tauri::command]
+async fn jira_list_custom_fields(
+    app: AppHandle,
+) -> Result<Vec<localtimer::jira::CustomFieldDef>, localtimer::jira::JiraError> {
+    localtimer::jira::list_custom_fields(&localtimer::jira::connect(&app)?).await
+}
+
+// GET /rest/api/2/issue/{key}?fields=*all&expand=schema,names — per-field tag
+// candidates from a sample issue: structural shape (string/select/
+// selectArray) plus example values, with date/number/user gated out by
+// schema. Preview data only — nothing is stored here. A 404 maps to the
+// structured issueNotFound error.
+#[tauri::command]
+async fn jira_discover_field_values(
+    app: AppHandle,
+    key: String,
+) -> Result<Vec<localtimer::jira::FieldValueCandidate>, localtimer::jira::JiraError> {
+    localtimer::jira::discover_field_values(&localtimer::jira::connect(&app)?, &key).await
+}
+
 // POST /rest/api/2/issue/{key}/worklog — the manual sync (ticket 03). The
 // frontend reformats the entry's start to the device local-timezone ISO shape
 // and passes the duration in seconds (its domain unit). The returned worklog
@@ -354,6 +379,7 @@ fn main() {
             db_name, app_meta, db_transaction, export_csv, jira_save_pat, jira_pat_status,
             jira_delete_pat,
             jira_test_connection, jira_validate_issue, jira_search_issues,
+            jira_list_custom_fields, jira_discover_field_values,
             jira_add_worklog, jira_update_worklog, jira_delete_worklog, jira_get_avatar
         ])
         .setup(|app| {
