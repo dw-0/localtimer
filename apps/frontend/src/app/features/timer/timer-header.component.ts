@@ -229,9 +229,7 @@ export class TimerHeader {
   }
 
   openSettings(): void {
-    this.dialog.open(SettingsDialog, {
-      contentClass: "sm:w-[46rem] sm:max-w-[46rem]",
-    });
+    this.dialog.open(SettingsDialog);
   }
 
   /** Jira mode: the "more…" dialog for all assigned issues. */

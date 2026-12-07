@@ -214,9 +214,7 @@ export class JiraAssignedDialog {
   /** No PAT: close this dialog and open the Jira settings. */
   openSettings(): void {
     this.ref.close(null);
-    this.dialog.open(SettingsDialog, {
-      contentClass: "sm:w-[46rem] sm:max-w-[46rem]",
-    });
+    this.dialog.open(SettingsDialog);
   }
 
   onClose(): void {

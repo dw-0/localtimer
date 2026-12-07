@@ -645,7 +645,6 @@ export class JiraSyncService {
   private openJiraSettings(): void {
     this.dialog.open(SettingsDialog, {
       context: { pane: "jira" },
-      contentClass: "sm:w-[46rem] sm:max-w-[46rem]",
     });
   }
 }

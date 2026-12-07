@@ -123,9 +123,8 @@ describe("JiraAssignedDialog", () => {
     ) as HTMLButtonElement;
     cta.click();
     expect(close).toHaveBeenCalled();
-    expect(open).toHaveBeenCalledWith(SettingsDialog, {
-      contentClass: "sm:w-[46rem] sm:max-w-[46rem]",
-    });
+    // The settings dialog sizes itself per pane, so no width is passed here.
+    expect(open).toHaveBeenCalledWith(SettingsDialog);
   });
 
   it("loads on open, shows the columns, and defaults to updated DESC", async () => {

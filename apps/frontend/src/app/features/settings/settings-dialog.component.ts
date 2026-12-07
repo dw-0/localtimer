@@ -1,4 +1,10 @@
-import { Component, inject, signal } from "@angular/core";
+import {
+  afterRenderEffect,
+  Component,
+  ElementRef,
+  inject,
+  signal,
+} from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideCalendar,
@@ -42,6 +48,18 @@ function isPaneKey(value: unknown): value is PaneKey {
   return SECTIONS.some((s) => s.key === value);
 }
 
+/**
+ * Dialog width. The shell keeps one base width; panes whose content does not
+ * fit it (the Jira rules table) get a wider one, so the dialog grows only
+ * where it has to instead of being permanently oversized.
+ */
+const BASE_WIDTH = "46rem";
+const WIDE_WIDTH = "54rem";
+const WIDE_PANES = new Set<PaneKey>(["jira"]);
+
+/** The `hlm-dialog-content` element wrapping this component. */
+const CONTENT_SLOT = '[data-slot="dialog-content"]';
+
 /** Last-visited pane, falling back to {@link DEFAULT_PANE}. */
 function readLastPane(): PaneKey {
   const stored = localStorage.getItem(LAST_PANE_KEY);
@@ -84,6 +102,7 @@ function readLastPane(): PaneKey {
 })
 export class SettingsDialog {
   private readonly ref = inject(BrnDialogRef<void>);
+  private readonly el = inject(ElementRef<HTMLElement>);
   /**
    * Deep-link pane (ticket 03): the guard failure in the Jira sync opens the
    * dialog already on the Jira pane. `injectBrnDialogContext` reads the
@@ -94,6 +113,22 @@ export class SettingsDialog {
   >();
 
   readonly sections = SECTIONS;
+  /**
+   * The width lives on the dialog *content* element (the shell owns the box),
+   * so it is set as an inline style on that ancestor whenever the pane
+   * changes. `hlm-dialog-content` exposes `data-slot` for exactly this.
+   */
+  private readonly contentEl = afterRenderEffect(() => {
+    void this.activePane();
+    const host = this.el.nativeElement as HTMLElement;
+    const content = host.parentElement?.closest(CONTENT_SLOT);
+    if (content)
+      (content as HTMLElement).style.maxWidth = WIDE_PANES.has(
+        this.activePane(),
+      )
+        ? WIDE_WIDTH
+        : BASE_WIDTH;
+  });
   /** Deep-link wins; otherwise the pane the user last visited. */
   readonly activePane = signal<PaneKey>(this.paneCtx?.pane ?? readLastPane());
 
@@ -106,3 +141,4 @@ export class SettingsDialog {
     this.ref.close();
   }
 }
+
