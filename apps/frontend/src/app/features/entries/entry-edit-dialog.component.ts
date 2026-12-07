@@ -53,6 +53,7 @@ import { type Suggestion } from "../timer/description-suggestions";
 import { type KeySuggestion } from "../timer/jira-key-suggestions";
 import { JiraSyncService } from "./jira-sync.service";
 import { LedgerCommitService } from "./ledger-commit.service";
+import { JiraRuleApplyService } from "../../shared/jira-rule-apply";
 import { ledgerSubject } from "./ledger-subject";
 
 /**
@@ -108,6 +109,7 @@ export class EntryEditDialog {
   private readonly jiraSync = inject(JiraSyncService);
   private readonly jira = inject(JiraService);
   private readonly rounding = inject(RoundingService);
+  private readonly ruleApply = inject(JiraRuleApplyService);
 
   /** `entry` in the context -> edit mode; without -> add mode. */
   readonly isEdit = this.ctx.entry !== undefined;
@@ -200,12 +202,17 @@ export class EntryEditDialog {
 
   onJiraKeyBlur(): void {
     this.keyField.validate();
+    // Automatic rule trigger: a key that now matches a rule applies right here
+    // (project replaced, tags attached), so the fields show the result before
+    // the dialog is saved.
+    this.applyRules();
   }
 
   /** Enter with the list open applies the highlighted key — only the key;
    *  the entry's project stays as set via the picker. */
   onJiraKeyEnter(s: KeySuggestion | null): void {
     if (s !== null) this.jiraKey.set(s.key);
+    this.applyRules();
   }
   readonly desc = signal(this.entry?.description ?? "");
   /** Add mode: seeded with the day's append point so it is visible and editable. */
@@ -377,6 +384,31 @@ export class EntryEditDialog {
     this.projectId.set(s.projectId);
     this.tagIds.set(s.tagIds);
     if (this.jiraMode()) this.jiraKey.set(s.jiraKey ?? "");
+  }
+
+  /**
+   * Applies the Jira rules to this entry for its current key — the shared path
+   * `JiraRuleApplyService`. Only an existing entry can be applied (add mode has
+   * no row yet), only in Jira mode, and never blocks the dialog: a failed apply
+   * toasts and leaves the fields as the user left them. Nothing to do (no key,
+   * no rule, no changes) stays silent.
+   */
+  private applyRules(): void {
+    const entry = this.entry;
+    if (entry === undefined || !this.jiraMode()) return;
+    const key = this.jiraKey();
+    if (!isValidJiraKey(key)) return;
+    void this.ruleApply
+      .applyToEntry({ ...entry, jiraKey: key })
+      .then((summary) => {
+        if (!summary.applied) return;
+        // the refreshed store row carries the replaced project + new tags
+        const live = this.liveEntry();
+        if (live === null) return;
+        this.projectId.set(live.projectId);
+        this.tagIds.set(live.tagIds);
+      })
+      .catch((err: unknown) => reportFailure("Apply Jira rules failed", err));
   }
 
   close(): void {

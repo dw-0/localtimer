@@ -6,6 +6,7 @@ import { RunningEntry, SessionService } from "../../../data/session.service";
 import { TimeStore } from "../../../data/time-store";
 import { describeSuggestions } from "./description-suggestions";
 import { TIMER_CLOCK, Timer } from "./timer";
+import { JiraRuleApplyService } from "../../shared/jira-rule-apply";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const p2 = (n: number) => String(n).padStart(2, "0");
@@ -115,6 +116,53 @@ describe("Timer (the running-entry machine)", () => {
     expect(timer.running()?.jiraKey).toBe("ABC-12");
     timer.stop(); // the key lands on the entry, normalized as everywhere else
     await flush();
+  });
+
+  it("start with a jira key: the matched rule's project/tags ride onto the run and its session row", async () => {
+    // automatic trigger: "key resolved → apply matching rule" (shared path)
+    const apply = { resolveStartingRun: jest.fn() };
+    apply.resolveStartingRun.mockResolvedValue({ projectId: 7, tagIds: [5] });
+    await TestBed.configureTestingModule({
+      providers: [
+        { provide: EXECUTOR, useValue: new NodeSqliteExecutor() },
+        { provide: JiraRuleApplyService, useValue: apply },
+      ],
+    }).compileComponents();
+    const exec = TestBed.inject(EXECUTOR) as NodeSqliteExecutor;
+    const timer = TestBed.inject(Timer);
+    // the applied result references rows the rule resolved
+    await exec.execute("INSERT INTO projects (id, name) VALUES (7, 'Target')");
+    await exec.execute(
+      "INSERT INTO tags (id, label, color) VALUES (5, 'Sprint 1', NULL)",
+    );
+
+    await timer.start("focus", [], null, "ABC-12");
+    await flush(); // the apply is fire-and-forget, it must not delay the start
+
+    expect(apply.resolveStartingRun).toHaveBeenCalledWith(
+      expect.objectContaining({ jiraKey: "ABC-12" }),
+    );
+    expect(timer.running()).toMatchObject({ projectId: 7, tagIds: [5] });
+    // the session row a restart restores carries the applied result
+    expect(
+      await exec.select(
+        "SELECT project_id AS projectId, tag_ids AS tagIds FROM running_session WHERE singleton = 1",
+      ),
+    ).toEqual([{ projectId: 7, tagIds: "[5]" }]);
+
+    timer.stop();
+    await flush();
+    // the entry the run writes carries the applied project and tag
+    expect(
+      await exec.select(
+        "SELECT project_id AS projectId FROM time_entries",
+      ),
+    ).toEqual([{ projectId: 7 }]);
+    expect(
+      await exec.select(
+        "SELECT tag_id AS tagId FROM entry_tags",
+      ),
+    ).toEqual([{ tagId: 5 }]);
   });
 
   it("stop: the running entry's key lands on the entry UPPERCASE-normalized, an invalid key is discarded", async () => {

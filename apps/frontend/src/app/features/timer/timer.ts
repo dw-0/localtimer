@@ -9,6 +9,11 @@ import { EntriesService } from "../../../data/entries.service";
 import { RunningEntry, SessionService } from "../../../data/session.service";
 import { TimeStore } from "../../../data/time-store";
 import { toLocalIso } from "../../core/time";
+import {
+  applyRulesOnTimerStart,
+  JiraRuleApplyService,
+  type RunRuleResult,
+} from "../../shared/jira-rule-apply";
 
 /** Injectable clock; specs replace it with a controllable now(). */
 export const TIMER_CLOCK = new InjectionToken<() => number>("TIMER_CLOCK", {
@@ -55,6 +60,7 @@ export class Timer {
   private readonly store = inject(TimeStore);
   private readonly session = inject(SessionService);
   private readonly now = inject(TIMER_CLOCK);
+  private readonly ruleApply = inject(JiraRuleApplyService);
   private clock: ReturnType<typeof setInterval> | null = null;
 
   /**
@@ -150,6 +156,11 @@ export class Timer {
       this.draft.set(emptyDraft());
       this.startClock();
       if (this.startGeneration === generation) this.pendingStart = null;
+      // Automatic rule trigger: a start with a Jira key applies the matching
+      // rule. The run has no ledger row yet (stop() writes it), so the result
+      // lands on the session row this start just persisted — never blocking the
+      // run, and dropped if a newer start superseded this one.
+      if (jiraKey.trim() !== "") this.applyRulesToRun(entry, generation);
     })();
     this.pendingStart = work;
     return work;
@@ -331,6 +342,30 @@ export class Timer {
     this.running.set(next);
     this.tick(); // catch the display up immediately
     this.persist(next);
+  }
+
+  /**
+   * Applies the Jira rules to a starting run (fire-and-forget). The applied
+   * project/tags are promoted onto the run and re-persisted, so the session row
+   * a restart restores carries them and stop() writes them onto the entry.
+   */
+  private applyRulesToRun(entry: RunningEntry, generation: number): void {
+    applyRulesOnTimerStart(
+      this.ruleApply,
+      entry,
+      (result: RunRuleResult) => {
+        const running = this.running();
+        if (running?.token !== entry.token) return;
+        if (this.startGeneration !== generation) return;
+        const next: RunningEntry = {
+          ...running,
+          projectId: result.projectId,
+          tagIds: result.tagIds,
+        };
+        this.running.set(next);
+        this.persist(next);
+      },
+    );
   }
 
   private startClock(): void {
