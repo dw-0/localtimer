@@ -331,6 +331,33 @@ describe("EntryList", () => {
     expect(day.querySelector("[data-entry-row]")).toBeTruthy();
   });
 
+  it("a click on the day header only dismisses an open context menu", async () => {
+    await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const day = el.querySelector("section") as HTMLElement;
+    const header = day.querySelector("button") as HTMLElement;
+
+    header.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    await flush();
+    expect(document.body.textContent).toContain("Collapse all");
+
+    header.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    header.click(); // swallowed: the click closed the menu, the day stays open
+    fixture.detectChanges();
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+    expect(day.querySelector("[data-entry-row]")).toBeTruthy();
+
+    // once the menu is gone the header toggles again
+    header.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    header.click();
+    fixture.detectChanges();
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("the day header offers a report button that opens the per-project day report", async () => {
     await seedProjectEntry(
       exec,
@@ -489,6 +516,7 @@ describe("EntryList", () => {
     );
 
     // re-open one day, then the menu offers Expand all again
+    list.onDayHeaderMouseDown(); // the menu's click is consumed by the dismissal
     daySections[1].querySelector("button")!.click();
     fixture.detectChanges();
     dayHeader.dispatchEvent(

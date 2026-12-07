@@ -119,6 +119,23 @@ describe("LedgerViewState (the Ledger's view state)", () => {
       v.openMenu(entry(2));
       expect(v.confirmDelete()).toBe(false);
     });
+
+    it("marks a menu as open, and the close as done", () => {
+      expect(v.contextMenuOpen()).toBe(false);
+      v.openMenu(entry(2));
+      expect(v.contextMenuOpen()).toBe(true);
+      v.closeContextMenu();
+      expect(v.contextMenuOpen()).toBe(false);
+    });
+
+    it("a day header's menu counts as open without targeting a row", () => {
+      v.openDayMenu();
+      expect(v.contextMenuOpen()).toBe(true);
+      expect(v.contextMenu()).toBeNull();
+      expect(v.contextMenuActiveKey()).toBeNull();
+      v.closeContextMenu();
+      expect(v.contextMenuOpen()).toBe(false);
+    });
   });
 
   describe("group context menu targeting", () => {

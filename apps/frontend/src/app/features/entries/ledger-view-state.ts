@@ -42,6 +42,10 @@ export class LedgerViewState {
    *  while the menu is up, since :hover is lost when the mouse moves onto the
    *  menu. */
   readonly contextMenuActiveKey = signal<string | number | null>(null);
+  /** True while any context menu is up — a row menu or a day header's. A click
+   *  that lands while it is up belongs to the dismissal, not to the row: the
+   *  day header must not collapse or expand under an open menu. */
+  readonly contextMenuOpen = signal(false);
   /** Two-step delete arming: first click arms (menu stays open, label reads
    *  "Confirm delete"), second click performs the delete. */
   readonly confirmDelete = signal(false);
@@ -65,6 +69,7 @@ export class LedgerViewState {
     const s = ledgerSubject(row);
     this.confirmDelete.set(false);
     this.contextMenu.set(row);
+    this.contextMenuOpen.set(true);
     this.contextMenuActiveKey.set(s.group !== null ? s.group.key : s.ids[0]);
     this.openRefMenu({
       ids: s.ids,
@@ -73,10 +78,18 @@ export class LedgerViewState {
     });
   }
 
+  /** A day header's menu opened: no row is targeted, but the click that lands
+   *  next belongs to the dismissal, not to the header. */
+  openDayMenu(): void {
+    this.confirmDelete.set(false);
+    this.contextMenuOpen.set(true);
+  }
+
   /** Context menu closed: drop the row highlight. The target survives, since
    *  the overlay's item handlers can fire after the close. */
   closeContextMenu(): void {
     this.contextMenuActiveKey.set(null);
+    this.contextMenuOpen.set(false);
   }
 
   /** Make the project/tag menus act on this row's entry or group. */

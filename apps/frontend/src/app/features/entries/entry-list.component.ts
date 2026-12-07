@@ -400,6 +400,26 @@ export class EntryList {
     this.onJiraKeyHintHoverLeave();
   }
 
+  /** The click that dismisses an open context menu must not also toggle the
+   *  day. Decided on mousedown, because the overlay's dismissal runs on the
+   *  document before the click reaches this element — by then "a menu was open"
+   *  is already gone. */
+  private dayClickDismissesMenu = false;
+
+  onDayHeaderMouseDown(): void {
+    this.dayClickDismissesMenu = this.view.contextMenuOpen();
+  }
+
+  /** Day header click: while a context menu is open the click only dismisses
+   *  it — the header must not collapse or expand under an open menu. */
+  toggleDay(day: DayGroup): void {
+    if (this.dayClickDismissesMenu) {
+      this.dayClickDismissesMenu = false;
+      return;
+    }
+    this.view.setDayOpen(day.day, !this.view.isDayOpen(day.day));
+  }
+
   /** Two-step destructive delete: the view state decides whether this click
    *  only arms the item or performs it; the commit itself lives here. */
   onDeleteClick(): void {
