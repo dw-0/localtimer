@@ -25,12 +25,28 @@ import { TimelinePane } from "./timeline-pane.component";
 export type PaneKey = "timeline" | "appearance" | "data" | "jira" | "about";
 
 const SECTIONS: { key: PaneKey; label: string; icon: string }[] = [
-  { key: "timeline", label: "Timeline", icon: "lucideCalendar" },
+  // Alphabetical; "About" stays pinned to the bottom.
   { key: "appearance", label: "Appearance", icon: "lucidePalette" },
   { key: "data", label: "Data", icon: "lucideDatabase" },
   { key: "jira", label: "Jira", icon: "lucideTicket" },
+  { key: "timeline", label: "Timeline", icon: "lucideCalendar" },
   { key: "about", label: "About", icon: "lucideInfo" },
 ];
+
+/** Where the last-visited pane survives an app restart (see `AppSettings`-free
+ *  view state: this is a UI convenience, not a persisted user setting). */
+const LAST_PANE_KEY = "localtimer.settings.lastPane";
+const DEFAULT_PANE: PaneKey = "appearance";
+
+function isPaneKey(value: unknown): value is PaneKey {
+  return SECTIONS.some((s) => s.key === value);
+}
+
+/** Last-visited pane, falling back to {@link DEFAULT_PANE}. */
+function readLastPane(): PaneKey {
+  const stored = localStorage.getItem(LAST_PANE_KEY);
+  return isPaneKey(stored) ? stored : DEFAULT_PANE;
+}
 
 /**
  * The settings dialog shell: the section navigation and the layout. Every
@@ -78,15 +94,12 @@ export class SettingsDialog {
   >();
 
   readonly sections = SECTIONS;
-  readonly activePane = signal<PaneKey>("timeline");
-
-  constructor() {
-    // Deep-link: open on the pane the caller requested (default timeline).
-    if (this.paneCtx?.pane) this.activePane.set(this.paneCtx.pane);
-  }
+  /** Deep-link wins; otherwise the pane the user last visited. */
+  readonly activePane = signal<PaneKey>(this.paneCtx?.pane ?? readLastPane());
 
   setPane(key: PaneKey): void {
     this.activePane.set(key);
+    localStorage.setItem(LAST_PANE_KEY, key);
   }
 
   close(): void {

@@ -45,7 +45,7 @@ describe("SettingsDialog (from the header)", () => {
     settingsBtn.click();
     await flush();
     fixture.detectChanges();
-    return { el, fixture, dialog: dialogRoot() };
+    return { el, fixture, settingsBtn, dialog: dialogRoot() };
   }
 
   async function openPane(
@@ -64,6 +64,7 @@ describe("SettingsDialog (from the header)", () => {
 
   beforeEach(() => {
     exec = new NodeSqliteExecutor();
+    localStorage.clear();
     document.documentElement.classList.remove("dark");
     delete document.documentElement.dataset["accent"];
   });
@@ -73,19 +74,40 @@ describe("SettingsDialog (from the header)", () => {
     (invoke as jest.Mock).mockReset();
   });
 
-  it("opens on the Timeline pane and switches sections", async () => {
+  it("opens on the Appearance pane by default and switches sections", async () => {
     const { dialog, fixture } = await openSettings();
-    expect(dialog.textContent).toContain("Core working time");
-    expect(dialog.textContent).not.toContain(
-      "CSV in and out of your time entries",
-    );
+    expect(dialog.textContent).toContain("Theme");
+    expect(dialog.textContent).not.toContain("Core working time");
 
     await openPane(dialog, fixture, "Data");
     expect(dialog.textContent).toContain("CSV in and out of your time entries");
-    expect(dialog.textContent).not.toContain("Core working time");
+    expect(dialog.textContent).not.toContain("Theme");
 
     await openPane(dialog, fixture, "Timeline");
     expect(dialog.textContent).toContain("Core working time");
+  });
+
+  it("reopens on the pane the user visited last", async () => {
+    const { dialog, fixture, settingsBtn } = await openSettings();
+    await openPane(dialog, fixture, "Timeline");
+
+    // Close, then open again: a fresh dialog instance must land on Timeline.
+    const done = [...dialog.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Done",
+    );
+    done?.click();
+    await flush();
+    settingsBtn.click();
+    await flush();
+    fixture.detectChanges();
+
+    expect(dialogRoot().textContent).toContain("Core working time");
+  });
+
+  it("ignores a stored pane that is not a known section", async () => {
+    localStorage.setItem("localtimer.settings.lastPane", "nonsense");
+    const { dialog } = await openSettings();
+    expect(dialog.textContent).toContain("Theme");
   });
 
   it("renders every section in the navigation", async () => {
@@ -93,7 +115,7 @@ describe("SettingsDialog (from the header)", () => {
     const labels = [
       ...dialog.querySelectorAll('nav[aria-label="Settings sections"] button'),
     ].map((b) => b.textContent?.trim());
-    expect(labels).toEqual(["Timeline", "Appearance", "Data", "Jira", "About"]);
+    expect(labels).toEqual(["Appearance", "Data", "Jira", "Timeline", "About"]);
   });
 
   it("checks the Jira keychain at most once across pane switches", async () => {

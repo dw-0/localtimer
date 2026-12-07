@@ -11,6 +11,9 @@
       aria-label="Settings sections"
     >
       @for (sec of sections; track sec.key) {
+        @if (sec.key === "about") {
+          <hlm-separator class="my-1"></hlm-separator>
+        }
         <button
           hlmBtn
           variant="ghost"
