@@ -11,7 +11,12 @@ import { toLocalIso } from "../../../app/core/time";
 import { jiraOutOfDate } from "../../../data/domain";
 import { EntriesService, WINDOW_DAYS } from "../../../data/entries.service";
 import { EXECUTOR } from "../../../data/executor";
-import { JiraService } from "../../../data/jira.service";
+import {
+  JiraService,
+  type FieldValueCandidate,
+} from "../../../data/jira.service";
+import { writeJiraRules } from "../../../data/settings-codec";
+import { SettingsService } from "../../../data/settings.service";
 import { TimeStore } from "../../../data/time-store";
 import { AppSettings } from "../settings/app-settings";
 import { Timer } from "../timer/timer";
@@ -19,7 +24,7 @@ import { endSeconds } from "./entry-edit-dialog.component";
 import { EntryList } from "./entry-list.component";
 
 jest.mock("@spartan-ng/brain/sonner", () => ({
-  toast: { error: jest.fn() },
+  toast: { error: jest.fn(), success: jest.fn(), info: jest.fn() },
 }));
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -3901,6 +3906,249 @@ describe("EntryList", () => {
         { hm: "09:30", description: "plan", jiraKey: "TPROJ-1", sync: "none" },
       ]);
       expect(icon).toBe("lucideTicketSlash");
+    });
+  });
+
+  describe("Apply Jira rules (manual action)", () => {
+    /** A rule for the placeholder key PROJECTKEY, pointing at a fresh project. */
+    async function seedRule(): Promise<number> {
+      const p = (
+        await exec.select<{ id: number }>(
+          "INSERT INTO projects (name, color) VALUES ('Target', '#3b82f6') RETURNING id",
+        )
+      )[0].id;
+      await writeJiraRules(TestBed.inject(SettingsService), [
+        {
+          projectKey: "PROJECTKEY",
+          projectId: p,
+          tagSources: ["customfield_xxxxx"],
+        },
+      ]);
+      return p;
+    }
+
+    /** Tag candidates the engine's fetch resolves to. */
+    function mockCandidates(values: string[]): void {
+      jest
+        .spyOn(TestBed.inject(JiraService), "discoverFieldValues")
+        .mockResolvedValue([
+          {
+            fieldId: "customfield_xxxxx",
+            fieldName: "Tag source",
+            fieldType: "option",
+            shape: values.length > 1 ? "selectArray" : "select",
+            values,
+          } satisfies FieldValueCandidate,
+        ]);
+    }
+
+    function openMenu(row: HTMLElement): void {
+      row.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+    }
+
+    beforeEach(() => {
+      (toast.success as jest.Mock).mockClear();
+      (toast.info as jest.Mock).mockClear();
+      (toast.error as jest.Mock).mockClear();
+    });
+
+    it("offers the action only in Jira mode with a key on the row", async () => {
+      await seedEntry(
+        exec,
+        "focus",
+        isoAt(0, "09:05"),
+        3600,
+        undefined,
+        "PROJECTKEY-123",
+      );
+      const fixture = await createList();
+      const el = fixture.nativeElement as HTMLElement;
+
+      // mode off: hidden even though the row carries a key
+      settings.setJiraMode(false);
+      fixture.detectChanges();
+      openMenu(el.querySelector("[data-entry-row]") as HTMLElement);
+      fixture.detectChanges();
+      await flush();
+      expect(document.body.textContent).not.toContain("Apply Jira rules");
+
+      // mode on + key: shown (the row element is re-created by the mode flip,
+      // so re-query it instead of reusing the stale reference)
+      settings.setJiraMode(true);
+      fixture.detectChanges();
+      openMenu(el.querySelector("[data-entry-row]") as HTMLElement);
+      fixture.detectChanges();
+      await flush();
+      expect(document.body.textContent).toContain("Apply Jira rules");
+    });
+
+    it("hides the action on a keyless row", async () => {
+      await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+      settings.setJiraMode(true);
+      const fixture = await createList();
+      const el = fixture.nativeElement as HTMLElement;
+      openMenu(el.querySelector("[data-entry-row]") as HTMLElement);
+      fixture.detectChanges();
+      await flush();
+      expect(document.body.textContent).not.toContain("Apply Jira rules");
+    });
+
+    it("applies the rule from the entry menu, refreshes the row and toasts the summary", async () => {
+      settings.setJiraMode(true);
+      const projectId = await seedRule();
+      mockCandidates(["Alpha", "Beta"]);
+      await seedEntry(
+        exec,
+        "focus",
+        isoAt(0, "09:05"),
+        3600,
+        undefined,
+        "PROJECTKEY-123",
+      );
+      const fixture = await createList();
+      const el = fixture.nativeElement as HTMLElement;
+      openMenu(el.querySelector("[data-entry-row]") as HTMLElement);
+      fixture.detectChanges();
+      await flush();
+
+      bodyMenuButton("Apply Jira rules").click();
+      await flush();
+      await flush();
+      fixture.detectChanges();
+
+      const rows = await exec.select<{ project_id: number | null }>(
+        "SELECT project_id FROM time_entries",
+      );
+      expect(rows[0].project_id).toBe(projectId);
+      const tags = await exec.select<{ label: string }>(
+        "SELECT t.label FROM entry_tags et JOIN tags t ON t.id = et.tag_id",
+      );
+      expect(tags.map((t) => t.label).sort()).toEqual(["Alpha", "Beta"]);
+      expect(toast.success).toHaveBeenCalledWith("Jira rules applied", {
+        description: "Project replaced · 2 tags added",
+      });
+    });
+
+    it("applies to every member from the group menu and toasts the member count", async () => {
+      settings.setJiraMode(true);
+      await seedRule();
+      mockCandidates(["Alpha"]);
+      await seedEntry(
+        exec,
+        "standup",
+        isoAt(0, "09:00"),
+        1800,
+        undefined,
+        "PROJECTKEY-123",
+      );
+      await seedEntry(
+        exec,
+        "standup",
+        isoAt(0, "09:30"),
+        1800,
+        undefined,
+        "PROJECTKEY-123",
+      );
+      const fixture = await createList();
+      const el = fixture.nativeElement as HTMLElement;
+      const group = el.querySelector("[data-group-row]") as HTMLElement;
+      openMenu(group);
+      fixture.detectChanges();
+      await flush();
+
+      bodyMenuButton("Apply Jira rules").click();
+      await flush();
+      await flush();
+      fixture.detectChanges();
+
+      const rows = await exec.select<{ project_id: number | null }>(
+        "SELECT project_id FROM time_entries",
+      );
+      expect(rows.every((r) => r.project_id !== null)).toBe(true);
+      expect(toast.success).toHaveBeenCalledWith("Jira rules applied", {
+        description: "2 entries · Project replaced · 1 tag added",
+      });
+    });
+
+    it("toasts the honest reason when no rule matches", async () => {
+      settings.setJiraMode(true);
+      // a rule for a different segment: the entry's key matches nothing
+      await writeJiraRules(TestBed.inject(SettingsService), [
+        {
+          projectKey: "OTHERKEY",
+          projectId: 0,
+          tagSources: ["customfield_xxxxx"],
+        },
+      ]);
+      await seedEntry(
+        exec,
+        "focus",
+        isoAt(0, "09:05"),
+        3600,
+        undefined,
+        "PROJECTKEY-123",
+      );
+      const fixture = await createList();
+      const el = fixture.nativeElement as HTMLElement;
+      openMenu(el.querySelector("[data-entry-row]") as HTMLElement);
+      fixture.detectChanges();
+      await flush();
+
+      bodyMenuButton("Apply Jira rules").click();
+      await flush();
+      await flush();
+      fixture.detectChanges();
+
+      expect(toast.info).toHaveBeenCalledWith("Jira rules not applied", {
+        description: "No rule for PROJECTKEY",
+      });
+      const rows = await exec.select<{ project_id: number | null }>(
+        "SELECT project_id FROM time_entries",
+      );
+      expect(rows[0].project_id).toBeNull(); // untouched
+    });
+
+    it("the group edit dialog applies the rule to every member", async () => {
+      settings.setJiraMode(true);
+      await seedRule();
+      mockCandidates(["Alpha"]);
+      await seedEntry(
+        exec,
+        "standup",
+        isoAt(0, "09:00"),
+        1800,
+        undefined,
+        "PROJECTKEY-123",
+      );
+      await seedEntry(
+        exec,
+        "standup",
+        isoAt(0, "09:30"),
+        1800,
+        undefined,
+        "PROJECTKEY-123",
+      );
+      const fixture = await createList();
+      const dlg = await openGroupDialog(fixture);
+      fixture.detectChanges();
+
+      const btn = [...dlg.querySelectorAll("button")].find(
+        (b) => b.textContent?.trim() === "Apply Jira rules",
+      );
+      expect(btn).toBeTruthy();
+      btn?.click();
+      await flush();
+      await flush();
+
+      const tags = await exec.select<{ label: string }>(
+        "SELECT t.label FROM entry_tags et JOIN tags t ON t.id = et.tag_id",
+      );
+      expect(tags).toHaveLength(2); // one per member
+      expect(toast.success).toHaveBeenCalledWith("Jira rules applied", {
+        description: "2 entries · Project replaced · 1 tag added",
+      });
     });
   });
 });

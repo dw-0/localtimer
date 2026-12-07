@@ -27,6 +27,7 @@ import {
   lucideTicketCheck,
   lucideTicketSlash,
   lucideTrash2,
+  lucideWandSparkles,
 } from "@ng-icons/lucide";
 import { BrnPopover } from "@spartan-ng/brain/popover";
 import { HlmContextMenuImports } from "@spartan-ng/helm/context-menu";
@@ -72,6 +73,7 @@ import { Timer } from "../timer/timer";
 import { EntryEditDialog } from "./entry-edit-dialog.component";
 import { EntryGroupEditDialog } from "./entry-group-edit-dialog.component";
 import { InlineEntryEditor } from "./inline-entry-editor.component";
+import { JiraRuleApplyActionService } from "./jira-rule-apply-action";
 import { JiraSyncService } from "./jira-sync.service";
 import { LedgerCommitService } from "./ledger-commit.service";
 import { ledgerSubject } from "./ledger-subject";
@@ -144,6 +146,7 @@ export class LoadOlderSentinel implements OnDestroy {
       lucideTicketCheck,
       lucideTicketSlash,
       lucideTrash2,
+      lucideWandSparkles,
     }),
   ],
   imports: [
@@ -177,6 +180,7 @@ export class EntryList {
   private readonly timer = inject(Timer);
   private readonly jiraSync = inject(JiraSyncService);
   private readonly rounding = inject(RoundingService);
+  private readonly ruleApplyAction = inject(JiraRuleApplyActionService);
 
   /** What the list shows: expansion, menu/inline-edit targets, delete arming,
    *  back-to-top. Per-list instance — see {@link LedgerViewState}. */
@@ -307,6 +311,25 @@ export class EntryList {
     if (!g) return;
     this.openEditGroup(g);
   }
+  /** The manual "Apply Jira rules" action is offered only while Jira mode is
+   *  on and the open row carries a key — no key means nothing to match, so
+   *  hiding it avoids dead clicks. An invalid stored key still shows the
+   *  action; the engine reports "no valid key" through the toast. */
+  readonly canApplyRules = computed(
+    () =>
+      this.settings.jiraMode() &&
+      (this.view.menuSubject()?.hasJiraKey ?? false),
+  );
+
+  /** Ticket 04: apply the matching rule to the open menu's row — the single
+   *  entry for the entry menu, every member for a group row. Instant apply +
+   *  summarizing result toast; the store refresh updates the rows inline. */
+  applyRulesToMenuRow(): void {
+    const s = this.view.menuSubject();
+    if (!s) return;
+    this.ruleApplyAction.applyAndReport(s.entries);
+  }
+
   /** New entry that is an exact copy of the right-clicked entry (same day + group). */
   async duplicateEntry(): Promise<void> {
     const e = this.view.menuSubject()?.entry;

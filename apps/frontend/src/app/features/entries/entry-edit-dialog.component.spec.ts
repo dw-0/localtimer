@@ -13,6 +13,7 @@ import { TimeStore } from "../../../data/time-store";
 import { toLocalIso } from "../../core/time";
 import { AppSettings } from "../../features/settings/app-settings";
 import { EntryEditDialog } from "./entry-edit-dialog.component";
+import { JiraRuleApplyActionService } from "./jira-rule-apply-action";
 import { JiraSyncService } from "./jira-sync.service";
 
 /** An entry starting at local `h:m` today with the given duration. */
@@ -51,6 +52,9 @@ async function host(e: TimeEntry): Promise<EntryEditDialog> {
         provide: TimeStore,
         useValue: {
           entries: signal([e]),
+          projects: signal([]),
+          tags: signal([]),
+          tagById: jest.fn().mockReturnValue(undefined),
           refresh: jest.fn(),
         },
       },
@@ -83,6 +87,10 @@ async function host(e: TimeEntry): Promise<EntryEditDialog> {
         },
       },
       { provide: RoundingService, useValue: { recomputeEntry: jest.fn() } },
+      {
+        provide: JiraRuleApplyActionService,
+        useValue: { apply: jest.fn().mockResolvedValue([]) },
+      },
     ],
   }).compileComponents();
   const fixture = TestBed.createComponent(EntryEditDialog);
@@ -145,5 +153,121 @@ describe("EntryEditDialog end-time editing", () => {
     // typing 01:00 is before the 23:00 start on the same day -> next day 01:00
     c.onEndChange("01:00");
     expect(c.durationSeconds()).toBe(2 * 3600);
+  });
+});
+
+describe("EntryEditDialog manual apply (ticket 04)", () => {
+  const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  it("offers the action only while editing, in Jira mode, with a key", async () => {
+    // mode off: hidden
+    let c = await host({ ...entryAt(9, 0, 1800), jiraKey: "PROJECTKEY-123" });
+    expect(c.canApplyRules()).toBe(false);
+
+    // mode on + key: shown
+    TestBed.inject(AppSettings).jiraMode.set(true);
+    expect(c.canApplyRules()).toBe(true);
+
+    // no key: hidden again
+    c.onJiraKeyInput("");
+    expect(c.canApplyRules()).toBe(false);
+
+    // add mode (no entry): hidden even with mode on and a key
+    const exec = new NodeSqliteExecutor();
+    await TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [EntryEditDialog],
+      providers: [
+        { provide: EXECUTOR, useValue: exec },
+        { provide: BrnDialogRef, useValue: { close: jest.fn() } },
+        { provide: DIALOG_DATA, useValue: {} },
+        {
+          provide: EntriesService,
+          useValue: { update: jest.fn(), create: jest.fn(), remove: jest.fn() },
+        },
+        {
+          provide: TimeStore,
+          useValue: {
+            entries: signal([]),
+            projects: signal([]),
+            tags: signal([]),
+            tagById: jest.fn().mockReturnValue(undefined),
+            refresh: jest.fn(),
+          },
+        },
+        {
+          provide: HistoryStore,
+          useValue: {
+            suggestionHistory: signal([]),
+            keyHistory: signal([]),
+          },
+        },
+        {
+          provide: AppSettings,
+          useValue: {
+            jiraMode: signal(true),
+            jiraBase: signal(""),
+            roundingEnabled: signal(false),
+            roundingIncrement: signal(15),
+            roundingMode: signal("nearest"),
+          },
+        },
+        {
+          provide: JiraSyncService,
+          useValue: { openJiraSync: jest.fn(), guardedDelete: jest.fn() },
+        },
+        {
+          provide: JiraService,
+          useValue: {
+            cachedIssue: jest.fn().mockResolvedValue(null),
+            issueValidation: jest.fn().mockResolvedValue(null),
+          },
+        },
+        { provide: RoundingService, useValue: { recomputeEntry: jest.fn() } },
+        {
+          provide: JiraRuleApplyActionService,
+          useValue: { apply: jest.fn().mockResolvedValue([]) },
+        },
+      ],
+    }).compileComponents();
+    const addFixture = TestBed.createComponent(EntryEditDialog);
+    addFixture.detectChanges();
+    expect(addFixture.componentInstance.canApplyRules()).toBe(false);
+  });
+
+  it("applies the current key and adopts the refreshed row's project and tags", async () => {
+    const e = { ...entryAt(9, 0, 1800), jiraKey: "PROJECTKEY-123" };
+    const c = await host(e);
+    TestBed.inject(AppSettings).jiraMode.set(true);
+    const apply = TestBed.inject(JiraRuleApplyActionService).apply as jest.Mock;
+
+    // the store already holds the "refreshed" row the apply will land on
+    const store = TestBed.inject(TimeStore) as unknown as {
+      entries: { set(v: TimeEntry[]): void };
+    };
+    store.entries.set([{ ...e, projectId: 7, tagIds: [3] }]);
+
+    c.applyRulesManual();
+    await flush();
+    await flush();
+
+    expect(apply).toHaveBeenCalledWith([{ ...e, jiraKey: "PROJECTKEY-123" }]);
+    // the refreshed store row (new project + tags) lands on the fields
+    expect(c.projectId()).toBe(7);
+    expect(c.tagIds()).toEqual([3]);
+  });
+
+  it("does nothing outside Jira mode or without a key", async () => {
+    const c = await host({ ...entryAt(9, 0, 1800), jiraKey: "PROJECTKEY-123" });
+    const apply = TestBed.inject(JiraRuleApplyActionService).apply as jest.Mock;
+    apply.mockClear();
+
+    c.applyRulesManual(); // mode off
+    expect(apply).not.toHaveBeenCalled();
+
+    TestBed.inject(AppSettings).jiraMode.set(true);
+    c.onJiraKeyInput(""); // key cleared
+    c.applyRulesManual();
+    expect(apply).not.toHaveBeenCalled();
   });
 });

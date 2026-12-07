@@ -6,6 +6,7 @@ import {
   lucideInfo,
   lucideRefreshCw,
   lucideTicket,
+  lucideWandSparkles,
 } from "@ng-icons/lucide";
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog";
 import { HlmButton } from "@spartan-ng/helm/button";
@@ -46,14 +47,15 @@ import {
 } from "../../shared/description-suggestion.component";
 import { reportFailure, safeRun } from "../../shared/errors";
 import { JiraKeySuggestion } from "../../shared/jira-key-suggestion.component";
+import { JiraRuleApplyService } from "../../shared/jira-rule-apply";
 import { ProjectPicker } from "../projects/project-picker.component";
 import { AppSettings } from "../settings/app-settings";
 import { TagPicker } from "../tags/tag-picker.component";
 import { type Suggestion } from "../timer/description-suggestions";
 import { type KeySuggestion } from "../timer/jira-key-suggestions";
+import { JiraRuleApplyActionService } from "./jira-rule-apply-action";
 import { JiraSyncService } from "./jira-sync.service";
 import { LedgerCommitService } from "./ledger-commit.service";
-import { JiraRuleApplyService } from "../../shared/jira-rule-apply";
 import { ledgerSubject } from "./ledger-subject";
 
 /**
@@ -79,6 +81,7 @@ export interface EntryEditContext {
       lucideInfo,
       lucideRefreshCw,
       lucideTicket,
+      lucideWandSparkles,
     }),
   ],
   imports: [
@@ -110,6 +113,7 @@ export class EntryEditDialog {
   private readonly jira = inject(JiraService);
   private readonly rounding = inject(RoundingService);
   private readonly ruleApply = inject(JiraRuleApplyService);
+  private readonly ruleApplyAction = inject(JiraRuleApplyActionService);
 
   /** `entry` in the context -> edit mode; without -> add mode. */
   readonly isEdit = this.ctx.entry !== undefined;
@@ -182,6 +186,29 @@ export class EntryEditDialog {
   logToJira(): void {
     if (this.entry === undefined) return;
     void this.jiraSync.openJiraSync(this.entry);
+  }
+  /** The manual "Apply Jira rules" action (ticket 04): only while editing an
+   *  existing entry, in Jira mode, with a key in the field — no key means
+   *  nothing to match. Instant apply + summarizing result toast; the fields
+   *  then show the refreshed project and tags. */
+  readonly canApplyRules = computed(
+    () => this.isEdit && this.jiraMode() && this.jiraKey() !== "",
+  );
+  applyRulesManual(): void {
+    const entry = this.entry;
+    if (entry === undefined || !this.jiraMode()) return;
+    const key = this.jiraKey();
+    if (key === "") return;
+    void this.ruleApplyAction
+      .apply([{ ...entry, jiraKey: key }])
+      .then(() => {
+        // the refreshed store row carries the replaced project + new tags
+        const live = this.liveEntry();
+        if (live === null) return;
+        this.projectId.set(live.projectId);
+        this.tagIds.set(live.tagIds);
+      })
+      .catch((err: unknown) => reportFailure("Apply Jira rules failed", err));
   }
   readonly jiraKey = signal(this.entry?.jiraKey ?? "");
   readonly keyInputClass = HLM_INPUT_CLASS + " h-9";

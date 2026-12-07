@@ -157,6 +157,12 @@
         (click)="confirming.set(true)">
         Delete
       </button>
+      @if (canApplyRules()) {
+        <button hlmBtn variant="ghost" size="sm" (click)="applyRulesManual()">
+          <ng-icon name="lucideWandSparkles" />
+          Apply Jira rules
+        </button>
+      }
       <div class="flex-1"></div>
       <button hlmBtn variant="outline" size="sm" (click)="close()">
         Cancel

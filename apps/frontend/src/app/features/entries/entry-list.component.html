@@ -213,6 +213,12 @@
               <ng-icon name="lucideCopy" />
               Duplicate
             </button>
+            @if (canApplyRules()) {
+              <button hlmDropdownMenuItem (click)="applyRulesToMenuRow()">
+                <ng-icon name="lucideWandSparkles" />
+                Apply Jira rules
+              </button>
+            }
             <span
               class="block w-full"
               (mouseenter)="onJiraKeyHintHoverEnter($event)"
@@ -263,6 +269,12 @@
               <ng-icon name="lucidePencil" />
               Edit
             </button>
+            @if (canApplyRules()) {
+              <button hlmDropdownMenuItem (click)="applyRulesToMenuRow()">
+                <ng-icon name="lucideWandSparkles" />
+                Apply Jira rules
+              </button>
+            }
             <span
               class="block w-full"
               (mouseenter)="onJiraKeyHintHoverEnter($event)"

@@ -5,6 +5,7 @@ import {
   lucideInfo,
   lucideRefreshCw,
   lucideTicket,
+  lucideWandSparkles,
 } from "@ng-icons/lucide";
 import { BrnDialogRef, injectBrnDialogContext } from "@spartan-ng/brain/dialog";
 import { HlmButton } from "@spartan-ng/helm/button";
@@ -39,6 +40,7 @@ import { AppSettings } from "../settings/app-settings";
 import { TagPicker } from "../tags/tag-picker.component";
 import { type Suggestion } from "../timer/description-suggestions";
 import { type KeySuggestion } from "../timer/jira-key-suggestions";
+import { JiraRuleApplyActionService } from "./jira-rule-apply-action";
 import { JiraSyncService } from "./jira-sync.service";
 import { LedgerCommitService } from "./ledger-commit.service";
 import { ledgerSubject } from "./ledger-subject";
@@ -66,6 +68,7 @@ export interface EntryGroupEditContext {
       lucideInfo,
       lucideRefreshCw,
       lucideTicket,
+      lucideWandSparkles,
     }),
   ],
   imports: [
@@ -92,6 +95,7 @@ export class EntryGroupEditDialog {
   private readonly settings = inject(AppSettings);
   private readonly jira = inject(JiraService);
   private readonly rounding = inject(RoundingService);
+  private readonly ruleApplyAction = inject(JiraRuleApplyActionService);
   /** The key field shows only in Jira mode, like the single-entry dialog.
    *  A mode-on group always shares one key (it is part of the group
    *  identity), so the first entry's key seeds the field. */
@@ -104,6 +108,25 @@ export class EntryGroupEditDialog {
   readonly logToJiraLabel = this.row.logToJiraLabel;
   logToJira(): void {
     void this.jiraSync.openJiraSyncGroup(this.ctx.group);
+  }
+  /** The manual "Apply Jira rules" action (ticket 04) for the whole group:
+   *  one shared key ⇒ one fetch ⇒ a uniform outcome for every member, and a
+   *  failed fetch aborts before any write. Only while Jira mode is on and the
+   *  key field carries a key. */
+  readonly canApplyRules = computed(
+    () => this.jiraMode() && this.jiraKey() !== "",
+  );
+  applyRulesManual(): void {
+    if (!this.jiraMode()) return;
+    const key = this.jiraKey();
+    if (key === "") return;
+    const entries = this.ctx.group.entries.map((e) => ({
+      ...e,
+      jiraKey: key,
+    }));
+    void this.ruleApplyAction
+      .apply(entries)
+      .catch((err: unknown) => reportFailure("Apply Jira rules failed", err));
   }
 
   readonly desc = signal(this.ctx.group.description);
