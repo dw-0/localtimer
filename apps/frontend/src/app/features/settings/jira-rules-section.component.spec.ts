@@ -138,6 +138,64 @@ describe("JiraRulesSection", () => {
     expect(rules.saveRules).not.toHaveBeenCalled();
   });
 
+  it("deletes a rule only after a confirming second click", async () => {
+    const rules = rulesStub({
+      loadRules: jest.fn().mockResolvedValue([
+        { projectKey: "ONE", projectId: 1, tagSources: [] },
+        { projectKey: "TWO", projectId: 2, tagSources: [] },
+      ]),
+    });
+    const { el, rules: r, click } = await render(rules);
+    const masterHas = (key: string) =>
+      [...el.querySelectorAll("button")].some((b) =>
+        b.textContent?.includes(key),
+      );
+    expect(masterHas("ONE")).toBe(true);
+
+    // First click arms; nothing is written and the rule stays.
+    await click("Delete rule");
+    expect(el.textContent).toContain("Confirm delete");
+    expect(r.saveRules).not.toHaveBeenCalled();
+    expect(masterHas("ONE")).toBe(true);
+
+    // Second click removes and persists the remaining rule.
+    await click("Confirm delete");
+    expect(masterHas("ONE")).toBe(false);
+    expect(r.saveRules).toHaveBeenCalledWith([
+      { projectKey: "TWO", projectId: 2, tagSources: [] },
+    ]);
+  });
+
+  it("disarms the delete confirmation on rule switch or draft edit", async () => {
+    const rules = rulesStub({
+      loadRules: jest.fn().mockResolvedValue([
+        { projectKey: "ONE", projectId: 1, tagSources: [] },
+        { projectKey: "TWO", projectId: 2, tagSources: [] },
+      ]),
+    });
+    const { el, click } = await render(rules);
+    await click("Delete rule");
+    expect(el.textContent).toContain("Confirm delete");
+
+    // Switching to the other rule disarms again.
+    const two = [...el.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("TWO"),
+    )!;
+    two.click();
+    await settle();
+    expect(el.textContent).toContain("Delete rule");
+    expect(el.textContent).not.toContain("Confirm delete");
+
+    // Re-arm, then touch the draft: the stale arm must not survive an edit.
+    await click("Delete rule");
+    const input = keyInput(el);
+    input.value = "TWOX";
+    input.dispatchEvent(new Event("input"));
+    await settle();
+    expect(el.textContent).toContain("Delete rule");
+    expect(el.textContent).not.toContain("Confirm delete");
+  });
+
   it("renders a rule whose app project no longer resolves as invalid and keeps it", async () => {
     const rules = rulesStub({
       loadRules: jest.fn().mockResolvedValue([

@@ -75,6 +75,11 @@ export class JiraRulesSection {
   readonly drafts = signal<RuleDraft[]>([]);
   /** Index into {@link drafts}; null when nothing (or only one-less) selected. */
   readonly selected = signal<number | null>(null);
+  /** Two-click guard against mis-deletion, mirroring the ledger's context-menu
+   *  delete: the first click arms the button ("Confirm delete"), the second
+   *  removes the rule. Switching rules or editing a draft disarms again, so a
+   *  stale arm can never delete a rule the user just touched. */
+  readonly confirmRemove = signal(false);
   readonly projectsList = signal<Project[]>([]);
   readonly fields = signal<CustomFieldDef[]>([]);
   /** Hidden-by-gate instance fields, counted for the picker's hint line. */
@@ -175,6 +180,7 @@ export class JiraRulesSection {
   }
 
   select(index: number): void {
+    this.confirmRemove.set(false);
     this.selected.set(index);
     this.pickerOpen.set(false);
     this.duplicateKey.set(null);
@@ -182,6 +188,7 @@ export class JiraRulesSection {
   }
 
   add(): void {
+    this.confirmRemove.set(false);
     this.drafts.update((list) => [
       ...list,
       { projectKey: "", projectId: null, tagSources: [] },
@@ -193,6 +200,17 @@ export class JiraRulesSection {
     this.drafts.update((list) => list.filter((_, i) => i !== index));
     this.selected.set(null);
     this.persist();
+  }
+
+  /** First click arms the delete (label flips to "Confirm delete"), the second
+   *  click removes — see {@link confirmRemove}. */
+  onRemoveClick(index: number): void {
+    if (!this.confirmRemove()) {
+      this.confirmRemove.set(true);
+      return;
+    }
+    this.confirmRemove.set(false);
+    this.remove(index);
   }
 
   /** The project key is uppercase by definition — normalize as it is typed. */
@@ -248,6 +266,7 @@ export class JiraRulesSection {
   }
 
   private update(index: number, patch: Partial<RuleDraft>): void {
+    this.confirmRemove.set(false);
     this.drafts.update((list) =>
       list.map((d, i) => (i === index ? { ...d, ...patch } : d)),
     );

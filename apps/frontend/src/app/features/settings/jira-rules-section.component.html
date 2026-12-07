@@ -212,11 +212,12 @@
 
         <button
           hlmBtn
-          variant="ghost"
+          variant="destructive"
           size="sm"
-          class="self-start text-muted-foreground"
-          (click)="remove(i)">
-          <ng-icon name="lucideX" /> Delete rule
+          class="self-start"
+          (click)="onRemoveClick(i)">
+          <ng-icon name="lucideTrash2" />
+          {{ confirmRemove() ? "Confirm delete" : "Delete rule" }}
         </button>
       </div>
     } @else {
