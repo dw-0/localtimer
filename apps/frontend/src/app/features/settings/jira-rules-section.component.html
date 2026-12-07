@@ -71,8 +71,8 @@
             <ng-icon
               name="lucideTriangleAlert"
               class="mt-0.5 size-3.5 shrink-0" />
-            Diese Regel ist deaktiviert – das App-Projekt existiert nicht mehr.
-            Sie bleibt erhalten, bis ein neues Projekt gewählt wird.
+            This rule is disabled — the app project no longer exists.
+            It stays until you pick a new one.
           </p>
         }
 
@@ -144,7 +144,7 @@
           <div
             hlmCollapsible
             [expanded]="pickerOpen()"
-            (expandedChange)="pickerOpen.set($event)">
+            (expandedChange)="onPickerExpanded($event)">
             <button
               hlmBtn
               variant="outline"
@@ -195,11 +195,7 @@
                     </label>
                   } @empty {
                     <p class="text-[11px] text-muted-foreground">
-                      {{
-                        fields().length === 0
-                          ? "No fields found — check the Jira connection."
-                          : "No field matches."
-                      }}
+                      {{ fieldsEmptyMessage() }}
                     </p>
                   }
                 </div>

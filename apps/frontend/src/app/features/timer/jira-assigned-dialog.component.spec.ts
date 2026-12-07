@@ -200,7 +200,7 @@ describe("JiraAssignedDialog", () => {
     // no match
     setFilter(el, fixture, "zzz");
     expect(rowKeys(el)).toEqual([]);
-    expect(el.textContent).toContain('Keine Treffer für "zzz"');
+    expect(el.textContent).toContain('No matches for "zzz"');
   });
 
   it("picking a row sets the key, starts the timer, and closes (idle)", async () => {
@@ -253,7 +253,7 @@ describe("JiraAssignedDialog", () => {
   it("shows the empty state and keeps Refresh available for total: 0", async () => {
     const { el } = await host({ issues: [] });
     await flush();
-    expect(el.textContent).toContain("Keine zugewiesenen Tickets.");
+    expect(el.textContent).toContain("No assigned tickets.");
     const refresh = [...el.querySelectorAll("button")].find(
       (b) => b.textContent?.trim() === "Refresh",
     ) as HTMLButtonElement;

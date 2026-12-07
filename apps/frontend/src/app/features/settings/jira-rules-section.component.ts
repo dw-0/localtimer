@@ -76,6 +76,10 @@ export class JiraRulesSection {
   readonly fields = signal<CustomFieldDef[]>([]);
   /** Hidden-by-gate instance fields, counted for the picker's hint line. */
   readonly hiddenFieldCount = signal(0);
+  /** The field-list load's failure message, when it failed — the picker's
+   *  empty state shows it instead of the generic connection hint, so a
+   *  transient error never masquerades as "no fields". */
+  readonly fieldsError = signal<string | null>(null);
   /** Discovered example values per field id — only for the open picker. */
   readonly examples = signal<Record<string, string[]>>({});
   readonly duplicateKey = signal<string | null>(null);
@@ -130,12 +134,26 @@ export class JiraRulesSection {
       const tagFields = all.filter(isTagShape);
       this.fields.set(tagFields);
       this.hiddenFieldCount.set(all.length - tagFields.length);
-    } catch {
+      this.fieldsError.set(null);
+    } catch (err: unknown) {
       this.fields.set([]);
       this.hiddenFieldCount.set(0);
+      this.fieldsError.set(
+        err instanceof Error ? err.message : "Field list unavailable.",
+      );
       return;
     }
     await this.loadExamples();
+  }
+
+  /** What the picker's empty state says: a real load error beats the generic
+   *  connection hint; a loaded-but-gated-out list says so. */
+  fieldsEmptyMessage(): string {
+    const err = this.fieldsError();
+    if (err !== null) return err;
+    return this.fields().length === 0
+      ? "No fields found — check the Jira connection."
+      : "No field matches.";
   }
 
   private async load(): Promise<void> {
@@ -217,8 +235,12 @@ export class JiraRulesSection {
     return `tag-source-${fieldId}`;
   }
 
-  togglePicker(): void {
-    this.pickerOpen.update((open) => !open);
+  /** The collapsible's expanded-change handler: opens/closes the picker and
+   *  gives a failed first load another chance — the service never caches
+   *  failures, so reopening after a transient error re-fetches. */
+  onPickerExpanded(open: boolean): void {
+    this.pickerOpen.set(open);
+    if (open && this.fields().length === 0) void this.loadFields();
   }
 
   private update(index: number, patch: Partial<RuleDraft>): void {

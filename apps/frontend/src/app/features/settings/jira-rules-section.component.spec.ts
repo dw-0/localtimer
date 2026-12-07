@@ -147,7 +147,7 @@ describe("JiraRulesSection", () => {
     const { el, click } = await render(rules);
     expect(el.textContent).toContain("GONE");
     expect(el.textContent).toContain("no app project");
-    expect(el.textContent).toContain("deaktiviert");
+    expect(el.textContent).toContain("no longer exists");
     // Kept, never dropped: no write happens for an invalid rule.
     expect(rules.saveRules).not.toHaveBeenCalled();
   });
@@ -205,5 +205,22 @@ describe("JiraRulesSection", () => {
     const { el, click } = await render(rules);
     await click("Add tag source (2)");
     expect(el.textContent).toContain("Sprint 1 · Sprint 2");
+  });
+
+  it("shows the real field-list failure instead of the connection hint", async () => {
+    const rules = rulesStub({
+      loadRules: jest.fn().mockResolvedValue([
+        { projectKey: "TAGS", projectId: 1, tagSources: [] },
+      ]),
+      listCustomFields: jest
+        .fn()
+        .mockRejectedValue(new Error("PAT rejected by Jira")),
+    });
+    const { el, click } = await render(rules);
+    // The button count is 0 because nothing loaded; opening the picker
+    // retries and still fails — the error text replaces the generic hint.
+    await click("Add tag source (0)");
+    expect(el.textContent).toContain("PAT rejected by Jira");
+    expect(el.textContent).not.toContain("check the Jira connection");
   });
 });
