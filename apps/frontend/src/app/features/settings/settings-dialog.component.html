@@ -1,10 +1,15 @@
-<div class="flex flex-col gap-4">
+<div class="flex max-h-[85vh] flex-col gap-4">
   <hlm-dialog-header>
     <div hlmDialogTitle>Settings</div>
   </hlm-dialog-header>
 
-  <div class="grid grid-cols-[10rem_1px_minmax(0,1fr)] gap-x-3">
-    <nav class="flex flex-col gap-1" aria-label="Settings sections">
+  <div
+    class="grid min-h-0 flex-1 grid-cols-[10rem_1px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-x-3"
+  >
+    <nav
+      class="flex min-h-0 flex-col gap-1 overflow-y-auto"
+      aria-label="Settings sections"
+    >
       @for (sec of sections; track sec.key) {
         <button
           hlmBtn
@@ -24,7 +29,7 @@
     </nav>
     <hlm-separator orientation="vertical"></hlm-separator>
 
-    <div class="flex min-h-[13rem] flex-col gap-4">
+    <div class="flex min-h-0 flex-col gap-4 overflow-y-auto">
       @switch (activePane()) {
         @case ("timeline") {
           <app-timeline-pane />
