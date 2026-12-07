@@ -214,13 +214,16 @@ describe("JiraRulesSection", () => {
       ]),
       listCustomFields: jest
         .fn()
-        .mockRejectedValue(new Error("PAT rejected by Jira")),
+        .mockRejectedValue({
+          kind: "invalidPat",
+          message: "Jira rejected the PAT",
+        }),
     });
     const { el, click } = await render(rules);
     // The button count is 0 because nothing loaded; opening the picker
     // retries and still fails — the error text replaces the generic hint.
     await click("Add tag source (0)");
-    expect(el.textContent).toContain("PAT rejected by Jira");
+    expect(el.textContent).toContain("Jira rejected the PAT");
     expect(el.textContent).not.toContain("check the Jira connection");
   });
 });

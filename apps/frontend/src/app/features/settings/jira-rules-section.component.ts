@@ -11,7 +11,10 @@ import {
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { type Project } from "../../../data/domain";
 import { JiraRulesService } from "../../../data/jira-rules.service";
-import type { CustomFieldDef } from "../../../data/jira.service";
+import {
+  describeJiraLoadError,
+  type CustomFieldDef,
+} from "../../../data/jira.service";
 import { ProjectsService } from "../../../data/projects.service";
 import { type JiraRule, validateJiraRules } from "../../../data/settings-codec";
 
@@ -138,9 +141,10 @@ export class JiraRulesSection {
     } catch (err: unknown) {
       this.fields.set([]);
       this.hiddenFieldCount.set(0);
-      this.fieldsError.set(
-        err instanceof Error ? err.message : "Field list unavailable.",
-      );
+      // The IPC boundary rejects with a structured JiraError object or a
+      // plain string — never an Error instance — so use the data layer's
+      // describer instead of `instanceof Error`.
+      this.fieldsError.set(describeJiraLoadError(err));
       return;
     }
     await this.loadExamples();
