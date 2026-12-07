@@ -1,11 +1,14 @@
 {
   "name": "localtimer",
-  "version": "0.1.0",
+  "version": "0.1.0-beta.1",
   "private": true,
   "packageManager": "pnpm@12.21.0",
   "scripts": {
     "lint": "nx run-many -t lint",
-    "test": "nx run-many -t test",
+    "test": "node tools/version.mjs --check && node --test tools/version.test.mjs && nx run-many -t test",
+    "version:print": "node tools/version.mjs",
+    "version:check": "node tools/version.mjs --check",
+    "version:write": "node tools/version.mjs --write",
     "frontend:spartan:health": "npx nx g @spartan-ng/cli:healthcheck",
     "frontend:spartan:migrate": "npx nx g @spartan-ng/cli:migrate-helm-libraries",
     "frontend:format:check": "prettier --check \"apps/frontend/**/*.{ts,tsx,html,css,scss,json}\" \"libs/frontend/**/*.{ts,tsx,html,css,scss,json}\"",

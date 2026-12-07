@@ -36,7 +36,7 @@ switchable in settings).
 
 ## Brand
 
-- **Name:** `Localtimer` — window title only (with the version: `Localtimer — 1.1.0-beta.1`); the UI itself is unbranded.
+- **Name:** `Localtimer` — window title only (with the version: `Localtimer — 0.1.0-beta.1`); the UI itself is unbranded.
 - **No logo.** The accent-dot motif is carried by the total toggle's dot
   stepper (header row 1).
 

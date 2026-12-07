@@ -50,6 +50,7 @@ apps/frontend              Angular app (NX project `frontend`)
 apps/backend               Tauri shell (Rust, crate `localtimer`) — hosts SQLite + migrations
 libs/frontend/spartan-ui   vendored spartan/ui Helm components (you own them)
 migrations/                shared SQL migrations (read by Rust and the node:sqlite test executor)
+tools/                    repo scripts (version guardrail, tray icon generation)
 ```
 
 ## Develop
@@ -65,6 +66,25 @@ pnpm frontend:test      # jest
 pnpm backend:build      # cargo build
 pnpm e2e                # playwright
 ```
+
+### Versioning
+
+The app version lives in **one authoritative place**: `apps/backend/tauri.conf.json`.
+It is what the About pane and the window title display, and the other files
+(`package.json`, `apps/backend/Cargo.toml`, `Cargo.lock`) carry the same number
+for tooling reasons only.
+
+Bump it with the sync script — never by hand:
+
+```sh
+pnpm version:write 0.2.0    # writes every source, prints what changed
+pnpm version:check          # exits 1 if any source drifted
+pnpm version:print          # the current version
+```
+
+`pnpm test` runs `version:check` plus `tools/version.test.mjs` first, so a
+drifted version fails the suite instead of shipping. If it complains, run the
+`version:write` line it prints.
 
 ## Design notes
 
