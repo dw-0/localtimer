@@ -283,10 +283,45 @@ pub mod tray {
 pub mod jira {
     use crate::db;
     use serde::{Deserialize, Serialize};
-    use std::sync::OnceLock;
+    use std::sync::{Mutex, OnceLock};
     use std::time::Duration;
 
     const PAT_USER: &str = "jira.pat";
+
+    /// In-memory cache of the PAT, keyed to the single service this app uses
+    /// (the bundle id). Outer `Option` = "has the keychain been consulted
+    /// this process"; inner `Option` = the token (`None` = no entry stored).
+    ///
+    /// Every Jira command reads the PAT; on macOS each keychain read can
+    /// raise the login-password prompt, so a dialog open that fires three
+    /// commands would ask three times. Caching caps the prompt at one per
+    /// app launch. The token is dropped with the process and never written
+    /// to disk, SQLite, or logs — the keychain remains the only persistence.
+    static PAT_CACHE: OnceLock<Mutex<Option<Option<String>>>> = OnceLock::new();
+
+    fn pat_cache() -> std::sync::MutexGuard<'static, Option<Option<String>>> {
+        // A poisoned cache still holds a valid token; recover instead of failing.
+        PAT_CACHE.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The stored PAT (or `None` when no entry exists), reading the keychain
+    /// at most once per process. Errors are generic; the token itself never
+    /// leaves this module.
+    fn cached_pat(service: &str) -> Result<Option<String>, String> {
+        let mut cache = pat_cache();
+        if let Some(cached) = cache.clone() {
+            return Ok(cached);
+        }
+        let entry =
+            keyring::Entry::new(service, PAT_USER).map_err(|_| keychain_error("read"))?;
+        let result = match entry.get_password() {
+            Ok(pat) => Some(pat),
+            Err(e) if is_missing(&e) => None,
+            Err(_) => return Err(keychain_error("read")),
+        };
+        *cache = Some(result.clone());
+        Ok(result)
+    }
 
     /// The instance does not serve API v3 (`/rest/api/3` is empty/404 there);
     /// v2 is the live, verified endpoint for `/myself` and issue resources.
@@ -307,25 +342,25 @@ pub mod jira {
             return Err("PAT must not be empty".to_string());
         }
         let entry = keyring::Entry::new(service, PAT_USER).map_err(|_| keychain_error("save"))?;
-        entry.set_password(pat).map_err(|_| keychain_error("save"))
+        entry.set_password(pat).map_err(|_| keychain_error("save"))?;
+        *pat_cache() = Some(Some(pat.to_string()));
+        Ok(())
     }
 
     /// Connection state plus last four characters of the stored PAT, if any.
     pub fn pat_status(service: &str) -> Result<PatStatus, String> {
-        let entry = keyring::Entry::new(service, PAT_USER).map_err(|_| keychain_error("status"))?;
-        match entry.get_password() {
-            Ok(pat) => {
+        match cached_pat(service)? {
+            Some(pat) => {
                 let last4: String = pat.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
                 Ok(PatStatus {
                     connected: true,
                     last4: Some(last4),
                 })
             }
-            Err(e) if is_missing(&e) => Ok(PatStatus {
+            None => Ok(PatStatus {
                 connected: false,
                 last4: None,
             }),
-            Err(_) => Err(keychain_error("status")),
         }
     }
 
@@ -336,7 +371,9 @@ pub mod jira {
             Ok(()) => Ok(()),
             Err(e) if is_missing(&e) => Ok(()),
             Err(_) => Err(keychain_error("delete")),
-        }
+        }?;
+        *pat_cache() = Some(None);
+        Ok(())
     }
 
     fn is_missing(e: &keyring::Error) -> bool {
@@ -679,11 +716,9 @@ pub mod jira {
     /// from a keychain failure. The token itself never leaves this module
     /// except as an `Authorization: Bearer` header.
     fn read_pat(service: &str) -> Result<String, JiraError> {
-        let entry =
-            keyring::Entry::new(service, PAT_USER).map_err(|_| JiraError::new(JiraErrorKind::Keychain))?;
-        match entry.get_password() {
-            Ok(pat) => Ok(pat),
-            Err(e) if is_missing(&e) => Err(JiraError::new(JiraErrorKind::NoPat)),
+        match cached_pat(service) {
+            Ok(Some(pat)) => Ok(pat),
+            Ok(None) => Err(JiraError::new(JiraErrorKind::NoPat)),
             Err(_) => Err(JiraError::new(JiraErrorKind::Keychain)),
         }
     }
