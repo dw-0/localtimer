@@ -124,19 +124,29 @@ describe("TimeStore", () => {
       d.setHours(9, 0, 0, 0);
       return toLocalIso(d);
     };
+    const weekStart = new Date();
+    weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+    weekStart.setHours(0, 0, 0, 0);
     await exec.execute(
       "INSERT INTO time_entries (description, started_at, duration) VALUES ('today', ?, 3600)",
       [at(0)],
     );
-    await exec.execute(
-      "INSERT INTO time_entries (description, started_at, duration) VALUES ('week', ?, 7200)",
-      [at(1)], // yesterday: inside the week even when today is Monday
-    );
+    // A second day inside the current week. Yesterday is that day every weekday
+    // except Monday, where the week holds no earlier day yet — seeding one then
+    // would put it in the *previous* week and the week total would come up short.
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const secondWeekDay = yesterday >= weekStart;
+    if (secondWeekDay) {
+      await exec.execute(
+        "INSERT INTO time_entries (description, started_at, duration) VALUES ('week', ?, 7200)",
+        [at(1)],
+      );
+    }
+    const weekSeconds = secondWeekDay ? 7200 : 0;
     // 3 h in this month, outside this week: the 1st, or the last day when the
     // 1st already sits in the current week
     const monthStart = new Date();
-    const weekStart = new Date();
-    weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
     const monthDay =
       monthStart >= weekStart
         ? new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0)
@@ -148,8 +158,10 @@ describe("TimeStore", () => {
 
     await store.refresh();
     expect(store.periodTotal("day", null, 0)).toBe(3600);
-    expect(store.periodTotal("week", null, 0)).toBe(3600 + 7200);
-    expect(store.periodTotal("month", null, 0)).toBe(3600 + 7200 + 10800);
+    expect(store.periodTotal("week", null, 0)).toBe(3600 + weekSeconds);
+    expect(store.periodTotal("month", null, 0)).toBe(
+      3600 + weekSeconds + 10800,
+    );
   });
 
   it("periodTotal adds the live run's elapsed seconds to every view its start sits in", async () => {
