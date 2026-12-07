@@ -20,4 +20,5 @@ export const MIGRATION_FILES = [
   "0008_jira_issues.sql",
   "0009_jira_assigned_issues.sql",
   "0010_billed_time.sql",
+  "0011_tag_source_field.sql",
 ];
