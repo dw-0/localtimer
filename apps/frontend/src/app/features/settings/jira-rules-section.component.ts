@@ -235,7 +235,11 @@ export class JiraRulesSection {
    */
   private persist(): void {
     const drafts = this.drafts();
-    const { duplicateKey } = validateJiraRules(drafts);
+    // Validate the rule-shaped projection: a draft's projectId may be null
+    // (unresolved), which the codec's JiraRule input disallows. Duplicate
+    // detection only reads projectKey, and the normalized output is discarded
+    // here — the component keeps its own draft state.
+    const { duplicateKey } = validateJiraRules(drafts.map(toRule));
     this.duplicateKey.set(duplicateKey);
     if (duplicateKey !== null) return;
     if (drafts.some((d) => d.projectKey.trim() === "" || this.isInvalid(d))) {
