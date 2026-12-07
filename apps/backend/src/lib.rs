@@ -988,16 +988,21 @@ pub mod jira {
                 Some(CustomFieldDef {
                     id: id.to_string(),
                     name: name.to_string(),
-                    // A field without a schema still exists and is selectable;
-                    // the type is a display hint, so it degrades to "unknown".
+                    // Cloud nests the type under `schema`; Data Center's
+                    // /field returns it flat (`fieldType`/`customType`).
+                    // Accept both; a field with neither still exists and is
+                    // selectable — the type is a display hint, so it degrades
+                    // to "unknown".
                     field_type: schema
                         .and_then(|s| s.get("type"))
                         .and_then(|t| t.as_str())
+                        .or_else(|| f.get("fieldType").and_then(|t| t.as_str()))
                         .unwrap_or("unknown")
                         .to_string(),
                     custom_type: schema
                         .and_then(|s| s.get("custom"))
                         .and_then(|c| c.as_str())
+                        .or_else(|| f.get("customType").and_then(|c| c.as_str()))
                         .map(str::to_string),
                 })
             })
@@ -2345,6 +2350,9 @@ pub mod jira {
                             {"id": "customfield_yyyyy", "name": "Labels", "custom": true,
                              "schema": {"type": "array", "items": "string",
                                         "custom": "com.atlassian.jira.plugin.system.customfieldtypes:labels"}},
+                            {"id": "customfield_wwwww", "name": "DC select", "custom": true,
+                             "fieldType": "option",
+                             "customType": "com.atlassian.jira.plugin.system.customfieldtypes:select"},
                             {"id": "customfield_zzzzz", "name": "No schema", "custom": true}
                         ]"#,
                     ),
@@ -2370,6 +2378,16 @@ pub mod jira {
                     field_type: "array".to_string(),
                     custom_type: Some(
                         "com.atlassian.jira.plugin.system.customfieldtypes:labels".to_string()
+                    ),
+                },
+                // Data Center's /field carries the type flat (fieldType /
+                // customType), not under `schema` — same narrow shape out.
+                CustomFieldDef {
+                    id: "customfield_wwwww".to_string(),
+                    name: "DC select".to_string(),
+                    field_type: "option".to_string(),
+                    custom_type: Some(
+                        "com.atlassian.jira.plugin.system.customfieldtypes:select".to_string()
                     ),
                 },
                 // A custom field without a schema stays a candidate; its type
