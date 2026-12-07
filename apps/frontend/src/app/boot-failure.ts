@@ -1,4 +1,5 @@
 import { toast } from "@spartan-ng/brain/sonner";
+import type { SchemaDiagnosis } from "../data/executor";
 
 /**
  * The user-visible half of boot-failure handling. The packaged desktop app
@@ -7,6 +8,38 @@ import { toast } from "@spartan-ng/brain/sonner";
  * and presents an empty ledger as the truth.
  */
 
+/** The title and body of a dataless-boot warning. */
+export interface BootFailureMessage {
+  title: string;
+  description: string;
+}
+
+const DATALESS: BootFailureMessage = {
+  title: "Database unavailable",
+  description:
+    "Localtimer is running without your data — starting the timer records nothing. Quit and restart to try again.",
+};
+
+/**
+ * Which warning a dataless boot shows (pure, so both causes are testable
+ * without a DOM or Tauri). A database from a newer build is not "unavailable"
+ * and restarting cannot fix it — telling the user to restart would send them
+ * in a circle while the app records nothing. `null` (the probe could not read
+ * the file) keeps the generic message: the two causes must stay
+ * distinguishable.
+ */
+export function selectBootFailureMessage(
+  diagnosis: SchemaDiagnosis | null,
+): BootFailureMessage {
+  if (diagnosis?.state === "newerThanThisBuild") {
+    return {
+      title: "Localtimer needs an update",
+      description: `This database was written by a newer Localtimer (schema version ${diagnosis.version}). Your data is intact — update Localtimer to open it. Starting the timer now records nothing.`,
+    };
+  }
+  return DATALESS;
+}
+
 /**
  * Persistent toast for a packaged-app boot whose Tauri executor failed and
  * fell back to the dataless stub: the list is empty and the timer records
@@ -14,10 +47,12 @@ import { toast } from "@spartan-ng/brain/sonner";
  * Safe to call before the hlm-toaster has mounted — sonner keeps pending
  * toasts in its store.
  */
-export function notifyDatalessBoot(): void {
-  toast.error("Database unavailable", {
-    description:
-      "Localtimer is running without your data — starting the timer records nothing. Quit and restart to try again.",
+export function notifyDatalessBoot(
+  diagnosis: SchemaDiagnosis | null = null,
+): void {
+  const message = selectBootFailureMessage(diagnosis);
+  toast.error(message.title, {
+    description: message.description,
     duration: Infinity,
   });
 }

@@ -3,7 +3,13 @@ import { AppComponent } from "./app/app.component";
 import { appConfig } from "./app/app.config";
 import { notifyDatalessBoot, renderBootFailure } from "./app/boot-failure";
 import { suppressNativeContextMenu } from "./app/context-menu";
-import { EXECUTOR, createTauriExecutor, type Executor } from "./data/executor";
+import {
+  EXECUTOR,
+  createTauriExecutor,
+  probeSchemaDiagnosis,
+  type Executor,
+  type SchemaDiagnosis,
+} from "./data/executor";
 import { WebSqliteExecutor } from "./data/web-sqlite-executor";
 
 const browserStub: Executor = {
@@ -24,8 +30,11 @@ async function bootstrap(): Promise<void> {
     window.addEventListener("contextmenu", suppressNativeContextMenu);
   }
   let executor: Executor;
+  // The journal diagnosis of a failed boot, kept for the warning below; the
+  // probe runs only on that path, so a healthy boot pays nothing for it.
+  let diagnosis: SchemaDiagnosis | null = null;
   if (inTauri) {
-    executor = await createTauriExecutor().catch((err: unknown) => {
+    executor = await createTauriExecutor().catch(async (err: unknown) => {
       // A failure inside the packaged app is real (corrupt database file /
       // plugin failure) — the dataless stub keeps the app up and the boot
       // warning below says so explicitly.
@@ -33,6 +42,7 @@ async function bootstrap(): Promise<void> {
         "Tauri executor failed inside the packaged app; falling back to a dataless stub",
         err,
       );
+      diagnosis = await probeSchemaDiagnosis();
       return browserStub;
     });
   } else {
@@ -55,7 +65,7 @@ async function bootstrap(): Promise<void> {
   });
   // A dataless boot inside the packaged app presents an empty ledger as the
   // truth; say so explicitly and keep the warning until dismissed.
-  if (inTauri && executor === browserStub) notifyDatalessBoot();
+  if (inTauri && executor === browserStub) notifyDatalessBoot(diagnosis);
 }
 
 bootstrap().catch(renderBootFailure);

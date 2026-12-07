@@ -87,12 +87,14 @@ pub mod db {
         conn.execute_batch("COMMIT;").map_err(|e| e.to_string())
     }
 
-    fn json_value_to_sqlite(v: &serde_json::Value) -> Result<rusqlite::types::Value, String> {
+    fn json_value_to_sqlite(
+        v: &serde_json::Value,
+    ) -> Result<rusqlite::types::Value, String> {
         use rusqlite::types::Value as Sql;
         match v {
-            serde_json::Value::Null => Ok(Sql::Null),
-            serde_json::Value::Bool(b) => Ok(Sql::Integer(i64::from(*b))),
-            serde_json::Value::Number(n) => {
+            | serde_json::Value::Null => Ok(Sql::Null),
+            | serde_json::Value::Bool(b) => Ok(Sql::Integer(i64::from(*b))),
+            | serde_json::Value::Number(n) => {
                 if let Some(i) = n.as_i64() {
                     return Ok(Sql::Integer(i));
                 }
@@ -113,9 +115,12 @@ pub mod db {
                     ),
                     None => Err("number too large for sqlite".to_string()),
                 }
-            }
-            serde_json::Value::String(s) => Ok(Sql::Text(s.clone())),
-            _ => Err("sqlite parameters must be scalar (null/bool/number/string)".to_string()),
+            },
+            | serde_json::Value::String(s) => Ok(Sql::Text(s.clone())),
+            | _ => Err(
+                "sqlite parameters must be scalar (null/bool/number/string)"
+                    .to_string(),
+            ),
         }
     }
 
@@ -126,11 +131,13 @@ pub mod db {
         #[test]
         fn integers_within_i64_map_to_integer() {
             assert_eq!(
-                json_value_to_sqlite(&serde_json::Value::from(i64::MAX)).unwrap(),
+                json_value_to_sqlite(&serde_json::Value::from(i64::MAX))
+                    .unwrap(),
                 rusqlite::types::Value::Integer(i64::MAX)
             );
             assert_eq!(
-                json_value_to_sqlite(&serde_json::Value::from(i64::MIN)).unwrap(),
+                json_value_to_sqlite(&serde_json::Value::from(i64::MIN))
+                    .unwrap(),
                 rusqlite::types::Value::Integer(i64::MIN)
             );
             assert_eq!(
@@ -143,15 +150,16 @@ pub mod db {
         fn integers_beyond_i64_are_rejected_not_stored_lossy() {
             // 2^63 = i64::MAX + 1: fits in u64 but not in SQLite's signed
             // INTEGER, and is not exact as f64 — must be an error, not a Real.
-            let err =
-                json_value_to_sqlite(&serde_json::Value::from(9223372036854775808u64))
-                    .unwrap_err();
+            let err = json_value_to_sqlite(&serde_json::Value::from(
+                9223372036854775808u64,
+            ))
+            .unwrap_err();
             assert!(
                 err.contains("9223372036854775808"),
                 "message must name the value: {err}"
             );
-            let err =
-                json_value_to_sqlite(&serde_json::Value::from(u64::MAX)).unwrap_err();
+            let err = json_value_to_sqlite(&serde_json::Value::from(u64::MAX))
+                .unwrap_err();
             assert!(
                 err.contains("18446744073709551615"),
                 "message must name the value: {err}"
@@ -165,11 +173,13 @@ pub mod db {
                 rusqlite::types::Value::Real(0.5)
             );
             assert_eq!(
-                json_value_to_sqlite(&serde_json::Value::from(1e300f64)).unwrap(),
+                json_value_to_sqlite(&serde_json::Value::from(1e300f64))
+                    .unwrap(),
                 rusqlite::types::Value::Real(1e300)
             );
             assert_eq!(
-                json_value_to_sqlite(&serde_json::Value::from(1e-10f64)).unwrap(),
+                json_value_to_sqlite(&serde_json::Value::from(1e-10f64))
+                    .unwrap(),
                 rusqlite::types::Value::Real(1e-10)
             );
         }
@@ -259,6 +269,119 @@ pub mod schema {
             include_str!("../../../migrations/0011_tag_source_field.sql"),
         ),
     ];
+
+    /// The newest migration version this build knows — read off the list the
+    /// plugin applies, never a second copy of the number.
+    pub fn known_version() -> u8 {
+        MIGRATIONS
+            .last()
+            .map(|(version, _, _)| *version)
+            .unwrap_or(0)
+    }
+
+    /// The migration journal table sqlx keeps — the migrator
+    /// tauri-plugin-sql drives writes applied versions there, so it only
+    /// exists once migrations have run on the file.
+    const JOURNAL_TABLE: &str = "_sqlx_migrations";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum JournalState {
+        /// No journal: migrations never ran on this file.
+        Fresh,
+        /// The journal holds versions this build knows.
+        UpToDate,
+        /// The journal holds a version this build does not know: the database
+        /// was written by a newer Localtimer, which sqlx refuses to open rather
+        /// than misread. The data is intact.
+        NewerThanThisBuild,
+    }
+
+    /// What the journal of a database on disk says about this build.
+    #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct SchemaReport {
+        pub state: JournalState,
+        /// Highest version the journal records (0 when it records none).
+        pub version: i64,
+        /// Newest version this build knows.
+        pub known: u8,
+    }
+
+    /// Classify a journal's highest applied version against what this build
+    /// knows (pure, so every side of the boundary is unit-tested).
+    fn classify(applied: Option<i64>, known: u8) -> SchemaReport {
+        let state = match applied {
+            | None => JournalState::Fresh,
+            | Some(version) if version > known as i64 => {
+                JournalState::NewerThanThisBuild
+            },
+            | Some(_) => JournalState::UpToDate,
+        };
+        SchemaReport {
+            state,
+            version: applied.unwrap_or(0),
+            known,
+        }
+    }
+
+    /// The journal diagnosis of a database file. Read-only and side-effect
+    /// free: it never applies, reorders or marks a migration, and callers
+    /// consult it only on a boot that already failed. An error means the file
+    /// could not be read at all (missing, corrupt, no journal) — that is not
+    /// the downgrade case and must stay distinguishable from it.
+    pub fn diagnosis(path: &std::path::Path) -> Result<SchemaReport, String> {
+        let conn = rusqlite::Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(|e| e.to_string())?;
+        let applied = conn
+            .query_row(
+                &format!("SELECT MAX(version) FROM {JOURNAL_TABLE}"),
+                [],
+                |row| row.get::<_, Option<i64>>(0),
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(classify(applied, known_version()))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{classify, JournalState};
+
+        #[test]
+        fn a_journal_from_a_newer_build_is_the_newer_case() {
+            let report = classify(Some(12), 11);
+            assert_eq!(report.state, JournalState::NewerThanThisBuild);
+            assert_eq!(report.version, 12);
+            assert_eq!(report.known, 11);
+        }
+
+        #[test]
+        fn an_older_and_an_equal_journal_are_both_up_to_date() {
+            for applied in [1, 10, 11] {
+                let report = classify(Some(applied), 11);
+                assert_eq!(report.state, JournalState::UpToDate);
+                assert_eq!(report.version, applied);
+            }
+        }
+
+        #[test]
+        fn a_database_without_a_journal_is_fresh() {
+            let report = classify(None, 11);
+            assert_eq!(report.state, JournalState::Fresh);
+            assert_eq!(report.version, 0);
+        }
+
+        #[test]
+        fn the_known_version_is_the_shipped_list_last_entry() {
+            assert_eq!(
+                super::known_version(),
+                super::MIGRATIONS.last().unwrap().0
+            );
+        }
+    }
 }
 
 pub mod tray {
@@ -301,7 +424,10 @@ pub mod jira {
 
     fn pat_cache() -> std::sync::MutexGuard<'static, Option<Option<String>>> {
         // A poisoned cache still holds a valid token; recover instead of failing.
-        PAT_CACHE.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner())
+        PAT_CACHE
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
     }
 
     /// The stored PAT (or `None` when no entry exists), reading the keychain
@@ -312,12 +438,12 @@ pub mod jira {
         if let Some(cached) = cache.clone() {
             return Ok(cached);
         }
-        let entry =
-            keyring::Entry::new(service, PAT_USER).map_err(|_| keychain_error("read"))?;
+        let entry = keyring::Entry::new(service, PAT_USER)
+            .map_err(|_| keychain_error("read"))?;
         let result = match entry.get_password() {
-            Ok(pat) => Some(pat),
-            Err(e) if is_missing(&e) => None,
-            Err(_) => return Err(keychain_error("read")),
+            | Ok(pat) => Some(pat),
+            | Err(e) if is_missing(&e) => None,
+            | Err(_) => return Err(keychain_error("read")),
         };
         *cache = Some(result.clone());
         Ok(result)
@@ -341,8 +467,11 @@ pub mod jira {
         if pat.is_empty() {
             return Err("PAT must not be empty".to_string());
         }
-        let entry = keyring::Entry::new(service, PAT_USER).map_err(|_| keychain_error("save"))?;
-        entry.set_password(pat).map_err(|_| keychain_error("save"))?;
+        let entry = keyring::Entry::new(service, PAT_USER)
+            .map_err(|_| keychain_error("save"))?;
+        entry
+            .set_password(pat)
+            .map_err(|_| keychain_error("save"))?;
         *pat_cache() = Some(Some(pat.to_string()));
         Ok(())
     }
@@ -350,14 +479,21 @@ pub mod jira {
     /// Connection state plus last four characters of the stored PAT, if any.
     pub fn pat_status(service: &str) -> Result<PatStatus, String> {
         match cached_pat(service)? {
-            Some(pat) => {
-                let last4: String = pat.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+            | Some(pat) => {
+                let last4: String = pat
+                    .chars()
+                    .rev()
+                    .take(4)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
                 Ok(PatStatus {
                     connected: true,
                     last4: Some(last4),
                 })
-            }
-            None => Ok(PatStatus {
+            },
+            | None => Ok(PatStatus {
                 connected: false,
                 last4: None,
             }),
@@ -366,11 +502,12 @@ pub mod jira {
 
     /// Removes the keychain entry; a missing entry is not an error.
     pub fn delete_pat(service: &str) -> Result<(), String> {
-        let entry = keyring::Entry::new(service, PAT_USER).map_err(|_| keychain_error("delete"))?;
+        let entry = keyring::Entry::new(service, PAT_USER)
+            .map_err(|_| keychain_error("delete"))?;
         match entry.delete_credential() {
-            Ok(()) => Ok(()),
-            Err(e) if is_missing(&e) => Ok(()),
-            Err(_) => Err(keychain_error("delete")),
+            | Ok(()) => Ok(()),
+            | Err(e) if is_missing(&e) => Ok(()),
+            | Err(_) => Err(keychain_error("delete")),
         }?;
         *pat_cache() = Some(None);
         Ok(())
@@ -456,14 +593,14 @@ pub mod jira {
         /// a 404 on /myself or the avatar is an unexpected response.
         fn from_status(status: u16, endpoint: Endpoint) -> Self {
             let kind = match status {
-                401 => JiraErrorKind::InvalidPat,
-                403 => JiraErrorKind::Forbidden,
-                404 => match endpoint {
-                    Endpoint::Issue => JiraErrorKind::IssueNotFound,
-                    Endpoint::Worklog => JiraErrorKind::WorklogNotFound,
-                    Endpoint::Connection => JiraErrorKind::Server,
+                | 401 => JiraErrorKind::InvalidPat,
+                | 403 => JiraErrorKind::Forbidden,
+                | 404 => match endpoint {
+                    | Endpoint::Issue => JiraErrorKind::IssueNotFound,
+                    | Endpoint::Worklog => JiraErrorKind::WorklogNotFound,
+                    | Endpoint::Connection => JiraErrorKind::Server,
                 },
-                _ => JiraErrorKind::Server,
+                | _ => JiraErrorKind::Server,
             };
             Self::new(kind)
         }
@@ -618,8 +755,8 @@ pub mod jira {
     /// `tests/fixtures/wire-shapes.json` and read on both tiers.
     fn resolve_base(stored: Option<&str>) -> Result<String, JiraError> {
         match stored.map(str::trim) {
-            Some(base) if !base.is_empty() => normalize_base(base),
-            _ => Err(JiraError::new(JiraErrorKind::BadBase)),
+            | Some(base) if !base.is_empty() => normalize_base(base),
+            | _ => Err(JiraError::new(JiraErrorKind::BadBase)),
         }
     }
 
@@ -628,9 +765,11 @@ pub mod jira {
     /// that cannot answer is `BadBase` too: an unreadable base is the same
     /// user-facing "no instance configured" outcome, and the alternative
     /// would be a new error kind for an unreachable state.
-    fn stored_base(path: &std::path::Path) -> Result<Option<String>, JiraError> {
-        let conn =
-            rusqlite::Connection::open(path).map_err(|_| JiraError::new(JiraErrorKind::BadBase))?;
+    fn stored_base(
+        path: &std::path::Path,
+    ) -> Result<Option<String>, JiraError> {
+        let conn = rusqlite::Connection::open(path)
+            .map_err(|_| JiraError::new(JiraErrorKind::BadBase))?;
         let mut rows = conn
             .prepare("SELECT value FROM settings WHERE key = ?1")
             .map_err(|_| JiraError::new(JiraErrorKind::BadBase))?;
@@ -651,9 +790,11 @@ pub mod jira {
     /// already opens that exact database file (`db::path`, used by
     /// `db::run_transaction`), and one row per command is stateless — a
     /// cached base would be lost across a restart and fail silently.
-    pub fn connect(app: &tauri::AppHandle) -> Result<Connection<'_>, JiraError> {
-        let path =
-            db::path(app).map_err(|_| JiraError::new(JiraErrorKind::BadBase))?;
+    pub fn connect(
+        app: &tauri::AppHandle,
+    ) -> Result<Connection<'_>, JiraError> {
+        let path = db::path(app)
+            .map_err(|_| JiraError::new(JiraErrorKind::BadBase))?;
         let stored = stored_base(&path)?;
         let base = resolve_base(stored.as_deref())?;
         Connection::new(app.config().identifier.as_str(), &base)
@@ -672,7 +813,10 @@ pub mod jira {
     impl<'a> Connection<'a> {
         /// Resolve the base (rejecting a non-`https` one) so no request can
         /// run — or the PAT be read — for an unvalidated host.
-        pub fn new(service: &'a str, base: &str) -> Result<Connection<'a>, JiraError> {
+        pub fn new(
+            service: &'a str,
+            base: &str,
+        ) -> Result<Connection<'a>, JiraError> {
             Ok(Connection {
                 service,
                 base: normalize_base(base)?,
@@ -717,9 +861,9 @@ pub mod jira {
     /// except as an `Authorization: Bearer` header.
     fn read_pat(service: &str) -> Result<String, JiraError> {
         match cached_pat(service) {
-            Ok(Some(pat)) => Ok(pat),
-            Ok(None) => Err(JiraError::new(JiraErrorKind::NoPat)),
-            Err(_) => Err(JiraError::new(JiraErrorKind::Keychain)),
+            | Ok(Some(pat)) => Ok(pat),
+            | Ok(None) => Err(JiraError::new(JiraErrorKind::NoPat)),
+            | Err(_) => Err(JiraError::new(JiraErrorKind::Keychain)),
         }
     }
 
@@ -762,13 +906,20 @@ pub mod jira {
 
     /// PUT/DELETE target of one stored worklog (re-log / remove, ticket 04).
     fn worklog_id_url(base: &str, key: &str, worklog_id: &str) -> String {
-        format!("{base}/rest/api/{API_VERSION}/issue/{key}/worklog/{worklog_id}")
+        format!(
+            "{base}/rest/api/{API_VERSION}/issue/{key}/worklog/{worklog_id}"
+        )
     }
 
     /// GET with Bearer PAT; `Ok(value)` on 2xx, `Err(JiraError)` mapped from
     /// the status code otherwise. Never inspects or reports the body of a
     /// failed response.
-    async fn get_json(client: &reqwest::Client, url: &str, pat: &str, endpoint: Endpoint) -> Result<serde_json::Value, JiraError> {
+    async fn get_json(
+        client: &reqwest::Client,
+        url: &str,
+        pat: &str,
+        endpoint: Endpoint,
+    ) -> Result<serde_json::Value, JiraError> {
         let res = client
             .get(url)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {pat}"))
@@ -811,13 +962,10 @@ pub mod jira {
             #[serde(rename = "avatarUrls")]
             avatar_urls: Option<std::collections::BTreeMap<String, String>>,
         }
-        let m: Myself =
-            serde_json::from_value(value.clone()).map_err(|_| JiraError::new(JiraErrorKind::Server))?;
-        let avatar_url = m
-            .avatar_urls
-            .as_ref()
-            .and_then(|a| a.get("48x48"))
-            .cloned();
+        let m: Myself = serde_json::from_value(value.clone())
+            .map_err(|_| JiraError::new(JiraErrorKind::Server))?;
+        let avatar_url =
+            m.avatar_urls.as_ref().and_then(|a| a.get("48x48")).cloned();
         Ok(JiraUser {
             name: m.name,
             display_name: m.display_name,
@@ -828,7 +976,9 @@ pub mod jira {
     }
 
     /// Parse the `/issue/{key}` response into its UI summary (pure).
-    fn parse_issue(value: &serde_json::Value) -> Result<IssueSummary, JiraError> {
+    fn parse_issue(
+        value: &serde_json::Value,
+    ) -> Result<IssueSummary, JiraError> {
         #[derive(Deserialize)]
         struct Issue {
             key: String,
@@ -840,8 +990,8 @@ pub mod jira {
             issuetype: Option<Named>,
             status: Option<Named>,
         }
-        let i: Issue =
-            serde_json::from_value(value.clone()).map_err(|_| JiraError::new(JiraErrorKind::Server))?;
+        let i: Issue = serde_json::from_value(value.clone())
+            .map_err(|_| JiraError::new(JiraErrorKind::Server))?;
         let fields = i.fields.unwrap_or(Fields {
             summary: None,
             issuetype: None,
@@ -858,16 +1008,22 @@ pub mod jira {
     /// `jira_test_connection`: GET `/myself`; the PAT is read from the
     /// keychain here, in Rust. `Ok` = valid connection, and the caller's
     /// stored PAT is the one that worked.
-    pub async fn test_connection(conn: &Connection<'_>) -> Result<JiraUser, JiraError> {
+    pub async fn test_connection(
+        conn: &Connection<'_>,
+    ) -> Result<JiraUser, JiraError> {
         let pat = conn.pat()?;
         let url = format!("{}/rest/api/{API_VERSION}/myself", conn.base());
-        let value = get_json(client(), &url, &pat, Endpoint::Connection).await?;
+        let value =
+            get_json(client(), &url, &pat, Endpoint::Connection).await?;
         parse_myself(&value)
     }
 
     /// `jira_validate_issue`: GET `/issue/{key}`; 200 = accessible (sub-tasks
     /// included), 404 → IssueNotFound. PAT read from the keychain in Rust.
-    pub async fn validate_issue(conn: &Connection<'_>, key: &str) -> Result<IssueSummary, JiraError> {
+    pub async fn validate_issue(
+        conn: &Connection<'_>,
+        key: &str,
+    ) -> Result<IssueSummary, JiraError> {
         let pat = conn.pat()?;
         let url = format!("{}/rest/api/{API_VERSION}/issue/{key}", conn.base());
         let value = get_json(client(), &url, &pat, Endpoint::Issue).await?;
@@ -885,7 +1041,8 @@ pub mod jira {
     const JQL_ASSIGNED: &str = "assignee = currentUser() ORDER BY updated DESC";
 
     /// The fields the suggestions need — nothing else is requested.
-    const SEARCH_FIELDS: &str = "created,updated,summary,status,issuetype,project";
+    const SEARCH_FIELDS: &str =
+        "created,updated,summary,status,issuetype,project";
 
     /// The server-side cap for `maxResults` on `/search` (Cloud and DC); we
     /// clamp before sending instead of trusting the server.
@@ -902,9 +1059,9 @@ pub mod jira {
         let mut out = String::with_capacity(value.len());
         for c in value.chars() {
             match c {
-                ' ' => out.push_str("%20"),
-                '=' => out.push_str("%3D"),
-                _ => out.push(c),
+                | ' ' => out.push_str("%20"),
+                | '=' => out.push_str("%3D"),
+                | _ => out.push(c),
             }
         }
         out
@@ -921,7 +1078,9 @@ pub mod jira {
 
     /// Parse one `/search` page (pure). v3 can
     /// report `total: -1` (unknown) — clamp negatives to 0.
-    fn parse_search_page(value: &serde_json::Value) -> Result<SearchPage, JiraError> {
+    fn parse_search_page(
+        value: &serde_json::Value,
+    ) -> Result<SearchPage, JiraError> {
         #[derive(Deserialize)]
         struct RawPage {
             #[serde(rename = "startAt")]
@@ -950,8 +1109,8 @@ pub mod jira {
             key: Option<String>,
             name: Option<String>,
         }
-        let page: RawPage =
-            serde_json::from_value(value.clone()).map_err(|_| JiraError::new(JiraErrorKind::Server))?;
+        let page: RawPage = serde_json::from_value(value.clone())
+            .map_err(|_| JiraError::new(JiraErrorKind::Server))?;
         let issues = page
             .issues
             .unwrap_or_default()
@@ -972,15 +1131,22 @@ pub mod jira {
                     created: fields.created,
                     updated: fields.updated,
                     issue_type: fields.issuetype.and_then(|n| n.name),
-                    project_key: fields.project.as_ref().and_then(|p| p.key.clone()),
-                    project_name: fields.project.as_ref().and_then(|p| p.name.clone()),
+                    project_key: fields
+                        .project
+                        .as_ref()
+                        .and_then(|p| p.key.clone()),
+                    project_name: fields
+                        .project
+                        .as_ref()
+                        .and_then(|p| p.name.clone()),
                 }
             })
             .collect();
         Ok(SearchPage {
             total: page.total.unwrap_or(0).max(0) as u64,
             start_at: page.start_at.unwrap_or(0) as u32,
-            max_results: page.max_results.unwrap_or(MAX_SEARCH_RESULTS as u64) as u32,
+            max_results: page.max_results.unwrap_or(MAX_SEARCH_RESULTS as u64)
+                as u32,
             issues,
         })
     }
@@ -995,8 +1161,10 @@ pub mod jira {
         max_results: u32,
     ) -> Result<SearchPage, JiraError> {
         let pat = conn.pat()?;
-        let url = search_url(conn.base(), start_at, cap_max_results(max_results));
-        let value = get_json(client(), &url, &pat, Endpoint::Connection).await?;
+        let url =
+            search_url(conn.base(), start_at, cap_max_results(max_results));
+        let value =
+            get_json(client(), &url, &pat, Endpoint::Connection).await?;
         parse_search_page(&value)
     }
 
@@ -1009,7 +1177,9 @@ pub mod jira {
     /// Parse the `/field` response into the narrow picker projection (pure).
     /// Non-custom entries are dropped here; a response that is not an array
     /// is the unexpected-response `Server` error.
-    fn parse_field_defs(value: &serde_json::Value) -> Result<Vec<CustomFieldDef>, JiraError> {
+    fn parse_field_defs(
+        value: &serde_json::Value,
+    ) -> Result<Vec<CustomFieldDef>, JiraError> {
         let fields = value
             .as_array()
             .ok_or_else(|| JiraError::new(JiraErrorKind::Server))?;
@@ -1037,7 +1207,9 @@ pub mod jira {
                     custom_type: schema
                         .and_then(|s| s.get("custom"))
                         .and_then(|c| c.as_str())
-                        .or_else(|| f.get("customType").and_then(|c| c.as_str()))
+                        .or_else(|| {
+                            f.get("customType").and_then(|c| c.as_str())
+                        })
                         .map(str::to_string),
                 })
             })
@@ -1053,7 +1225,8 @@ pub mod jira {
     ) -> Result<Vec<CustomFieldDef>, JiraError> {
         let pat = conn.pat()?;
         let url = format!("{}/rest/api/{API_VERSION}/field", conn.base());
-        let value = get_json(client(), &url, &pat, Endpoint::Connection).await?;
+        let value =
+            get_json(client(), &url, &pat, Endpoint::Connection).await?;
         parse_field_defs(&value)
     }
 
@@ -1070,30 +1243,35 @@ pub mod jira {
     /// elements without a string `value` dropped → `SelectArray`. Null,
     /// numbers, booleans, user objects, `{from,to}` intervals and anything
     /// else yield None — skipped, silently.
-    fn tag_values(value: &serde_json::Value) -> Option<(FieldShape, Vec<String>)> {
+    fn tag_values(
+        value: &serde_json::Value,
+    ) -> Option<(FieldShape, Vec<String>)> {
         use serde_json::Value;
         match value {
-            Value::String(s) => tag_value(s).map(|t| (FieldShape::String, vec![t])),
-            Value::Object(o) => o
+            | Value::String(s) => {
+                tag_value(s).map(|t| (FieldShape::String, vec![t]))
+            },
+            | Value::Object(o) => o
                 .get("value")
                 .and_then(|v| v.as_str())
                 .and_then(tag_value)
                 .map(|t| (FieldShape::Select, vec![t])),
-            Value::Array(items) => {
+            | Value::Array(items) => {
                 let values: Vec<String> = items
                     .iter()
                     .filter_map(|item| match item {
-                        Value::String(s) => tag_value(s),
-                        Value::Object(o) => o
+                        | Value::String(s) => tag_value(s),
+                        | Value::Object(o) => o
                             .get("value")
                             .and_then(|v| v.as_str())
                             .and_then(tag_value),
-                        _ => None,
+                        | _ => None,
                     })
                     .collect();
-                (!values.is_empty()).then_some((FieldShape::SelectArray, values))
-            }
-            _ => None,
+                (!values.is_empty())
+                    .then_some((FieldShape::SelectArray, values))
+            },
+            | _ => None,
         }
     }
 
@@ -1103,7 +1281,8 @@ pub mod jira {
     /// structure of the value, never from the schema.
     fn excluded_by_schema(schema: Option<&serde_json::Value>) -> bool {
         let is_non_tag = |t: &str| matches!(t, "date" | "number" | "user");
-        let schema_type = schema.and_then(|s| s.get("type")).and_then(|t| t.as_str());
+        let schema_type =
+            schema.and_then(|s| s.get("type")).and_then(|t| t.as_str());
         schema_type.is_some_and(is_non_tag)
             || schema
                 .and_then(|s| s.get("items"))
@@ -1116,8 +1295,11 @@ pub mod jira {
     /// custom fields); null values and schema-excluded types drop out.
     /// Candidates come back in field-id order (serde_json maps iterate
     /// sorted, so the order is deterministic across runs).
-    fn parse_field_value_candidates(value: &serde_json::Value) -> Vec<FieldValueCandidate> {
-        let Some(fields) = value.get("fields").and_then(|f| f.as_object()) else {
+    fn parse_field_value_candidates(
+        value: &serde_json::Value,
+    ) -> Vec<FieldValueCandidate> {
+        let Some(fields) = value.get("fields").and_then(|f| f.as_object())
+        else {
             return Vec::new();
         };
         let names = value.get("names").and_then(|n| n.as_object());
@@ -1168,7 +1350,12 @@ pub mod jira {
     /// POST with Bearer PAT; `Ok(value)` on 2xx, `Err(JiraError)` mapped from
     /// the status code otherwise. Never inspects or reports the body of a
     /// failed response (no server payload, no token material).
-    async fn post_json(client: &reqwest::Client, url: &str, pat: &str, body: &serde_json::Value) -> Result<serde_json::Value, JiraError> {
+    async fn post_json(
+        client: &reqwest::Client,
+        url: &str,
+        pat: &str,
+        body: &serde_json::Value,
+    ) -> Result<serde_json::Value, JiraError> {
         let res = client
             .post(url)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {pat}"))
@@ -1188,7 +1375,12 @@ pub mod jira {
 
     /// PUT with Bearer PAT; `Ok(value)` on 2xx, mapped `Err` otherwise
     /// (worklog update — a 404 means the remote worklog is gone).
-    async fn put_json(client: &reqwest::Client, url: &str, pat: &str, body: &serde_json::Value) -> Result<serde_json::Value, JiraError> {
+    async fn put_json(
+        client: &reqwest::Client,
+        url: &str,
+        pat: &str,
+        body: &serde_json::Value,
+    ) -> Result<serde_json::Value, JiraError> {
         let res = client
             .put(url)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {pat}"))
@@ -1208,7 +1400,11 @@ pub mod jira {
     /// DELETE with Bearer PAT; success is a 204 without body, so there is
     /// nothing to parse (worklog remove — a 404 means the remote worklog is
     /// gone).
-    async fn delete_request(client: &reqwest::Client, url: &str, pat: &str) -> Result<(), JiraError> {
+    async fn delete_request(
+        client: &reqwest::Client,
+        url: &str,
+        pat: &str,
+    ) -> Result<(), JiraError> {
         let res = client
             .delete(url)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {pat}"))
@@ -1224,21 +1420,23 @@ pub mod jira {
     /// Parse the created-worklog response into its stored ids (pure).
     /// The POST body shape is verified against the live
     /// instance (design §2): `{"id": 377259, "issueId": 20013, ...}`.
-    fn parse_worklog(value: &serde_json::Value) -> Result<WorklogResult, JiraError> {
+    fn parse_worklog(
+        value: &serde_json::Value,
+    ) -> Result<WorklogResult, JiraError> {
         let id = value
             .get("id")
             .and_then(|v| match v {
-                serde_json::Value::String(s) => Some(s.clone()),
-                serde_json::Value::Number(n) => Some(n.to_string()),
-                _ => None,
+                | serde_json::Value::String(s) => Some(s.clone()),
+                | serde_json::Value::Number(n) => Some(n.to_string()),
+                | _ => None,
             })
             .ok_or_else(|| JiraError::new(JiraErrorKind::Server))?;
         let issue_id = value
             .get("issueId")
             .and_then(|v| match v {
-                serde_json::Value::String(s) => Some(s.clone()),
-                serde_json::Value::Number(n) => Some(n.to_string()),
-                _ => None,
+                | serde_json::Value::String(s) => Some(s.clone()),
+                | serde_json::Value::Number(n) => Some(n.to_string()),
+                | _ => None,
             })
             .unwrap_or_default();
         Ok(WorklogResult {
@@ -1397,8 +1595,13 @@ pub mod jira {
         };
         out.push(avatar_url.to_string());
         if let Some(id) = avatar_id(avatar_url) {
-            for entry in avatar_list.and_then(|l| l.as_array()).into_iter().flatten() {
-                let entry_id = entry.get("id").and_then(|v| v.as_i64()).map(|n| n.to_string());
+            for entry in
+                avatar_list.and_then(|l| l.as_array()).into_iter().flatten()
+            {
+                let entry_id = entry
+                    .get("id")
+                    .and_then(|v| v.as_i64())
+                    .map(|n| n.to_string());
                 if entry_id.as_deref() == Some(id.as_str()) {
                     if let Some(url) = avatar_entry_url(entry) {
                         out.push(url);
@@ -1412,7 +1615,11 @@ pub mod jira {
 
     /// GET image bytes with the Bearer PAT. A non-image success (login HTML,
     /// error pages) is a Server error — it must not be rendered.
-    async fn get_image(client: &reqwest::Client, url: &str, pat: &str) -> Result<String, JiraError> {
+    async fn get_image(
+        client: &reqwest::Client,
+        url: &str,
+        pat: &str,
+    ) -> Result<String, JiraError> {
         let res = client
             .get(url)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {pat}"))
@@ -1443,7 +1650,9 @@ pub mod jira {
     /// `Ok(None)` = no avatar on the profile (UI shows the initial-letter
     /// circle); a failed `/avatar` listing is not fatal — the direct URL may
     /// still work. PAT read from the keychain in Rust.
-    pub async fn get_avatar(conn: &Connection<'_>) -> Result<Option<String>, JiraError> {
+    pub async fn get_avatar(
+        conn: &Connection<'_>,
+    ) -> Result<Option<String>, JiraError> {
         let pat = conn.pat()?;
 
         let myself = get_json(
@@ -1470,8 +1679,8 @@ pub mod jira {
         for candidate in candidates {
             let url = resolve_avatar_url(conn.base(), &candidate);
             match get_image(client(), &url, &pat).await {
-                Ok(url) => return Ok(Some(url)),
-                Err(err) => last_err = Some(err),
+                | Ok(url) => return Ok(Some(url)),
+                | Err(err) => last_err = Some(err),
             }
         }
         Err(last_err.unwrap_or_else(|| JiraError::new(JiraErrorKind::Server)))
@@ -1506,7 +1715,9 @@ pub mod jira {
             ]
             .into_iter()
             .map(JiraError::new)
-            .map(|error| serde_json::to_value(error).expect("JiraError must serialize"))
+            .map(|error| {
+                serde_json::to_value(error).expect("JiraError must serialize")
+            })
             .collect()
         }
 
@@ -1670,7 +1881,11 @@ pub mod jira {
             }
 
             fn json(body: &str) -> Self {
-                Self::new(200, "application/json; charset=UTF-8", body.as_bytes())
+                Self::new(
+                    200,
+                    "application/json; charset=UTF-8",
+                    body.as_bytes(),
+                )
             }
 
             fn status(status: u16) -> Self {
@@ -1685,15 +1900,22 @@ pub mod jira {
             }
 
             fn bytes(&self) -> Vec<u8> {
-                let mut out =
-                    format!("HTTP/1.1 {} {}\r\n", self.status, reason(self.status)).into_bytes();
+                let mut out = format!(
+                    "HTTP/1.1 {} {}\r\n",
+                    self.status,
+                    reason(self.status)
+                )
+                .into_bytes();
                 if !self.content_type.is_empty() {
                     out.extend_from_slice(
-                        format!("Content-Type: {}\r\n", self.content_type).as_bytes(),
+                        format!("Content-Type: {}\r\n", self.content_type)
+                            .as_bytes(),
                     );
                 }
                 for (name, value) in &self.extra_headers {
-                    out.extend_from_slice(format!("{name}: {value}\r\n").as_bytes());
+                    out.extend_from_slice(
+                        format!("{name}: {value}\r\n").as_bytes(),
+                    );
                 }
                 out.extend_from_slice(
                     format!(
@@ -1709,15 +1931,15 @@ pub mod jira {
 
         fn reason(status: u16) -> &'static str {
             match status {
-                200 => "OK",
-                204 => "No Content",
-                302 => "Found",
-                401 => "Unauthorized",
-                403 => "Forbidden",
-                404 => "Not Found",
-                500 => "Internal Server Error",
-                503 => "Service Unavailable",
-                _ => "Status",
+                | 200 => "OK",
+                | 204 => "No Content",
+                | 302 => "Found",
+                | 401 => "Unauthorized",
+                | 403 => "Forbidden",
+                | 404 => "Not Found",
+                | 500 => "Internal Server Error",
+                | 503 => "Service Unavailable",
+                | _ => "Status",
             }
         }
 
@@ -1729,12 +1951,15 @@ pub mod jira {
         }
 
         type Received = Arc<Mutex<Vec<Request>>>;
-        type Routes = std::collections::HashMap<String, Arc<Mutex<Vec<Response>>>>;
+        type Routes =
+            std::collections::HashMap<String, Arc<Mutex<Vec<Response>>>>;
 
         fn serve(routes: Vec<(&str, Vec<Response>)>) -> (u16, Received) {
             let routes: Routes = routes
                 .into_iter()
-                .map(|(key, responses)| (key.to_string(), Arc::new(Mutex::new(responses))))
+                .map(|(key, responses)| {
+                    (key.to_string(), Arc::new(Mutex::new(responses)))
+                })
                 .collect();
             let received: Received = Arc::new(Mutex::new(Vec::new()));
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1745,13 +1970,19 @@ pub mod jira {
                     let Ok(stream) = result else { continue };
                     let routes = routes.clone();
                     let received = received_for_server.clone();
-                    thread::spawn(move || handle_conn(stream, &received, &routes));
+                    thread::spawn(move || {
+                        handle_conn(stream, &received, &routes)
+                    });
                 }
             });
             (port, received)
         }
 
-        fn handle_conn(mut stream: TcpStream, received: &Received, routes: &Routes) {
+        fn handle_conn(
+            mut stream: TcpStream,
+            received: &Received,
+            routes: &Routes,
+        ) {
             let Some(request) = read_request(&mut stream) else {
                 return;
             };
@@ -1786,14 +2017,17 @@ pub mod jira {
                     return None;
                 }
                 data.extend_from_slice(&buf[..n]);
-                if let Some(pos) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                if let Some(pos) =
+                    data.windows(4).position(|w| w == b"\r\n\r\n")
+                {
                     break pos + 4;
                 }
             };
-            let mut lines: Vec<String> = String::from_utf8_lossy(&data[..head_end])
-                .lines()
-                .map(str::to_owned)
-                .collect();
+            let mut lines: Vec<String> =
+                String::from_utf8_lossy(&data[..head_end])
+                    .lines()
+                    .map(str::to_owned)
+                    .collect();
             while lines.last().is_some_and(|l| l.is_empty()) {
                 lines.pop();
             }
@@ -1849,7 +2083,10 @@ pub mod jira {
         }
 
         fn conn(port: u16) -> Connection<'static> {
-            Connection::for_test(&format!("http://127.0.0.1:{port}"), "test-pat")
+            Connection::for_test(
+                &format!("http://127.0.0.1:{port}"),
+                "test-pat",
+            )
         }
 
         fn worklog_input(seconds: u64) -> WorklogInput {
@@ -1896,7 +2133,10 @@ pub mod jira {
                     "the PAT must be sent on the first hop"
                 );
                 assert!(
-                    !has_authorization(&headers_for(&target_received, "/target")),
+                    !has_authorization(&headers_for(
+                        &target_received,
+                        "/target"
+                    )),
                     "the PAT must NOT be forwarded across an origin change"
                 );
             }
@@ -1943,19 +2183,32 @@ pub mod jira {
                 Ok("https://x.atlassian.net")
             );
             // Plain HTTP and non-URLs are rejected before any network call.
-            for bad in ["http://jira.example.com", "jira.example.com", "", "   ", "https:", "ftp://x"] {
+            for bad in [
+                "http://jira.example.com",
+                "jira.example.com",
+                "",
+                "   ",
+                "https:",
+                "ftp://x",
+            ] {
                 let err = normalize_base(bad).unwrap_err();
-                assert_eq!(err.kind, JiraErrorKind::BadBase, "bad base: {bad:?}");
+                assert_eq!(
+                    err.kind,
+                    JiraErrorKind::BadBase,
+                    "bad base: {bad:?}"
+                );
             }
         }
 
         #[test]
-        fn an_unconfigured_instance_is_the_same_error_the_frontend_used_to_raise() {
+        fn an_unconfigured_instance_is_the_same_error_the_frontend_used_to_raise(
+        ) {
             // A missing row and a blank one both mean "no instance": the
             // static BadBase message the UI has always displayed.
             for stored in [None, Some(""), Some("   ")] {
-                let err = resolve_base(stored)
-                    .expect_err("an unconfigured instance must not resolve a base");
+                let err = resolve_base(stored).expect_err(
+                    "an unconfigured instance must not resolve a base",
+                );
                 assert_eq!(err.kind, JiraErrorKind::BadBase);
                 assert_eq!(err.message, "Base URL must start with https://");
             }
@@ -1975,7 +2228,8 @@ pub mod jira {
 
         #[test]
         fn the_base_is_read_from_the_settings_row_the_frontend_writes() {
-            let dir = std::env::temp_dir().join(format!("localtimer-jira-base-{}", std::process::id()));
+            let dir = std::env::temp_dir()
+                .join(format!("localtimer-jira-base-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let path = dir.join("settings.db");
             let conn = rusqlite::Connection::open(&path).unwrap();
@@ -2004,7 +2258,11 @@ pub mod jira {
 
         #[test]
         fn connection_resolves_the_base_once_and_keeps_the_service() {
-            let conn = Connection::new("com.localtimer.app", "  https://x.atlassian.net//  ").unwrap();
+            let conn = Connection::new(
+                "com.localtimer.app",
+                "  https://x.atlassian.net//  ",
+            )
+            .unwrap();
             assert_eq!(conn.service, "com.localtimer.app");
             assert_eq!(conn.base(), "https://x.atlassian.net");
         }
@@ -2013,9 +2271,12 @@ pub mod jira {
         fn connection_rejects_a_non_https_base_before_any_keychain_read() {
             // A rejected base never becomes a Connection, so no PAT can be
             // read (or sent) for it.
-            let err = Connection::new("com.localtimer.app", "http://jira.example.com")
-                .err()
-                .expect("a non-https base must not build a connection");
+            let err = Connection::new(
+                "com.localtimer.app",
+                "http://jira.example.com",
+            )
+            .err()
+            .expect("a non-https base must not build a connection");
             assert_eq!(err.kind, JiraErrorKind::BadBase);
         }
 
@@ -2033,7 +2294,9 @@ pub mod jira {
                 .split("generate_handler![")
                 .nth(1)
                 .and_then(|s| s.split(']').next())
-                .expect("main.rs must register commands with generate_handler!");
+                .expect(
+                    "main.rs must register commands with generate_handler!",
+                );
             let registered: Vec<&str> = handler
                 .split(',')
                 .map(str::trim)
@@ -2046,8 +2309,11 @@ pub mod jira {
 
             let perms_dir =
                 PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("permissions");
-            let mut allowed: std::collections::HashSet<String> = Default::default();
-            for entry in std::fs::read_dir(&perms_dir).expect("permissions/ directory") {
+            let mut allowed: std::collections::HashSet<String> =
+                Default::default();
+            for entry in
+                std::fs::read_dir(&perms_dir).expect("permissions/ directory")
+            {
                 let path = entry
                     .expect("readable permission entry")
                     .path()
@@ -2056,10 +2322,12 @@ pub mod jira {
                     continue;
                 }
                 let json: serde_json::Value = serde_json::from_str(
-                    &std::fs::read_to_string(&path).expect("readable permission json"),
+                    &std::fs::read_to_string(&path)
+                        .expect("readable permission json"),
                 )
                 .expect("valid permission json");
-                for perm in json["permission"].as_array().into_iter().flatten() {
+                for perm in json["permission"].as_array().into_iter().flatten()
+                {
                     for cmd in perm["commands"]["allow"]
                         .as_array()
                         .into_iter()
@@ -2110,7 +2378,9 @@ pub mod jira {
             assert_eq!(user.time_zone.as_deref(), Some("Europe/Berlin"));
             assert_eq!(
                 user.avatar_url.as_deref(),
-                Some("https://jira.example.com/secure/useravatar?size=x48&id=1")
+                Some(
+                    "https://jira.example.com/secure/useravatar?size=x48&id=1"
+                )
             );
 
             // A profile without avatarUrls (and most fields) still parses.
@@ -2157,14 +2427,20 @@ pub mod jira {
             // generic Server error.
             let (port, _received) = serve(vec![(
                 "GET /rest/api/2/myself",
-                vec![Response::new(200, "text/html; charset=utf-8", b"<html></html>")],
+                vec![Response::new(
+                    200,
+                    "text/html; charset=utf-8",
+                    b"<html></html>",
+                )],
             )]);
             let err = test_connection(&conn(port)).await.unwrap_err();
             assert_eq!(err.kind, JiraErrorKind::SessionExpired);
 
             // A 2xx body that is not the expected JSON shape is a Server error.
-            let (port, _received) =
-                serve(vec![("GET /rest/api/2/myself", vec![Response::json("\"just a string\"")])]);
+            let (port, _received) = serve(vec![(
+                "GET /rest/api/2/myself",
+                vec![Response::json("\"just a string\"")],
+            )]);
             assert_eq!(
                 test_connection(&conn(port)).await.unwrap_err().kind,
                 JiraErrorKind::Server
@@ -2199,9 +2475,13 @@ pub mod jira {
                     }"#,
                 )],
             )]);
-            let issue = validate_issue(&conn(port), "TPROJ-6023").await.unwrap();
+            let issue =
+                validate_issue(&conn(port), "TPROJ-6023").await.unwrap();
             assert_eq!(issue.key, "TPROJ-6023");
-            assert_eq!(issue.summary.as_deref(), Some("Scan migration rollout"));
+            assert_eq!(
+                issue.summary.as_deref(),
+                Some("Scan migration rollout")
+            );
             assert_eq!(issue.issue_type.as_deref(), Some("Task"));
             assert_eq!(issue.status.as_deref(), Some("To Do"));
             // The operation must hit the issue resource itself — a wrong URL
@@ -2240,7 +2520,9 @@ pub mod jira {
                 "POST /rest/api/2/issue/TPROJ-6023/worklog",
                 vec![
                     // The verified POST response (design §2): numeric id.
-                    Response::json(r#"{"id": 377259, "issueId": "20013", "timeSpentSeconds": 60, "started": "2026-02-10T09:00:00.000+0100"}"#),
+                    Response::json(
+                        r#"{"id": 377259, "issueId": "20013", "timeSpentSeconds": 60, "started": "2026-02-10T09:00:00.000+0100"}"#,
+                    ),
                     // Some DC builds serialize both ids as strings; both must
                     // land stored.
                     Response::json(r#"{"id": "4001", "issueId": "20013"}"#),
@@ -2252,11 +2534,15 @@ pub mod jira {
             )]);
             let c = conn(port);
 
-            let w = add_worklog(&c, "TPROJ-6023", &worklog_input(1500)).await.unwrap();
+            let w = add_worklog(&c, "TPROJ-6023", &worklog_input(1500))
+                .await
+                .unwrap();
             assert_eq!(w.worklog_id, "377259");
             assert_eq!(w.issue_id, "20013");
 
-            let w = add_worklog(&c, "TPROJ-6023", &worklog_input(1500)).await.unwrap();
+            let w = add_worklog(&c, "TPROJ-6023", &worklog_input(1500))
+                .await
+                .unwrap();
             assert_eq!(w.worklog_id, "4001");
             assert_eq!(w.issue_id, "20013");
 
@@ -2281,7 +2567,8 @@ pub mod jira {
                 "POST /rest/api/2/issue/TPROJ-6023/worklog HTTP/1.1"
             );
             assert_eq!(
-                serde_json::from_str::<serde_json::Value>(&recorded.body).unwrap(),
+                serde_json::from_str::<serde_json::Value>(&recorded.body)
+                    .unwrap(),
                 serde_json::json!({
                     "started": "2026-02-01T09:00:00+01:00",
                     "timeSpentSeconds": 1500,
@@ -2307,7 +2594,8 @@ pub mod jira {
                 .unwrap()
                 .iter()
                 .map(|r| {
-                    serde_json::from_str::<serde_json::Value>(&r.body).unwrap()["timeSpentSeconds"]
+                    serde_json::from_str::<serde_json::Value>(&r.body).unwrap()
+                        ["timeSpentSeconds"]
                         .as_u64()
                         .unwrap()
                 })
@@ -2316,7 +2604,8 @@ pub mod jira {
         }
 
         #[tokio::test]
-        async fn update_worklog_puts_the_worklog_id_url_and_maps_a_gone_worklog() {
+        async fn update_worklog_puts_the_worklog_id_url_and_maps_a_gone_worklog(
+        ) {
             let (port, received) = serve(vec![(
                 "PUT /rest/api/2/issue/TPROJ-6023/worklog/377259",
                 vec![Response::json("{}"), Response::status(404)],
@@ -2333,7 +2622,8 @@ pub mod jira {
             );
             // POST and PUT share the payload.
             assert_eq!(
-                serde_json::from_str::<serde_json::Value>(&recorded.body).unwrap(),
+                serde_json::from_str::<serde_json::Value>(&recorded.body)
+                    .unwrap(),
                 serde_json::json!({
                     "started": "2026-02-01T09:00:00+01:00",
                     "timeSpentSeconds": 1500,
@@ -2341,9 +2631,14 @@ pub mod jira {
                 })
             );
 
-            let err = update_worklog(&c, "TPROJ-6023", "377259", &worklog_input(1500))
-                .await
-                .unwrap_err();
+            let err = update_worklog(
+                &c,
+                "TPROJ-6023",
+                "377259",
+                &worklog_input(1500),
+            )
+            .await
+            .unwrap_err();
             assert_eq!(err.kind, JiraErrorKind::WorklogNotFound);
             assert_eq!(err.message, "Remote worklog no longer exists");
         }
@@ -2362,7 +2657,9 @@ pub mod jira {
                 "DELETE /rest/api/2/issue/TPROJ-6023/worklog/377259 HTTP/1.1"
             );
 
-            let err = delete_worklog(&c, "TPROJ-6023", "377259").await.unwrap_err();
+            let err = delete_worklog(&c, "TPROJ-6023", "377259")
+                .await
+                .unwrap_err();
             assert_eq!(err.kind, JiraErrorKind::WorklogNotFound);
             assert_eq!(err.message, "Remote worklog no longer exists");
         }
@@ -2407,11 +2704,20 @@ pub mod jira {
             assert_eq!(page.issues.len(), 2);
             let first = &page.issues[0];
             assert_eq!(first.key, "TPROJ-6023");
-            assert_eq!(first.summary.as_deref(), Some("Scan migration rollout"));
+            assert_eq!(
+                first.summary.as_deref(),
+                Some("Scan migration rollout")
+            );
             assert_eq!(first.status.as_deref(), Some("To Do"));
             assert_eq!(first.issue_type.as_deref(), Some("Task"));
-            assert_eq!(first.created.as_deref(), Some("2026-02-10T08:00:00.000+0100"));
-            assert_eq!(first.updated.as_deref(), Some("2026-02-10T09:00:00.000+0100"));
+            assert_eq!(
+                first.created.as_deref(),
+                Some("2026-02-10T08:00:00.000+0100")
+            );
+            assert_eq!(
+                first.updated.as_deref(),
+                Some("2026-02-10T09:00:00.000+0100")
+            );
             assert_eq!(first.project_key.as_deref(), Some("TPROJ"));
             assert_eq!(first.project_name.as_deref(), Some("Timer Project"));
             // Sparse fields stay null — the UI must tolerate that.
@@ -2502,7 +2808,10 @@ pub mod jira {
             // Non-custom fields never cross the boundary, and the request
             // hits /field itself (no `type=custom` query parameter — the
             // filter lives in Rust).
-            assert_eq!(request_lines(&received)[0], "GET /rest/api/2/field HTTP/1.1");
+            assert_eq!(
+                request_lines(&received)[0],
+                "GET /rest/api/2/field HTTP/1.1"
+            );
 
             assert_eq!(
                 list_custom_fields(&c).await.unwrap_err().kind,
@@ -2511,7 +2820,8 @@ pub mod jira {
         }
 
         #[tokio::test]
-        async fn discover_field_values_classifies_structurally_and_gates_by_schema() {
+        async fn discover_field_values_classifies_structurally_and_gates_by_schema(
+        ) {
             let (port, received) = serve(vec![(
                 "GET /rest/api/2/issue/TPROJ-6023",
                 vec![
@@ -2556,34 +2866,38 @@ pub mod jira {
             )]);
             let c = conn(port);
 
-            let candidates = discover_field_values(&c, "TPROJ-6023").await.unwrap();
+            let candidates =
+                discover_field_values(&c, "TPROJ-6023").await.unwrap();
             // Order is the (deterministic) field-id order — serde_json maps
             // iterate sorted.
-            assert_eq!(candidates, vec![
-                // A `disabled` option keeps its value; an element without a
-                // string `value` is dropped, silently.
-                FieldValueCandidate {
-                    field_id: "customfield_uuuuu".to_string(),
-                    field_name: Some("Mixed options".to_string()),
-                    field_type: Some("array".to_string()),
-                    shape: FieldShape::SelectArray,
-                    values: vec!["gamma".to_string()],
-                },
-                FieldValueCandidate {
-                    field_id: "customfield_xxxxx".to_string(),
-                    field_name: Some("Booking code".to_string()),
-                    field_type: Some("option".to_string()),
-                    shape: FieldShape::Select,
-                    values: vec!["RT-0001".to_string()],
-                },
-                FieldValueCandidate {
-                    field_id: "customfield_yyyyy".to_string(),
-                    field_name: Some("Labels".to_string()),
-                    field_type: Some("array".to_string()),
-                    shape: FieldShape::SelectArray,
-                    values: vec!["alpha".to_string(), "beta".to_string()],
-                },
-            ]);
+            assert_eq!(
+                candidates,
+                vec![
+                    // A `disabled` option keeps its value; an element without a
+                    // string `value` is dropped, silently.
+                    FieldValueCandidate {
+                        field_id: "customfield_uuuuu".to_string(),
+                        field_name: Some("Mixed options".to_string()),
+                        field_type: Some("array".to_string()),
+                        shape: FieldShape::SelectArray,
+                        values: vec!["gamma".to_string()],
+                    },
+                    FieldValueCandidate {
+                        field_id: "customfield_xxxxx".to_string(),
+                        field_name: Some("Booking code".to_string()),
+                        field_type: Some("option".to_string()),
+                        shape: FieldShape::Select,
+                        values: vec!["RT-0001".to_string()],
+                    },
+                    FieldValueCandidate {
+                        field_id: "customfield_yyyyy".to_string(),
+                        field_name: Some("Labels".to_string()),
+                        field_type: Some("array".to_string()),
+                        shape: FieldShape::SelectArray,
+                        values: vec!["alpha".to_string(), "beta".to_string()],
+                    },
+                ]
+            );
             // The gate (date/user) and the structure (null, object without
             // `value`) drop the rest — schema alone never classifies. The
             // request carries ids, names, types and values in one call.
@@ -2592,9 +2906,13 @@ pub mod jira {
                 "GET /rest/api/2/issue/TPROJ-6023?fields=*all&expand=schema,names HTTP/1.1"
             );
 
-            assert!(discover_field_values(&c, "TPROJ-6023").await.unwrap().is_empty());
+            assert!(discover_field_values(&c, "TPROJ-6023")
+                .await
+                .unwrap()
+                .is_empty());
 
-            let err = discover_field_values(&c, "TPROJ-6023").await.unwrap_err();
+            let err =
+                discover_field_values(&c, "TPROJ-6023").await.unwrap_err();
             assert_eq!(err.kind, JiraErrorKind::IssueNotFound);
             assert_eq!(err.message, "Issue not found or no access");
         }
@@ -2606,9 +2924,13 @@ pub mod jira {
                 vec![
                     // API v3 may report total: -1 (unknown); we must not
                     // surface it.
-                    Response::json(r#"{"startAt": 0, "maxResults": 50, "total": -1, "issues": []}"#),
+                    Response::json(
+                        r#"{"startAt": 0, "maxResults": 50, "total": -1, "issues": []}"#,
+                    ),
                     // An empty result is a zero page.
-                    Response::json(r#"{"startAt": 0, "maxResults": 100, "total": 0, "issues": []}"#),
+                    Response::json(
+                        r#"{"startAt": 0, "maxResults": 100, "total": 0, "issues": []}"#,
+                    ),
                     // issues defaults to empty, so a bare object is a zero page.
                     Response::json(r#"{"noIssuesHere": true}"#),
                     // A structurally wrong response is a Server error.
@@ -2648,7 +2970,10 @@ pub mod jira {
                         r#"{"name": "jdoe", "avatarUrls": {"48x48": "/secure/useravatar?size=x48&id=1"}}"#,
                     )],
                 ),
-                ("GET /secure/useravatar", vec![Response::new(200, "image/png", &PNG)]),
+                (
+                    "GET /secure/useravatar",
+                    vec![Response::new(200, "image/png", &PNG)],
+                ),
             ]);
 
             assert_eq!(
@@ -2657,7 +2982,10 @@ pub mod jira {
             );
 
             let lines = received.lock().unwrap();
-            assert_eq!(lines[2].lines[0], "GET /secure/useravatar?size=x48&id=1 HTTP/1.1");
+            assert_eq!(
+                lines[2].lines[0],
+                "GET /secure/useravatar?size=x48&id=1 HTTP/1.1"
+            );
             assert!(
                 lines.iter().all(|r| has_authorization(&r.lines)),
                 "the PAT must ride on every avatar fetch"
@@ -2686,7 +3014,9 @@ pub mod jira {
                             ]"#,
                         ),
                         // An entry with only the avatar link falls back to it.
-                        Response::json(r#"[{ "id": 42, "links": { "avatar": "/avatars/images/42" } }]"#),
+                        Response::json(
+                            r#"[{ "id": 42, "links": { "avatar": "/avatars/images/42" } }]"#,
+                        ),
                         // A matching entry without links contributes nothing.
                         Response::json(r#"[{ "id": 42 }]"#),
                     ],
@@ -2696,21 +3026,25 @@ pub mod jira {
                     "GET /avatars/thumbnails/42/48",
                     vec![Response::new(200, "image/jpeg", &[0xFF, 0xD8, 0xFF])],
                 ),
-                ("GET /avatars/images/42", vec![Response::new(200, "image/png", &PNG)]),
+                (
+                    "GET /avatars/images/42",
+                    vec![Response::new(200, "image/png", &PNG)],
+                ),
             ]);
             let c = conn(port);
 
             // Run 1: the profile URL fails; the matching entry's 48px
             // thumbnail is fetched instead.
-            assert!(
-                get_avatar(&c)
-                    .await
-                    .unwrap()
-                    .unwrap()
-                    .starts_with("data:image/jpeg;base64,")
-            );
+            assert!(get_avatar(&c)
+                .await
+                .unwrap()
+                .unwrap()
+                .starts_with("data:image/jpeg;base64,"));
             // Run 2: no thumbnail on the entry — the avatar link is used.
-            assert_eq!(get_avatar(&c).await.unwrap().as_deref(), Some(PNG_DATA_URL));
+            assert_eq!(
+                get_avatar(&c).await.unwrap().as_deref(),
+                Some(PNG_DATA_URL)
+            );
             // Run 3: nothing but the (404ing) profile URL to try — a 404 on
             // the connection endpoints is an unexpected response.
             assert_eq!(
@@ -2720,8 +3054,12 @@ pub mod jira {
 
             let lines = request_lines(&received);
             assert!(lines.contains(&"GET /secure/useravatar?ownerId=JIRAUSER12345&avatarId=42 HTTP/1.1".to_string()));
-            assert!(lines.contains(&"GET /avatars/thumbnails/42/48 HTTP/1.1".to_string()));
-            assert!(lines.contains(&"GET /avatars/images/42 HTTP/1.1".to_string()));
+            assert!(lines.contains(
+                &"GET /avatars/thumbnails/42/48 HTTP/1.1".to_string()
+            ));
+            assert!(
+                lines.contains(&"GET /avatars/images/42 HTTP/1.1".to_string())
+            );
         }
 
         #[tokio::test]
@@ -2735,9 +3073,19 @@ pub mod jira {
                 ),
                 // A login/portal page standing in for the avatar must not be
                 // rendered.
-                ("GET /secure/useravatar", vec![Response::new(200, "text/html; charset=utf-8", b"<html></html>")]),
+                (
+                    "GET /secure/useravatar",
+                    vec![Response::new(
+                        200,
+                        "text/html; charset=utf-8",
+                        b"<html></html>",
+                    )],
+                ),
             ]);
-            assert_eq!(get_avatar(&conn(port)).await.unwrap_err().kind, JiraErrorKind::Server);
+            assert_eq!(
+                get_avatar(&conn(port)).await.unwrap_err().kind,
+                JiraErrorKind::Server
+            );
         }
 
         #[tokio::test]

@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "permission": [
+    {
+      "identifier": "schema-diagnosis",
+      "description": "Reads the migration journal of the app's database read-only, to tell a database from a newer build apart from an unreadable one. Applies, marks and reorders no migration.",
+      "commands": { "allow": ["schema_diagnosis"] }
+    }
+  ]
+}

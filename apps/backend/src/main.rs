@@ -5,20 +5,26 @@ use tauri::{
     image::Image,
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle,
-    Manager,
-    RunEvent,
-    Theme,
-    WebviewUrl,
-    WebviewWindowBuilder,
-    Window,
-    WindowEvent,
+    AppHandle, Manager, RunEvent, Theme, WebviewUrl, WebviewWindowBuilder,
+    Window, WindowEvent,
 };
 
 #[tauri::command]
 fn db_name() -> String {
     localtimer::db::name().to_string()
 }
+// The downgrade diagnosis: the migration journal of the app's database file,
+// read read-only. Only the boot-failure path calls it (a healthy boot pays
+// nothing), and the version comparison stays in Rust, where schema::MIGRATIONS
+// is the one copy of the known maximum.
+#[tauri::command]
+fn schema_diagnosis(
+    app: AppHandle,
+) -> Result<localtimer::schema::SchemaReport, String> {
+    let path = localtimer::db::path(&app).map_err(|e| e.to_string())?;
+    localtimer::schema::diagnosis(&path)
+}
+
 /// Version + build metadata for the About pane. The version comes from
 /// tauri.conf.json (single source of truth); build number, date and commit
 /// are baked in by build.rs (CI may override them via env vars).
@@ -140,7 +146,9 @@ fn jira_delete_pat(app: AppHandle) -> Result<(), String> {
 // never crosses the command boundary. Errors are structured (JiraError)
 // so the settings pane can map 401/403/network per the design.
 #[tauri::command]
-async fn jira_test_connection(app: AppHandle) -> Result<localtimer::jira::JiraUser, localtimer::jira::JiraError> {
+async fn jira_test_connection(
+    app: AppHandle,
+) -> Result<localtimer::jira::JiraUser, localtimer::jira::JiraError> {
     localtimer::jira::test_connection(&localtimer::jira::connect(&app)?).await
 }
 
@@ -150,7 +158,8 @@ async fn jira_validate_issue(
     app: AppHandle,
     key: String,
 ) -> Result<localtimer::jira::IssueSummary, localtimer::jira::JiraError> {
-    localtimer::jira::validate_issue(&localtimer::jira::connect(&app)?, &key).await
+    localtimer::jira::validate_issue(&localtimer::jira::connect(&app)?, &key)
+        .await
 }
 // GET /rest/api/2/search for the issues assigned to the connected user
 // (jql = assignee = currentUser() ORDER BY updated DESC, maxResults capped
@@ -161,7 +170,12 @@ async fn jira_search_issues(
     start_at: u32,
     max_results: u32,
 ) -> Result<localtimer::jira::SearchPage, localtimer::jira::JiraError> {
-    localtimer::jira::search_issues(&localtimer::jira::connect(&app)?, start_at, max_results).await
+    localtimer::jira::search_issues(
+        &localtimer::jira::connect(&app)?,
+        start_at,
+        max_results,
+    )
+    .await
 }
 
 // GET /rest/api/2/field — the instance-wide custom field list (the tag-source
@@ -172,8 +186,10 @@ async fn jira_search_issues(
 #[tauri::command]
 async fn jira_list_custom_fields(
     app: AppHandle,
-) -> Result<Vec<localtimer::jira::CustomFieldDef>, localtimer::jira::JiraError> {
-    localtimer::jira::list_custom_fields(&localtimer::jira::connect(&app)?).await
+) -> Result<Vec<localtimer::jira::CustomFieldDef>, localtimer::jira::JiraError>
+{
+    localtimer::jira::list_custom_fields(&localtimer::jira::connect(&app)?)
+        .await
 }
 
 // GET /rest/api/2/issue/{key}?fields=*all&expand=schema,names — per-field tag
@@ -185,8 +201,15 @@ async fn jira_list_custom_fields(
 async fn jira_discover_field_values(
     app: AppHandle,
     key: String,
-) -> Result<Vec<localtimer::jira::FieldValueCandidate>, localtimer::jira::JiraError> {
-    localtimer::jira::discover_field_values(&localtimer::jira::connect(&app)?, &key).await
+) -> Result<
+    Vec<localtimer::jira::FieldValueCandidate>,
+    localtimer::jira::JiraError,
+> {
+    localtimer::jira::discover_field_values(
+        &localtimer::jira::connect(&app)?,
+        &key,
+    )
+    .await
 }
 
 // POST /rest/api/2/issue/{key}/worklog — the manual sync (ticket 03). The
@@ -199,7 +222,12 @@ async fn jira_add_worklog(
     key: String,
     worklog: localtimer::jira::WorklogInput,
 ) -> Result<localtimer::jira::WorklogResult, localtimer::jira::JiraError> {
-    localtimer::jira::add_worklog(&localtimer::jira::connect(&app)?, &key, &worklog).await
+    localtimer::jira::add_worklog(
+        &localtimer::jira::connect(&app)?,
+        &key,
+        &worklog,
+    )
+    .await
 }
 
 // PUT /rest/api/2/issue/{key}/worklog/{id} — the re-sync after an entry edit
@@ -230,7 +258,12 @@ async fn jira_delete_worklog(
     key: String,
     worklog_id: String,
 ) -> Result<(), localtimer::jira::JiraError> {
-    localtimer::jira::delete_worklog(&localtimer::jira::connect(&app)?, &key, &worklog_id).await
+    localtimer::jira::delete_worklog(
+        &localtimer::jira::connect(&app)?,
+        &key,
+        &worklog_id,
+    )
+    .await
 }
 
 // The connected user's avatar as a data URL. Fetched in Rust with the Bearer
@@ -238,7 +271,9 @@ async fn jira_delete_worklog(
 // answer its session-less request with a placeholder image, HTTP 200).
 // None = no avatar on the profile (UI falls back to initials).
 #[tauri::command]
-async fn jira_get_avatar(app: AppHandle) -> Result<Option<String>, localtimer::jira::JiraError> {
+async fn jira_get_avatar(
+    app: AppHandle,
+) -> Result<Option<String>, localtimer::jira::JiraError> {
     localtimer::jira::get_avatar(&localtimer::jira::connect(&app)?).await
 }
 
@@ -265,9 +300,7 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
     let handle = window.clone();
     window.on_window_event(move |event| {
         match event {
-            | WindowEvent::CloseRequested {
-                api, ..
-            } => {
+            | WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 if cfg!(target_os = "macos") {
                     // macOS: hide — re-showing a hidden window is safe, and the
@@ -376,11 +409,23 @@ fn main() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
-            db_name, app_meta, db_transaction, export_csv, jira_save_pat, jira_pat_status,
+            db_name,
+            app_meta,
+            db_transaction,
+            export_csv,
+            schema_diagnosis,
+            jira_save_pat,
+            jira_pat_status,
             jira_delete_pat,
-            jira_test_connection, jira_validate_issue, jira_search_issues,
-            jira_list_custom_fields, jira_discover_field_values,
-            jira_add_worklog, jira_update_worklog, jira_delete_worklog, jira_get_avatar
+            jira_test_connection,
+            jira_validate_issue,
+            jira_search_issues,
+            jira_list_custom_fields,
+            jira_discover_field_values,
+            jira_add_worklog,
+            jira_update_worklog,
+            jira_delete_worklog,
+            jira_get_avatar
         ])
         .setup(|app| {
             create_main_window(app.handle())?;
@@ -410,18 +455,12 @@ fn main() {
         // Dock click with no visible window (we hid it on close)
         // → show/focus it, restoring standard macOS dock semantics.
         #[cfg(target_os = "macos")]
-        | RunEvent::Reopen {
-            ..
-        } => {
+        | RunEvent::Reopen { .. } => {
             if let Err(e) = create_main_window(_app) {
                 eprintln!("failed to reopen window: {e}");
             }
         },
-        | RunEvent::ExitRequested {
-            api,
-            code,
-            ..
-        } if code.is_none() => {
+        | RunEvent::ExitRequested { api, code, .. } if code.is_none() => {
             // Implicit exit (last window destroyed) must not kill the app —
             // it lives in the tray; only programmatic app.exit() quits.
             api.prevent_exit();

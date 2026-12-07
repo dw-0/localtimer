@@ -30,6 +30,32 @@ export interface Executor {
 export const EXECUTOR = new InjectionToken<Executor>("Localtimer Executor");
 
 /**
+ * The Rust side's verdict on a database file's migration journal
+ * (`localtimer::schema::SchemaReport`). `state` is "fresh" when no migration
+ * ever ran, "upToDate" when this build knows every applied version, and
+ * "newerThanThisBuild" when the journal holds a version it does not — a
+ * database written by a newer Localtimer, whose data is intact.
+ */
+export interface SchemaDiagnosis {
+  state: "fresh" | "upToDate" | "newerThanThisBuild";
+  version: number;
+  known: number;
+}
+
+/**
+ * The journal probe, for the boot-failure path only: a healthy boot must not
+ * pay for it. Null when the probe itself cannot read the file — an
+ * unclassifiable failure keeps the generic "database unavailable" message.
+ */
+export async function probeSchemaDiagnosis(): Promise<SchemaDiagnosis | null> {
+  try {
+    return await invoke<SchemaDiagnosis>("schema_diagnosis");
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Production executor over plugin-sql. The Rust side picks the database file
  * (app.dev.db for `tauri dev` builds, app.db in release) and reports it via
  * the `db-name` command, so the frontend, preload and migrations can never

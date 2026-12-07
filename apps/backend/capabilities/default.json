@@ -10,6 +10,7 @@
     "db-name",
     "app-meta",
     "db-transaction",
+    "schema-diagnosis",
     "jira",
     "export-csv",
     "shell:allow-open"
