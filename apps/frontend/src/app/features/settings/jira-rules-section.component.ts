@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucidePlus, lucideTriangleAlert, lucideX } from "@ng-icons/lucide";
+import { lucidePlus, lucideTrash2, lucideTriangleAlert, lucideX } from "@ng-icons/lucide";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmCheckbox } from "@spartan-ng/helm/checkbox";
 import {
@@ -65,7 +65,9 @@ function isTagShape(field: CustomFieldDef): boolean {
     HlmCollapsibleTrigger,
     HlmLabel,
   ],
-  providers: [provideIcons({ lucidePlus, lucideTriangleAlert, lucideX })],
+  providers: [
+    provideIcons({ lucidePlus, lucideTrash2, lucideTriangleAlert, lucideX }),
+  ],
   templateUrl: "./jira-rules-section.component.html",
 })
 export class JiraRulesSection {
