@@ -1,0 +1,233 @@
+<div class="flex flex-col gap-1">
+  <span hlmLabel>Rules</span>
+  <p class="-mt-1 text-xs text-muted-foreground">
+    Ordne einem Jira-Projektkey ein App-Projekt und Tag-Quellenfelder zu.
+  </p>
+</div>
+
+@if (loading()) {
+  <p class="text-xs text-muted-foreground">Loading…</p>
+} @else if (drafts().length === 0) {
+  <div class="flex min-w-0 flex-col gap-2 rounded-md border border-dashed p-3">
+    <p class="text-xs text-muted-foreground">
+      Noch keine Regel – lege eine an, um den Tickets eines Jira-Projekts
+      automatisch ein App-Projekt und Tags zuzuweisen.
+    </p>
+    <button
+      hlmBtn
+      variant="outline"
+      size="sm"
+      class="self-start"
+      (click)="add()">
+      <ng-icon name="lucidePlus" /> Add rule
+    </button>
+  </div>
+} @else {
+  <div class="grid grid-cols-[8rem_minmax(0,1fr)] gap-3">
+    <!-- Master list: one row per project key -->
+    <div class="flex min-w-0 flex-col gap-1">
+      @for (draft of drafts(); track $index; let i = $index) {
+        <button
+          type="button"
+          class="flex min-w-0 flex-col items-start gap-0.5 rounded-md border px-2 py-1.5 text-left"
+          [class]="
+            selected() === i ? 'border-primary bg-primary/5' : 'hover:bg-muted'
+          "
+          (click)="select(i)">
+          <span class="flex w-full items-center gap-1">
+            <span
+              class="min-w-0 flex-1 truncate font-mono text-xs font-semibold">
+              {{ draft.projectKey === "" ? "(new)" : draft.projectKey }}
+            </span>
+            @if (isInvalid(draft)) {
+              <ng-icon
+                name="lucideTriangleAlert"
+                class="size-3 shrink-0 text-destructive"
+                aria-label="Invalid rule" />
+            }
+          </span>
+          <span class="w-full truncate text-[11px] text-muted-foreground">
+            {{ targetOf(draft)?.name ?? "no app project" }}
+          </span>
+        </button>
+      }
+      <button
+        hlmBtn
+        variant="ghost"
+        size="sm"
+        class="justify-start text-xs text-muted-foreground"
+        (click)="add()">
+        <ng-icon name="lucidePlus" /> Add
+      </button>
+    </div>
+
+    <!-- Detail editor -->
+    @if (selectedDraft(); as draft) {
+      @let i = selected()!;
+      <div class="flex min-w-0 flex-col gap-3 rounded-md border p-3">
+        @if (isInvalid(draft)) {
+          <p
+            class="flex items-start gap-1.5 rounded-md bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
+            <ng-icon
+              name="lucideTriangleAlert"
+              class="mt-0.5 size-3.5 shrink-0" />
+            Diese Regel ist deaktiviert – das App-Projekt existiert nicht mehr.
+            Sie bleibt erhalten, bis ein neues Projekt gewählt wird.
+          </p>
+        }
+
+        <div class="flex flex-col gap-1">
+          <span hlmLabel>Jira project key</span>
+          <input
+            type="text"
+            class="h-8 rounded-md border bg-background px-2 font-mono text-sm uppercase"
+            aria-label="Jira project key"
+            autocomplete="off"
+            autocorrect="off"
+            spellcheck="false"
+            placeholder="PROJECTKEY"
+            [value]="draft.projectKey"
+            (input)="onKeyInput(i, $any($event.target).value)"
+            (blur)="onKeyBlur(i)" />
+          @if (duplicateKey() !== null) {
+            <p class="text-xs text-destructive">
+              A rule for this project key already exists.
+            </p>
+          }
+        </div>
+
+        <div class="flex flex-col gap-1">
+          <span hlmLabel>App project</span>
+          <select
+            class="h-8 rounded-md border bg-background px-2 text-sm"
+            aria-label="App project"
+            [value]="draft.projectId ?? ''"
+            (change)="onProjectChange(i, $any($event.target).value)">
+            <option [value]="''" [selected]="draft.projectId === null">
+              Choose…
+            </option>
+            @for (p of projectsList(); track p.id) {
+              <option [value]="p.id" [selected]="draft.projectId === p.id">
+                {{ p.name }}
+              </option>
+            }
+          </select>
+        </div>
+
+        <div class="flex flex-col gap-1.5">
+          <div class="flex items-center gap-2">
+            <span hlmLabel>Tag sources</span>
+            <span class="text-[11px] text-muted-foreground">optional</span>
+          </div>
+          @if (draft.tagSources.length > 0) {
+            <div class="flex flex-wrap gap-1">
+              @for (source of draft.tagSources; track source) {
+                <span
+                  class="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
+                  {{ fieldLabel(source) }}
+                  <span class="font-mono text-[10px] opacity-70">{{
+                    source
+                  }}</span>
+                  <button
+                    type="button"
+                    class="hover:opacity-70"
+                    [attr.aria-label]="'Remove ' + source"
+                    (click)="removeSource(i, source)">
+                    <ng-icon name="lucideX" class="size-3" />
+                  </button>
+                </span>
+              }
+            </div>
+          }
+
+          <!-- Long field lists live in a collapsible, filtered picker -->
+          <div
+            hlmCollapsible
+            [expanded]="pickerOpen()"
+            (expandedChange)="pickerOpen.set($event)">
+            <button
+              hlmBtn
+              variant="outline"
+              size="sm"
+              hlmCollapsibleTrigger
+              class="justify-start"
+              type="button">
+              <ng-icon name="lucidePlus" />
+              {{ pickerOpen() ? "Hide fields" : "Add tag source" }}
+              <span class="text-muted-foreground">({{ fields().length }})</span>
+            </button>
+            <div hlmCollapsibleContent>
+              <div class="flex flex-col gap-1 pt-1">
+                <input
+                  type="text"
+                  class="h-8 rounded-md border bg-background px-2 text-sm"
+                  aria-label="Filter fields"
+                  autocomplete="off"
+                  autocorrect="off"
+                  spellcheck="false"
+                  placeholder="Filter…"
+                  [value]="fieldFilter()"
+                  (input)="onFilterInput($event)" />
+                <div
+                  class="flex max-h-40 flex-col gap-1 overflow-y-auto rounded-md bg-muted/50 p-1.5">
+                  @for (field of visibleFields(); track field.id) {
+                    <label
+                      class="flex cursor-pointer items-start gap-2 text-xs"
+                      [attr.for]="tagSourceId(field.id)">
+                      <hlm-checkbox
+                        [inputId]="tagSourceId(field.id)"
+                        [checked]="draft.tagSources.includes(field.id)"
+                        [ariaLabel]="field.name"
+                        (checkedChange)="toggleSource(i, field.id)" />
+                      <span class="min-w-0">
+                        <span class="font-medium">{{ field.name }}</span>
+                        <span
+                          class="font-mono text-[10px] text-muted-foreground">
+                          {{ field.id }}
+                        </span>
+                        @let sample = examples()[field.id];
+                        @if (sample; as sampleValues) {
+                          <span class="block truncate text-muted-foreground">
+                            {{ sampleValues.join(" · ") }}
+                          </span>
+                        }
+                      </span>
+                    </label>
+                  } @empty {
+                    <p class="text-[11px] text-muted-foreground">
+                      {{
+                        fields().length === 0
+                          ? "Keine Felder gefunden – Jira-Verbindung prüfen."
+                          : "No field matches."
+                      }}
+                    </p>
+                  }
+                </div>
+                @if (hiddenFieldCount() > 0) {
+                  <p class="text-[11px] text-muted-foreground">
+                    {{ hiddenFieldCount() }} instance fields hidden by the shape
+                    gate.
+                  </p>
+                }
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button
+          hlmBtn
+          variant="ghost"
+          size="sm"
+          class="self-start text-muted-foreground"
+          (click)="remove(i)">
+          <ng-icon name="lucideX" /> Delete rule
+        </button>
+      </div>
+    } @else {
+      <div
+        class="flex min-w-0 items-center justify-center rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+        Select a rule to edit it.
+      </div>
+    }
+  </div>
+}

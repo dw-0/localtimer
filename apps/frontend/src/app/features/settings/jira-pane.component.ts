@@ -4,9 +4,11 @@ import { lucidePlugZap, lucideUnplug } from "@ng-icons/lucide";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmCheckbox } from "@spartan-ng/helm/checkbox";
 import { HlmLabel } from "@spartan-ng/helm/label";
+import { HlmSeparator } from "@spartan-ng/helm/separator";
 import { Timer } from "../timer/timer";
 import { AppSettings } from "./app-settings";
 import { JiraConnection } from "./jira-connection";
+import { JiraRulesSection } from "./jira-rules-section.component";
 
 /**
  * The settings dialog's Jira pane: the Jira Mode gate, the instance base and
@@ -17,7 +19,14 @@ import { JiraConnection } from "./jira-connection";
 @Component({
   selector: "app-jira-pane",
   host: { class: "flex min-w-0 flex-col gap-4" },
-  imports: [NgIcon, HlmButton, HlmCheckbox, HlmLabel],
+  imports: [
+    NgIcon,
+    HlmButton,
+    HlmCheckbox,
+    HlmLabel,
+    HlmSeparator,
+    JiraRulesSection,
+  ],
   providers: [provideIcons({ lucidePlugZap, lucideUnplug })],
   templateUrl: "./jira-pane.component.html",
 })

@@ -107,4 +107,9 @@
       </div>
     }
   </div>
+
+  @if (s.jiraMode()) {
+    <hlm-separator />
+    <app-jira-rules-section />
+  }
 }

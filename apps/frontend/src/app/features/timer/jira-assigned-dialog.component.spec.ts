@@ -124,7 +124,7 @@ describe("JiraAssignedDialog", () => {
     cta.click();
     expect(close).toHaveBeenCalled();
     expect(open).toHaveBeenCalledWith(SettingsDialog, {
-      contentClass: "sm:w-[32.5rem] sm:max-w-[32.5rem]",
+      contentClass: "sm:w-[46rem] sm:max-w-[46rem]",
     });
   });
 

@@ -215,7 +215,7 @@ export class JiraAssignedDialog {
   openSettings(): void {
     this.ref.close(null);
     this.dialog.open(SettingsDialog, {
-      contentClass: "sm:w-[32.5rem] sm:max-w-[32.5rem]",
+      contentClass: "sm:w-[46rem] sm:max-w-[46rem]",
     });
   }
 
