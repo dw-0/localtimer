@@ -1,13 +1,13 @@
 import { Injectable, inject } from "@angular/core";
+import { type TimeEntry } from "./domain";
 import type { BatchStatement } from "./executor";
 import { EXECUTOR } from "./executor";
-import { type TimeEntry } from "./domain";
+import { normalizeJiraKey } from "./jira-key";
 import {
   type CustomFieldDef,
   type FieldValueCandidate,
   JiraService,
 } from "./jira.service";
-import { normalizeJiraKey } from "./jira-key";
 import {
   type JiraRule,
   readJiraRules,
@@ -64,10 +64,7 @@ export interface RuleApplySummary {
 }
 
 /** An apply that changed nothing, with the reason. */
-function skipped(
-  reason: RuleApplySkip,
-  ruleKey?: string,
-): RuleApplySummary {
+function skipped(reason: RuleApplySkip, ruleKey?: string): RuleApplySummary {
   return {
     applied: false,
     ruleKey,
@@ -196,6 +193,11 @@ export class JiraRulesService {
     return pending;
   }
 
+  /** Drops the cached value fetch for one key (a suspicious/partial response). */
+  dropCachedFieldValues(key: string): void {
+    this.values.delete(key);
+  }
+
   /** Drops both session caches (after a connection change, e.g.). */
   clearCaches(): void {
     this.fields = null;
@@ -271,7 +273,10 @@ export class JiraRulesService {
       });
     }
     if (statements.length === 0) {
-      return { ...skipped("noChanges", rule.projectKey), tagsNoop: resolved.noop };
+      return {
+        ...skipped("noChanges", rule.projectKey),
+        tagsNoop: resolved.noop,
+      };
     }
     await this.exec.transaction(statements);
     return {
@@ -309,7 +314,11 @@ export class JiraRulesService {
       } else if (heldIds.has(existing.id)) {
         noop.push(existing.label);
       } else {
-        added.push({ label: existing.label, id: existing.id, sourceField: null });
+        added.push({
+          label: existing.label,
+          id: existing.id,
+          sourceField: null,
+        });
       }
     }
     return { added, noop };

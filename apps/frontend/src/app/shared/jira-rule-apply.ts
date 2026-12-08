@@ -1,11 +1,11 @@
 import { inject, Injectable } from "@angular/core";
 import { type TimeEntry } from "../../data/domain";
+import { normalizeJiraKey } from "../../data/jira-key";
 import {
   extractTagValuesWithSource,
   JiraRulesService,
   type RuleApplySummary,
 } from "../../data/jira-rules.service";
-import { normalizeJiraKey } from "../../data/jira-key";
 import { type RunningEntry } from "../../data/session.service";
 import { TagsService } from "../../data/tags.service";
 import { TimeStore } from "../../data/time-store";
@@ -78,10 +78,18 @@ export class JiraRuleApplyService {
     if (key === null) return null;
     const rule = await this.rules.matchRule(key);
     if (rule === null) return null;
-    const values = extractTagValuesWithSource(
-      await this.rules.discoverFieldValues(key),
-      rule,
-    );
+    const candidates = await this.rules.discoverFieldValues(key);
+    // A response that contains none of the rule's source fields is suspicious
+    // (a field renamed/hidden on the Jira side, or a partial response): drop
+    // the session cache so the next start retries fresh, instead of silently
+    // applying a project-only rule for the rest of the session.
+    if (
+      rule.tagSources.length > 0 &&
+      !candidates.some((c) => rule.tagSources.includes(c.fieldId))
+    ) {
+      this.rules.dropCachedFieldValues(key);
+    }
+    const values = extractTagValuesWithSource(candidates, rule);
     // additive: what the run already carries is a clean noop, its spelling stays
     const held = new Set(entry.tagIds);
     const seen = new Set(
@@ -116,14 +124,16 @@ function silentSkip(reason: RuleApplySummary["reason"]): RuleApplySummary {
 /**
  * Fire-and-forget timer-start apply: resolves the rule and hands the result to
  * `onApplied`, which promotes it onto the run and re-persists the session row.
- * Never blocks or fails the start; a failure toasts once.
+ * Never blocks or fails the start; a failure toasts once. The returned promise
+ * settles when the apply settles (never rejects) — the timer's stop() awaits
+ * it, so a quick stop cannot silently drop the result.
  */
 export function applyRulesOnTimerStart(
   apply: JiraRuleApplyService,
   entry: RunningEntry,
   onApplied: (result: RunRuleResult) => void,
-): void {
-  void apply
+): Promise<void> {
+  return apply
     .resolveStartingRun(entry)
     .then((result) => {
       if (result !== null) onApplied(result);

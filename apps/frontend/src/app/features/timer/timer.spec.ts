@@ -4,9 +4,9 @@ import { TimeEntry } from "../../../data/domain";
 import { EXECUTOR } from "../../../data/executor";
 import { RunningEntry, SessionService } from "../../../data/session.service";
 import { TimeStore } from "../../../data/time-store";
+import { JiraRuleApplyService } from "../../shared/jira-rule-apply";
 import { describeSuggestions } from "./description-suggestions";
 import { TIMER_CLOCK, Timer } from "./timer";
-import { JiraRuleApplyService } from "../../shared/jira-rule-apply";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const p2 = (n: number) => String(n).padStart(2, "0");
@@ -110,6 +110,43 @@ describe("Timer (the running-entry machine)", () => {
     expect(rows).toEqual([{ jira_key: "abc-123" }]);
   });
 
+  it("setJiraKey while running: a new key identity fires the rules; the same normalized identity does not re-fire", async () => {
+    // a run started without a key, then keyed mid-run, applies the rules too
+    const apply = { resolveStartingRun: jest.fn() };
+    apply.resolveStartingRun.mockResolvedValue({ projectId: 7, tagIds: [5] });
+    await TestBed.configureTestingModule({
+      providers: [
+        { provide: EXECUTOR, useValue: new NodeSqliteExecutor() },
+        { provide: JiraRuleApplyService, useValue: apply },
+      ],
+    }).compileComponents();
+    const exec = TestBed.inject(EXECUTOR) as NodeSqliteExecutor;
+    const timer = TestBed.inject(Timer);
+    await exec.execute("INSERT INTO projects (id, name) VALUES (7, 'Target')");
+    await exec.execute(
+      "INSERT INTO tags (id, label, color) VALUES (5, 'Sprint 1', NULL)",
+    );
+
+    await timer.start("focus", [], null); // keyless start: no apply
+    expect(apply.resolveStartingRun).not.toHaveBeenCalled();
+
+    timer.setJiraKey("nope"); // invalid: no apply, the key still edits
+    expect(apply.resolveStartingRun).not.toHaveBeenCalled();
+    expect(timer.running()?.jiraKey).toBe("nope");
+
+    timer.setJiraKey("abc-12"); // lowercase input: valid identity ABC-12
+    await flush();
+    expect(apply.resolveStartingRun).toHaveBeenCalledTimes(1);
+    expect(timer.running()).toMatchObject({ projectId: 7, tagIds: [5] });
+
+    timer.setJiraKey("ABC-12"); // the same normalized identity: no second apply
+    await flush();
+    expect(apply.resolveStartingRun).toHaveBeenCalledTimes(1);
+
+    timer.stop();
+    await flush();
+  });
+
   it("start with a jira key: a picked suggestion's key rides onto the new run", async () => {
     const { timer } = await setup();
     await timer.start("focus", [], null, "ABC-12");
@@ -154,15 +191,58 @@ describe("Timer (the running-entry machine)", () => {
     await flush();
     // the entry the run writes carries the applied project and tag
     expect(
-      await exec.select(
-        "SELECT project_id AS projectId FROM time_entries",
-      ),
+      await exec.select("SELECT project_id AS projectId FROM time_entries"),
     ).toEqual([{ projectId: 7 }]);
+    expect(await exec.select("SELECT tag_id AS tagId FROM entry_tags")).toEqual(
+      [{ tagId: 5 }],
+    );
+  });
+
+  it("stop while the rule apply is still in flight: the quick stop still lands the rule's project/tags on the entry", async () => {
+    // regression: the apply starts fire-and-forget; stopping before the Jira
+    // fetch resolves must not silently drop the rule result
+    let resolveApply!: (r: { projectId: number; tagIds: number[] }) => void;
+    const apply = {
+      resolveStartingRun: jest.fn(
+        () =>
+          new Promise<{ projectId: number; tagIds: number[] }>((res) => {
+            resolveApply = res;
+          }),
+      ),
+    };
+    await TestBed.configureTestingModule({
+      providers: [
+        { provide: EXECUTOR, useValue: new NodeSqliteExecutor() },
+        { provide: JiraRuleApplyService, useValue: apply },
+      ],
+    }).compileComponents();
+    const exec = TestBed.inject(EXECUTOR) as NodeSqliteExecutor;
+    const timer = TestBed.inject(Timer);
+    await exec.execute("INSERT INTO projects (id, name) VALUES (7, 'Target')");
+    await exec.execute(
+      "INSERT INTO tags (id, label, color) VALUES (5, 'Sprint 1', NULL)",
+    );
+
+    await timer.start("focus", [], null, "ABC-12");
+    const stopped = timer.stop(); // the run stops while the apply is still pending
+    expect(timer.running()).toBeNull();
+
+    resolveApply({ projectId: 7, tagIds: [5] }); // Jira responds after the stop
+    await stopped;
+    await wait(50); // the entry write and the session clear
+
+    expect(
+      await exec.select("SELECT project_id AS projectId FROM time_entries"),
+    ).toEqual([{ projectId: 7 }]);
+    expect(await exec.select("SELECT tag_id AS tagId FROM entry_tags")).toEqual(
+      [{ tagId: 5 }],
+    );
+    // the late apply must not resurrect a phantom session row
     expect(
       await exec.select(
-        "SELECT tag_id AS tagId FROM entry_tags",
+        "SELECT COUNT(*) AS c FROM running_session WHERE singleton = 1",
       ),
-    ).toEqual([{ tagId: 5 }]);
+    ).toEqual([{ c: 0 }]);
   });
 
   it("stop: the running entry's key lands on the entry UPPERCASE-normalized, an invalid key is discarded", async () => {

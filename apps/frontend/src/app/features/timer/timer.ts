@@ -6,6 +6,7 @@ import {
   signal,
 } from "@angular/core";
 import { EntriesService } from "../../../data/entries.service";
+import { normalizeJiraKey } from "../../../data/jira-key";
 import { RunningEntry, SessionService } from "../../../data/session.service";
 import { TimeStore } from "../../../data/time-store";
 import { toLocalIso } from "../../core/time";
@@ -42,6 +43,11 @@ const emptyDraft = (): Draft => ({
 /** One run, one token: the entry stop() writes carries it as idempotency key. */
 const newRunToken = (): string => crypto.randomUUID();
 
+/** How long stop() waits for an in-flight rule apply before writing the entry
+ *  without its result — bounded so a hung Jira call cannot block the ledger
+ *  write (and a restart via start()-while-running) indefinitely. */
+const RULE_APPLY_SETTLE_MS = 5_000;
+
 /**
  * The timer machine: the running entry and the idle draft ("what the next
  * entry will be"). start() with no args promotes the draft; the universal
@@ -76,6 +82,20 @@ export class Timer {
    * An overlapping start bumps it, superseding the in-flight one.
    */
   private startGeneration = 0;
+
+  /**
+   * The most recent run's rule apply and its result. stop() awaits the former
+   * before writing the ledger entry — a quick stop must not silently drop the
+   * result — and merges the latter into the entry write, keyed by the run
+   * token, even when the promotion onto `running` was skipped.
+   */
+  private ruleApplyWork: Promise<void> | null = null;
+  private ruleResult: { token: string; result: RunRuleResult } | null = null;
+  /** The key identity the run's rules last applied for: a mid-run key edit to
+   *  the same (normalized) identity does not re-fire the apply. */
+  private ruleAppliedKey: { token: string; key: string } | null = null;
+  /** The latest session save, so stop() can order the clear after it. */
+  private persistWork: Promise<void> | null = null;
 
   readonly running = signal<RunningEntry | null>(null);
   /** ms since start; 0 when idle */
@@ -190,11 +210,18 @@ export class Timer {
     this.running.set(null);
     this.elapsed.set(0);
 
+    // A rule apply may still be in flight (it starts fire-and-forget on start).
+    // Wait for it so a quick stop does not silently drop the result: the apply
+    // never rejects (its failure toasts), and its remembered result is merged
+    // into the entry written below.
+    const settleRules = this.ruleApplyWork
+      ? settleRuleApply(this.ruleApplyWork)
+      : Promise.resolve();
     let source: RunningEntry = r;
     // The session row is the source of truth — start() wrote it before the
     // run went live; the in-memory copy is the fallback if the read fails.
-    return this.session
-      .get()
+    return settleRules
+      .then(() => this.session.get())
       .then((row) => {
         if (row) source = row;
       })
@@ -210,12 +237,17 @@ export class Timer {
           0,
           Math.round((this.now() - source.startedAt) / 1000),
         );
+        // The rule's result rides onto the entry even when the session row was
+        // read before the apply's late persist landed (or the promotion was
+        // skipped because this stop already cleared the run).
+        const applied =
+          this.ruleResult?.token === r.token ? this.ruleResult.result : null;
         return this.entries.create({
           description: source.description,
           startedAt: toLocalIso(new Date(source.startedAt)),
           duration,
-          projectId: source.projectId,
-          tagIds: source.tagIds,
+          projectId: applied ? applied.projectId : source.projectId,
+          tagIds: applied ? applied.tagIds : source.tagIds,
           jiraKey: source.jiraKey,
           idempotencyKey: source.token || null,
         });
@@ -224,6 +256,9 @@ export class Timer {
         // The session row stays the source of truth until the entry write has
         // landed; on create failure it survives so a restart restores instead
         // of silently losing the session (user can stop again).
+        // A rule-apply persist fired just before the stop must land before the
+        // clear, or the clear could win and leave a phantom session row.
+        await this.persistWork;
         await this.session.clear();
         await this.store.refresh();
       })
@@ -327,6 +362,19 @@ export class Timer {
     const next = { ...r, jiraKey: v };
     this.running.set(next);
     this.persist(next);
+    // Identity changed mid-run: fire the rules for the new key too — the same
+    // fire-and-forget path start() uses, so the project/tags show on the run.
+    // Deduped per normalized identity; invalid or empty keys fire nothing (the
+    // start-time gate is silent about those too).
+    const identity = normalizeJiraKey(v);
+    if (identity === null) return;
+    if (
+      this.ruleAppliedKey?.token === r.token &&
+      this.ruleAppliedKey.key === identity
+    ) {
+      return;
+    }
+    this.applyRulesToRun(next, this.startGeneration);
   }
 
   /**
@@ -347,13 +395,23 @@ export class Timer {
   /**
    * Applies the Jira rules to a starting run (fire-and-forget). The applied
    * project/tags are promoted onto the run and re-persisted, so the session row
-   * a restart restores carries them and stop() writes them onto the entry.
+   * a restart restores carries them and stop() writes them onto the entry. The
+   * result is remembered per run token even when the promotion is skipped (run
+   * stopped first): stop() merges it into the entry it writes.
    */
   private applyRulesToRun(entry: RunningEntry, generation: number): void {
-    applyRulesOnTimerStart(
+    this.ruleApplyWork = applyRulesOnTimerStart(
       this.ruleApply,
       entry,
       (result: RunRuleResult) => {
+        // remembered for stop()'s entry write, whatever happens to the run
+        this.ruleResult = { token: entry.token, result };
+        // the run's rules have now applied for this key identity: a later edit
+        // to the same one must not re-fire
+        const identity = normalizeJiraKey(entry.jiraKey);
+        if (identity !== null) {
+          this.ruleAppliedKey = { token: entry.token, key: identity };
+        }
         const running = this.running();
         if (running?.token !== entry.token) return;
         if (this.startGeneration !== generation) return;
@@ -381,13 +439,29 @@ export class Timer {
   }
 
   private persist(entry: RunningEntry): void {
-    void this.session
-      .save(entry)
-      .catch((err: unknown) =>
-        console.error(
-          "Failed to save the running session; a restart will not restore it",
-          err,
-        ),
+    this.persistWork = this.session.save(entry).catch((err: unknown) => {
+      console.error(
+        "Failed to save the running session; a restart will not restore it",
+        err,
       );
+    });
   }
+}
+
+/**
+ * Waits for a rule apply to settle, bounded: the apply never rejects (its
+ * failure toasts), but a hung Jira call must not block stop()'s ledger write —
+ * after `RULE_APPLY_SETTLE_MS` the wait gives up and the entry is written
+ * without the rule's result (the old behavior).
+ */
+function settleRuleApply(work: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  return Promise.race([
+    work.catch(() => undefined),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, RULE_APPLY_SETTLE_MS);
+    }),
+  ]).finally(() => {
+    if (timer !== null) clearTimeout(timer);
+  });
 }
