@@ -7,6 +7,7 @@ import {
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
+  lucideArrowUpCircle,
   lucideCalendar,
   lucideDatabase,
   lucideInfo,
@@ -21,6 +22,7 @@ import {
   HlmDialogTitle,
 } from "@spartan-ng/helm/dialog";
 import { HlmSeparator } from "@spartan-ng/helm/separator";
+import { UpdateService } from "../../../data/update.service";
 import { AboutPane } from "./about-pane.component";
 import { AppearancePane } from "./appearance-pane.component";
 import { DataPane } from "./data-pane.component";
@@ -77,6 +79,7 @@ function readLastPane(): PaneKey {
   host: { class: "min-w-0" },
   providers: [
     provideIcons({
+      lucideArrowUpCircle,
       lucideCalendar,
       lucideDatabase,
       lucideInfo,
@@ -113,6 +116,8 @@ export class SettingsDialog {
   >();
 
   readonly sections = SECTIONS;
+  /** Drives the dot on the About nav row (see the template). */
+  readonly updates = inject(UpdateService);
   /**
    * The width lives on the dialog *content* element (the shell owns the box),
    * so it is set as an inline style on that ancestor whenever the pane

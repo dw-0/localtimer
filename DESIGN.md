@@ -47,7 +47,8 @@ elevated block (`border-b`); the ledger fills the rest and scrolls on its own.
 
 **Header row 1** — the **Week/Month total toggle** left (two-dot period
 stepper + `Week total: hh:mm:ss`; clicking swaps week/month); **Projects**,
-**Tags**, **Settings** ghost buttons right.
+**Tags**, **Settings** ghost buttons right. The Settings cog carries an accent
+dot at its top-left when a newer release exists (see [Updates](#updates)).
 
 **Header row 2 — the timer, always the hero:**
 
@@ -117,7 +118,9 @@ is remembered in settings.
   (System/Light/Dark), accent as a 2×2 grid of named cards (swatch, label,
   check on the active one), and a **Data** section with CSV
   **Export**/**Import**. Theme and accent persist in the `settings` table and
-  apply via `data-*` on `<html>`.
+  apply via `data-*` on `<html>`. The nav also carries an **About** pane
+  (version, build stamp) and, when an update exists, the accent marker on that
+  row — see [Updates](#updates).
 - **Projects / Tags** — shared reference manager, one component for both
   kinds (variant B "list + inspector"): left pane = live search box, Create
   row, and the list (dot, name, usage count, two-step delete icon); right
@@ -130,6 +133,22 @@ is remembered in settings.
   picker, tag picker; the end-of-entry ("Today · 12:35") is displayed.
 - **Group edit** — description, project, tags, applied to every entry of the
   group.
+
+## Updates
+
+There is **no updater**: an update is a download link and nothing more.
+`UpdateService` reads the GitHub releases feed once per launch and, when a
+published release is newer than the running build, marks two places — the
+Settings cog (accent dot, top-left) and the settings nav's **About** row (small
+accent `ArrowUpCircle` at the row's right edge). The **About** pane then shows
+an accent-tinted banner: "Version X is available", the publish date, and a
+**Download** button opening the release page in the system browser. The
+markers stay lit after About is opened; there is no "seen" state.
+
+The feed excludes drafts and takes the newest release **by version**, not by
+publish date — `/releases/latest` drops prereleases, and the app ships a beta
+track. Version comparison is semver-ish: `0.2.0-beta.10` outranks
+`0.2.0-beta.2`, and a release outranks the prerelease of the same number.
 
 ## Color
 
@@ -145,9 +164,9 @@ is remembered in settings.
   defaults.
 
 **Accents** — functional, not decorative: running clock, Start button, focus
-ring, total toggle dots. Switched via `data-accent` on `<html>` (persisted like
-theme); Ember equals the base palette, the others are `[data-accent=…]`
-override blocks:
+ring, total toggle dots, update markers. Switched via `data-accent` on
+`<html>` (persisted like theme); Ember equals the base palette, the others are
+`[data-accent=…]` override blocks:
 
 | Key | Feel | dark `--primary` | light `--primary` |
 | --- | --- | --- | --- |
@@ -180,6 +199,9 @@ override blocks:
 - Visible focus ring in the accent (`--ring` mirrors `--primary`).
 - Start = accent, Stop = `destructive` (red); the pulse dot is a non-text
   affordance paired with the ticking clock.
+- The update markers are non-text affordances (dot, icon) paired with the
+  banner's sentence in the About pane; the marked nav row keeps its label as
+  the accessible name.
 
 ## Not yet done
 

@@ -27,6 +27,16 @@
           (click)="setPane(sec.key)">
           <ng-icon [name]="sec.icon" />
           {{ sec.label }}
+          @if (sec.key === "about" && updates.update()) {
+            <!-- Upgrade marker for the pane holding the "new version
+                 available" row. Uncoloured stroke would read as decoration;
+                 the accent says "something is waiting in here". No text: the
+                 row label is the accessible name. -->
+            <ng-icon
+              name="lucideArrowUpCircle"
+              class="ms-auto size-4 text-primary"
+            />
+          }
         </button>
       }
     </nav>

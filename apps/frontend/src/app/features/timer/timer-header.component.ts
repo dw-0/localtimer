@@ -33,6 +33,7 @@ import { isValidJiraKey } from "../../../data/jira-key";
 import { JiraKeyField } from "../../../data/jira-key-field";
 import { JiraService, type AssignedIssue } from "../../../data/jira.service";
 import { TimeStore, type TotalView } from "../../../data/time-store";
+import { UpdateService } from "../../../data/update.service";
 import {
   dayOf,
   durationHms,
@@ -107,6 +108,7 @@ export class TimerHeader {
   private readonly dialog = inject(HlmDialogService);
   private readonly settings = inject(AppSettings);
   private readonly jira = inject(JiraService);
+  readonly updates = inject(UpdateService);
 
   /** Start-time editor overlaying the running clock. */
   @ViewChild("startInput") private startInput?: ElementRef<HTMLInputElement>;
