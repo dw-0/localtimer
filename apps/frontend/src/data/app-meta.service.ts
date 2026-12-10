@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal } from "@angular/core";
+import { Injectable, computed, signal } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
 import { safeRun } from "../app/shared/errors";
 
@@ -18,7 +18,7 @@ export class AppMetaService {
   readonly version = computed(() => this.meta()?.version ?? "");
   /** `1.1.0-beta.1` → `beta`; null for plain release versions. */
   readonly preRelease = computed(() => {
-    const m = this.version().match(/-(alpha|beta|rc)(\.\d+)?$/);
+    const m = /-(alpha|beta|rc)(\.\d+)?$/.exec(this.version());
     return m ? m[1] : null;
   });
 

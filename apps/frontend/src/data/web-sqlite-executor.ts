@@ -32,20 +32,22 @@ async function loadMigrations(): Promise<string[]> {
   );
 }
 
-type SqlJsStatement = {
+interface SqlJsStatement {
   bind(params: unknown[]): boolean;
   step(): boolean;
   get(): unknown[];
   getAsObject(): Record<string, unknown>;
   free(): boolean;
-};
-type SqlJsDatabase = {
+}
+interface SqlJsDatabase {
   exec(sql: string): unknown[];
   run(sql: string, params?: unknown[]): void;
   export(): Uint8Array;
   prepare(sql: string): SqlJsStatement;
-};
-type SqlJsApi = { Database: new (data?: Uint8Array) => SqlJsDatabase };
+}
+interface SqlJsApi {
+  Database: new (data?: Uint8Array) => SqlJsDatabase;
+}
 
 type InitSqlJs = (cfg: {
   locateFile: (f: string) => string;
@@ -57,33 +59,29 @@ function getInitSqlJs(): InitSqlJs | undefined {
 
 let sqlJsPromise: Promise<SqlJsApi> | null = null;
 function loadSqlJs(): Promise<SqlJsApi> {
-  if (!sqlJsPromise) {
-    // sql-wasm.js is a UMD build (no ES default export), so it is loaded as a
-    // classic script that exposes `initSqlJs` on window.
-    sqlJsPromise = new Promise((resolve, reject) => {
-      const start = (init: InitSqlJs) =>
-        resolve(init({ locateFile: (f) => `${SQLJS_WASM_DIR}${f}` }));
-      const existing = getInitSqlJs();
-      if (existing) {
-        start(existing);
+  // sql-wasm.js is a UMD build (no ES default export), so it is loaded as a
+  // classic script that exposes `initSqlJs` on window.
+  return (sqlJsPromise ??= new Promise((resolve, reject) => {
+    const start = (init: InitSqlJs) =>
+      resolve(init({ locateFile: (f) => `${SQLJS_WASM_DIR}${f}` }));
+    const existing = getInitSqlJs();
+    if (existing) {
+      start(existing);
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = SQLJS_URL;
+    script.onload = () => {
+      const ready = getInitSqlJs();
+      if (!ready) {
+        reject(new Error("sql.js loaded but initSqlJs is missing"));
         return;
       }
-      const script = document.createElement("script");
-      script.src = SQLJS_URL;
-      script.onload = () => {
-        const ready = getInitSqlJs();
-        if (!ready) {
-          reject(new Error("sql.js loaded but initSqlJs is missing"));
-          return;
-        }
-        start(ready);
-      };
-      script.onerror = () =>
-        reject(new Error("failed to load sql.js from CDN"));
-      document.head.appendChild(script);
-    });
-  }
-  return sqlJsPromise;
+      start(ready);
+    };
+    script.onerror = () => reject(new Error("failed to load sql.js from CDN"));
+    document.head.appendChild(script);
+  }));
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {
