@@ -1,0 +1,89 @@
+name: release
+
+# Tag-driven: merge dev into master, `git tag -a v0.1.1`, push the tag. Two
+# things are checked below before anything builds: the tag sits on a master
+# commit, and it equals the version tools/version.mjs single-sources.
+#
+# GitHub cannot filter tags by branch — `on: push: tags:` fires for a tag on any
+# ref — so "only from master" has to be a step, not a filter.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # NSIS only: the MSI installer costs a WiX build and buys nothing on
+          # a per-user install with no signing.
+          - os: windows-latest
+            args: --bundles nsis
+          # deb, rpm and appimage — the config's `targets: all` default.
+          - os: ubuntu-latest
+            args: ""
+          # macos-latest is arm64, so this is the Apple Silicon build.
+          - os: macos-latest
+            args: --target aarch64-apple-darwin
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # the guard below tests whether the tagged commit is on master
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: install linux system dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: the tag must be a master commit at the version the app reports
+        run: |
+          git fetch --no-tags origin master
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "::error::${GITHUB_REF_NAME} points at $(git rev-parse --short "$GITHUB_SHA"), which master does not contain — merge it into master and tag there"
+            exit 1
+          fi
+          node tools/version.mjs --check
+          version="$(node tools/version.mjs)"
+          if [ "v$version" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match app version $version"
+            exit 1
+          fi
+
+      # Unsigned on every platform: no certificates, no updater, no signing keys.
+      # Windows answers SmartScreen, macOS Gatekeeper and Linux package managers
+      # with a warning; the release notes say what to click through.
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Localtimer v__VERSION__
+          generateReleaseNotes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          uploadUpdaterJson: false
+          args: --config apps/backend/tauri.conf.json ${{ matrix.args }}
