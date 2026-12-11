@@ -27,31 +27,40 @@ async function setup(clock?: () => number) {
 
 describe("Timer (the running-entry machine)", () => {
   it("start: running set, elapsed 0, then ticks while running; no ticks when idle", async () => {
-    const { timer } = await setup();
+    // Deterministic: fake timers fire the 500 ms self-tick on command and an
+    // injected clock supplies `now`, so elapsed is exact instead of racing the
+    // wall clock (a ~1 ms CI clock skew used to make the self-tick read 499).
+    jest.useFakeTimers();
+    try {
+      let now = 1_700_000_000_000;
+      const { timer } = await setup(() => now);
 
-    expect(timer.elapsed()).toBe(0);
-    timer.tick(); // idle: no-op
-    expect(timer.elapsed()).toBe(0);
+      expect(timer.elapsed()).toBe(0);
+      timer.tick(); // idle: no-op
+      expect(timer.elapsed()).toBe(0);
 
-    await timer.start("focus", [1, 2], 3);
-    expect(timer.running()).toEqual({
-      description: "focus",
-      startedAt: expect.any(Number),
-      projectId: 3,
-      tagIds: [1, 2],
-      token: expect.any(String),
-      jiraKey: "",
-    });
-    expect(timer.elapsed()).toBe(0);
+      await timer.start("focus", [1, 2], 3);
+      expect(timer.running()).toEqual({
+        description: "focus",
+        startedAt: expect.any(Number),
+        projectId: 3,
+        tagIds: [1, 2],
+        token: expect.any(String),
+        jiraKey: "",
+      });
+      expect(timer.elapsed()).toBe(0);
 
-    await timer.start("second", [], null); // running: stops "focus", starts "second"
-    await wait(50); // the stop→start handoff is async (entry write + session clear)
-    expect(timer.running()?.description).toBe("second");
+      await timer.start("second", [], null); // running: stops "focus", starts "second"
+      expect(timer.running()?.description).toBe("second");
 
-    await wait(650); // the machine self-ticks every 500 ms
-    expect(timer.elapsed()).toBeGreaterThanOrEqual(500);
-    timer.stop(); // clears the interval, so the test leaves no open timer
-    await flush();
+      now += 500; // one tick period on the injected clock …
+      jest.advanceTimersByTime(500); // … fires the machine's 500 ms self-tick
+      expect(timer.elapsed()).toBe(500);
+
+      await timer.stop(); // clears the interval and settles the entry write
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("stop: exact seconds persisted, running null, store refreshed, no live tick left", async () => {
