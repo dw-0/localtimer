@@ -1,12 +1,15 @@
 // Page init script that makes a plain browser look like a Tauri webview.
-// @tauri-apps/api core reads window.__TAURI_INTERNALS__ at call time, and
-// plugin-sql (the only Tauri API the app uses at boot) only ever invokes
-// plugin:sql|load/select/execute/close — so this is the full surface the app
-// needs to run its real data path against the SQL shim.
+// @tauri-apps/api core reads window.__TAURI_INTERNALS__ at call time, and the
+// app's boot-time surface is plugin:sql|load/select/execute/close plus the
+// db_name/db_transaction/app_meta commands — this covers all of them so the
+// frontend runs its real data path against the SQL shim.
 export const tauriInitScript = (shimUrl: string): string => `
   window.__TAURI_INTERNALS__ = {
     invoke: async (cmd, args = {}) => {
       if (cmd === "db_name") return "app.db";
+      // About-pane metadata; a browser build has no build metadata to report.
+      if (cmd === "app_meta")
+        return { version: "0.0.0-e2e", build: null, build_date: null, commit: null };
       // The Rust batch command: one connection, one transaction.
       if (cmd === "db_transaction") {
         const res = await fetch(${JSON.stringify(shimUrl + "/transaction")}, {
