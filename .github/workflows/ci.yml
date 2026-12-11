@@ -36,6 +36,10 @@ jobs:
       # rust-toolchain.toml pins the toolchain; rustup picks it up from there.
       - uses: dtolnay/rust-toolchain@stable
 
+      # cargo runs against the pinned toolchain, so clippy must be installed
+      # there too — the action above only sets up `stable`.
+      - run: rustup component add clippy
+
       - uses: Swatinem/rust-cache@v2
 
       - run: pnpm install --frozen-lockfile
