@@ -34,8 +34,9 @@ export const READERS = {
     return m[1];
   },
   "Cargo.lock": (text) => {
+    // \r?\n — windows checkouts arrive with CRLF line endings
     const m = text.match(
-      /\[\[package\]\]\nname = "localtimer"\nversion = "([^"]+)"/,
+      /\[\[package\]\]\r?\nname = "localtimer"\r?\nversion = "([^"]+)"/,
     );
     if (!m) throw new Error("no localtimer package in Cargo.lock");
     return m[1];
@@ -56,7 +57,7 @@ const WRITERS = {
   "Cargo.lock": (text, v) =>
     replaceOnce(
       text,
-      /(\[\[package\]\]\nname = "localtimer"\nversion = )"[^"]+"/,
+      /(\[\[package\]\]\r?\nname = "localtimer"\r?\nversion = )"[^"]+"/,
       `$1"${v}"`,
     ),
   "package.json": (text, v) =>

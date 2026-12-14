@@ -107,3 +107,16 @@ test("writeVersion() rejects anything that is not a version", () => {
   const dir = fixture(clean);
   assert.throws(() => writeVersion("beta", dir), /not a semver version/);
 });
+
+test("CRLF checkouts (windows runners) read and write too", () => {
+  const crlf = Object.fromEntries(
+    Object.entries(clean).map(([file, text]) => [
+      file,
+      text.replaceAll("\n", "\r\n"),
+    ]),
+  );
+  const dir = fixture(crlf);
+  assert.deepEqual(drift(dir), []);
+  writeVersion("2.0.0-rc.1", dir);
+  assert.deepEqual(drift(dir), []);
+});
