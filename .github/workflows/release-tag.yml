@@ -26,6 +26,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+          # v5 caches the package-manager store by default; pnpm is not
+          # installed on these runners and these workflows never run it
+          package-manager-cache: false
 
       - name: tag master and trigger the release build
         env:
