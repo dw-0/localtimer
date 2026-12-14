@@ -1,0 +1,51 @@
+name: release tag
+
+# Tags master with the version it is at and dispatches release.yml with that
+# tag. Kept separate from version-bump.yml so bumped-but-unwanted versions can
+# be skipped: only what master actually sits at can be tagged.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release — master must be at exactly this version'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: master
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: tag master and trigger the release build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          current="$(node tools/version.mjs)"
+          if [ "$current" != "$VERSION" ]; then
+            echo "::error::master is at version $current, refusing to tag $tag — run version bump first or release the version that is there"
+            exit 1
+          fi
+          if git ls-remote --tags origin | cut -f2 | grep -qxF "refs/tags/$tag"; then
+            echo "::error::$tag already exists"
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" -m "Localtimer $tag"
+          git push origin "$tag"
+          # workflow_dispatch is the one event class GITHUB_TOKEN still triggers
+          gh workflow run release.yml --ref master -f tag="$tag"

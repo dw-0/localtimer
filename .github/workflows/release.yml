@@ -1,8 +1,9 @@
 name: release
 
-# Tag-driven: merge dev into master, `git tag -a v0.1.1`, push the tag. Two
-# things are checked below before anything builds: the tag sits on a master
-# commit, and it equals the version tools/version.mjs single-sources.
+# Tag-driven: release-tag.yml tags master and dispatches this workflow with
+# that tag — a tag push made with GITHUB_TOKEN would not trigger the push
+# filter below. Two things are checked before anything builds: the tag sits on
+# a master commit, and it equals the version tools/version.mjs single-sources.
 #
 # GitHub cannot filter tags by branch — `on: push: tags:` fires for a tag on any
 # ref — so "only from master" has to be a step, not a filter.
@@ -10,6 +11,12 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build and release — set automatically by release-tag.yml'
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -37,6 +44,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           # the guard below tests whether the tagged commit is on master
+          ref: ${{ github.event.inputs.tag || github.ref }}
           fetch-depth: 0
 
       - uses: pnpm/action-setup@v5
@@ -61,16 +69,23 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: the tag must be a master commit at the version the app reports
+        # windows runners default to pwsh — this script is bash
+        shell: bash
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
+          set -euo pipefail
+          git fetch --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
+          tagged="$(git rev-list -n1 "$TAG")"
           git fetch --no-tags origin master
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
-            echo "::error::${GITHUB_REF_NAME} points at $(git rev-parse --short "$GITHUB_SHA"), which master does not contain — merge it into master and tag there"
+          if ! git merge-base --is-ancestor "$tagged" FETCH_HEAD; then
+            echo "::error::$TAG points at $(git rev-parse --short "$tagged"), which master does not contain — merge it into master and tag there"
             exit 1
           fi
           node tools/version.mjs --check
           version="$(node tools/version.mjs)"
-          if [ "v$version" != "${GITHUB_REF_NAME}" ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} does not match app version $version"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::tag $TAG does not match app version $version"
             exit 1
           fi
 
@@ -81,9 +96,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
+          tagName: ${{ github.event.inputs.tag || github.ref_name }}
           releaseName: Localtimer v__VERSION__
           generateReleaseNotes: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(github.event.inputs.tag || github.ref_name, '-') }}
+          # Immutable releases block uploading to a published release, so the
+          # action leaves a draft: publish it manually once all three jobs
+          # uploaded their assets — publishing locks the release for good.
+          releaseDraft: true
           uploadUpdaterJson: false
           args: --config apps/backend/tauri.conf.json ${{ matrix.args }}

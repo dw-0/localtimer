@@ -1,0 +1,62 @@
+name: version bump
+
+# Writes a new version into all sources on dev, pushes dev, then fast-forwards
+# master to it. The release itself is a separate, deliberate trigger
+# (release-tag.yml), so a bumped version can sit on master unreleased and be
+# skipped.
+#
+# Pushes made with GITHUB_TOKEN do not trigger ci.yml — the bump only touches
+# version files, and release.yml re-validates them before building.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'New version without the v prefix, e.g. 0.2.0 or 0.2.0-beta.1'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: version-bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: bump dev and fast-forward master
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin master
+          if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "::error::master contains commits that dev does not — fast-forward impossible, merge master into dev first"
+            exit 1
+          fi
+          if git ls-remote --tags origin | cut -f2 | grep -qxF "refs/tags/v$VERSION"; then
+            echo "::error::v$VERSION already exists as a tag"
+            exit 1
+          fi
+          current="$(node tools/version.mjs)"
+          if [ "$current" = "$VERSION" ]; then
+            echo "::error::dev is already at version $VERSION"
+            exit 1
+          fi
+          node tools/version.mjs --write "$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore: bump version to $VERSION"
+          git push origin dev
+          git push origin dev:master
