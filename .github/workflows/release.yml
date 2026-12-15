@@ -121,6 +121,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+          # v5 caches the package-manager store by default; pnpm is not
+          # installed on this runner and this job never runs it
+          package-manager-cache: false
 
       - name: splice install notes into the draft release
         env:
