@@ -9,8 +9,10 @@ export interface UpdateInfo {
   date: string | null;
 }
 
-/** The repo whose releases are the update feed. */
-const REPO = "dw-0/localtimer";
+/** The GitHub repo behind Localtimer: its releases are the update feed, and
+ *  its commit/release pages are the About pane's links. */
+export const GITHUB_REPO = "dw-0/localtimer";
+export const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO}`;
 
 /** One GitHub release, the shape the feed endpoint returns. */
 interface GitHubRelease {
@@ -84,7 +86,7 @@ export class UpdateService {
   constructor() {
     safeRun("Could not check for updates", async () => {
       const res = await fetch(
-        `https://api.github.com/repos/${REPO}/releases?per_page=10`,
+        `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=10`,
         { headers: { Accept: "application/vnd.github+json" } },
       );
       if (!res.ok) return;

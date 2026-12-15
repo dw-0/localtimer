@@ -12,13 +12,24 @@
         >
       }
     </div>
-    <button hlmBtn size="sm" (click)="openRelease(update.url)">Download</button>
+    <button hlmBtn size="sm" (click)="openExternal(update.url)">Download</button>
   </div>
 }
 <div class="flex flex-col gap-2">
   <div class="flex items-baseline justify-between text-sm">
     <span class="text-muted-foreground">Version</span>
     <span class="inline-flex items-center gap-1.5 tabular-nums">
+      @if (meta.version(); as version) {
+        @if (presence.releaseOnRemote()) {
+          <button
+            type="button"
+            class="inline-flex shrink-0 items-center self-center rounded text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-1"
+            [attr.aria-label]="'Open GitHub release: ' + version"
+            (click)="openExternal(releaseUrl(version))">
+            <ng-icon name="lucideExternalLink" class="size-3.5" />
+          </button>
+        }
+      }
       {{ meta.version() || "…" }}
       @if (meta.preRelease(); as pre) {
         <span
@@ -43,7 +54,28 @@
   @if (meta.meta()?.commit; as commit) {
     <div class="flex items-baseline justify-between text-sm">
       <span class="text-muted-foreground">Commit</span>
-      <span class="tabular-nums">{{ commit.slice(0, 7) }}</span>
+      <span class="inline-flex items-center gap-1.5 tabular-nums">
+        @if (presence.commitOnRemote()) {
+          <button
+            type="button"
+            class="inline-flex shrink-0 items-center self-center rounded text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-1"
+            [attr.aria-label]="'Open commit ' + commit.slice(0, 7) + ' on GitHub'"
+            (click)="openExternal(commitUrl(commit))">
+            <ng-icon name="lucideExternalLink" class="size-3.5" />
+          </button>
+        }
+        {{ commit.slice(0, 7) }}
+      </span>
     </div>
   }
+  <div class="flex items-baseline justify-between text-sm">
+    <span class="text-muted-foreground">GitHub</span>
+    <button
+      type="button"
+      class="inline-flex shrink-0 items-center self-center rounded text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-1"
+      aria-label="Open the Localtimer repository on GitHub"
+      (click)="openExternal(repoUrl)">
+      <ng-icon name="simpleGithub" class="size-4" />
+    </button>
+  </div>
 </div>
