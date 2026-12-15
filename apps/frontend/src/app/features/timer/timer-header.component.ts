@@ -1,6 +1,7 @@
 import {
   Component,
   ElementRef,
+  HostListener,
   ViewChild,
   afterNextRender,
   computed,
@@ -367,6 +368,17 @@ export class TimerHeader {
     if (!r) return;
     this.startInputValue.set(toLocalInput(r.startedAt));
     this.editingStart.set(true);
+  }
+
+  /** The editor opens unfocused, so its blur alone would never fire — a click
+   *  anywhere outside the input has to close it, focused or not. Clicks on the
+   *  input itself (caret, native picker) stay with blur/change. */
+  @HostListener("document:pointerdown", ["$event"])
+  onDocumentPointerDown(e: PointerEvent): void {
+    if (!this.editingStart()) return;
+    if (this.startInput?.nativeElement.contains(e.target as Node | null))
+      return;
+    this.commitStart();
   }
 
   /** Picker change/blur/Enter all funnel here; the 2nd call is a no-op. */

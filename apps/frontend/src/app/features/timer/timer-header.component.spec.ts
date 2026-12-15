@@ -647,6 +647,87 @@ describe("TimerHeader", () => {
     expect(rows[0].duration).toBeGreaterThanOrEqual(69); // ~1 m 10 s, incl. edit time
   });
 
+  it("clicking away from the open start-time editor closes it; clicks inside the input do not", async () => {
+    const started = Date.now() - 61_000;
+    await exec.execute(
+      "INSERT INTO running_session (singleton, description, tag_ids, project_id, started_at) VALUES (1, 'work', '[]', NULL, ?)",
+      [started],
+    );
+    const fixture = await createHeader();
+    const timer = TestBed.inject(Timer);
+    await timer.restore();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const openEditor = async (): Promise<HTMLInputElement> => {
+      (
+        el.querySelector('button[aria-label="Edit start time"]') as HTMLElement
+      ).click();
+      await flush();
+      fixture.detectChanges();
+      return el.querySelector(
+        'input[type="datetime-local"]',
+      ) as HTMLInputElement;
+    };
+
+    // The editor opens unfocused — a click anywhere outside closes it anyway,
+    // because the dismissal listens on the document, not on blur.
+    let input = await openEditor();
+    expect(input).toBeTruthy();
+    document.body.dispatchEvent(
+      new MouseEvent("pointerdown", { bubbles: true }),
+    );
+    await flush();
+    fixture.detectChanges();
+    expect(input.isConnected).toBe(false);
+    expect(
+      el.querySelector('button[aria-label="Edit start time"]'),
+    ).toBeTruthy();
+
+    // A click inside the input (caret, native picker) leaves the editor open.
+    input = await openEditor();
+    input.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    await flush();
+    fixture.detectChanges();
+    expect(input.isConnected).toBe(true);
+  });
+
+  it("clicking away from an edited start-time editor applies the new start", async () => {
+    const started = Date.now() - 61_000;
+    await exec.execute(
+      "INSERT INTO running_session (singleton, description, tag_ids, project_id, started_at) VALUES (1, 'work', '[]', NULL, ?)",
+      [started],
+    );
+    const fixture = await createHeader();
+    const timer = TestBed.inject(Timer);
+    await timer.restore();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    (
+      el.querySelector('button[aria-label="Edit start time"]') as HTMLElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+    const input = el.querySelector(
+      'input[type="datetime-local"]',
+    ) as HTMLInputElement;
+
+    const newStart = Date.now() - 70_000;
+    input.value = toLocalInput(newStart);
+    // the outside click commits like the blur it stands in for
+    document.body.dispatchEvent(
+      new MouseEvent("pointerdown", { bubbles: true }),
+    );
+    await flush();
+    fixture.detectChanges();
+
+    expect(input.isConnected).toBe(false);
+    // running_session keeps epoch ms; the input round-trip truncates to seconds
+    const rows = await exec.select("SELECT started_at FROM running_session");
+    expect(rows[0].started_at).toBe(new Date(toLocalInput(newStart)).getTime());
+  });
+
   it("the Tags button opens the tag manager with usage counts", async () => {
     await seedTaggedEntry("work");
     await seedTaggedEntry("work");
@@ -1624,9 +1705,7 @@ describe("TimerHeader", () => {
       expect(keyInput(el).value).toBe("ABC-7");
       const picker = el.querySelector("app-project-picker") as HTMLElement;
       expect(picker.textContent).toContain("P1"); // the project rides onto the run
-      expect(
-        el.querySelector('button[aria-label="Stop"]'),
-      ).toBeTruthy(); // started
+      expect(el.querySelector('button[aria-label="Stop"]')).toBeTruthy(); // started
 
       clickButton(el, "Stop");
       await flush();
