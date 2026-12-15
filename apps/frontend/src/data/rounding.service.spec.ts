@@ -1,5 +1,6 @@
 import { TestBed } from "@angular/core/testing";
 import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
+import { AppSettings } from "../app/features/settings/app-settings";
 import { EntriesService } from "./entries.service";
 import { EXECUTOR } from "./executor";
 import { isStale } from "./rounding";
@@ -51,7 +52,10 @@ describe("RoundingService", () => {
     await setRate("1", "abc", "nearest");
     expect(await rounding.currentRate()).toBeNull();
     await setRate("1", "15", "bogus");
-    expect(await rounding.currentRate()).toEqual({ increment: 15, mode: "nearest" });
+    expect(await rounding.currentRate()).toEqual({
+      increment: 15,
+      mode: "nearest",
+    });
     await setRate("1", "15", "up");
     expect(await rounding.currentRate()).toEqual({ increment: 15, mode: "up" });
   });
@@ -165,7 +169,12 @@ describe("RoundingService", () => {
     expect(count).toBe(1);
     const rows = await billedRows();
     expect(rows).toEqual([
-      { id: rows[0].id, billed: null, billed_increment: null, billed_mode: null },
+      {
+        id: rows[0].id,
+        billed: null,
+        billed_increment: null,
+        billed_mode: null,
+      },
     ]);
   });
 
@@ -189,5 +198,35 @@ describe("RoundingService", () => {
     expect(fresh.billed).toBe(1800);
     expect(fresh.billedIncrement).toBe(30);
     expect(fresh.billedMode).toBe("nearest");
+  });
+
+  it("regression: a fresh install that only toggled rounding still recomputes", async () => {
+    // The reported bug: the settings UI persisted only `roundingEnabled`, so
+    // the strict rate read saw a misconfigured (null) rate and the sweep
+    // cleared the snapshots instead of stamping them — the rounded-time
+    // indicator never appeared. AppSettings now persists the full row on
+    // enable and self-heals an existing incomplete row on load.
+    await settings.set("roundingEnabled", "1");
+    await entries.create({
+      description: "a",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 960,
+    });
+    // Boot the settings view over the same database, no user interaction.
+    TestBed.inject(AppSettings);
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    const count = await rounding.recomputeAll();
+    expect(count).toBe(1);
+    const rows = await billedRows();
+    // 960s (16 min) at the default 15-min increment, nearest -> 15 min.
+    expect(rows).toEqual([
+      {
+        id: rows[0].id,
+        billed: 900,
+        billed_increment: 15,
+        billed_mode: "nearest",
+      },
+    ]);
   });
 });

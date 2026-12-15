@@ -224,6 +224,97 @@ describe("AppSettings rounding", () => {
   });
 });
 
+describe("AppSettings rounding persistence", () => {
+  const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  it("setRoundingEnabled(true) persists the full rate row", async () => {
+    const writes: (string | null)[][] = [];
+    const recording = {
+      select: async <T>(): Promise<T[]> => [] as T[],
+      execute: async (
+        _sql: string,
+        params?: (string | number | boolean | null)[],
+      ) => {
+        writes.push((params ?? []) as (string | null)[]);
+      },
+    };
+    await TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      providers: [{ provide: EXECUTOR, useValue: recording }],
+    }).compileComponents();
+    const app = TestBed.inject(AppSettings);
+    await flush();
+
+    writes.length = 0;
+    app.setRoundingEnabled(true);
+    expect(app.roundingEnabled()).toBe(true);
+    expect(writes).toContainEqual(["roundingEnabled", "1"]);
+    expect(writes).toContainEqual(["roundingIncrement", "15"]);
+    expect(writes).toContainEqual(["roundingMode", "nearest"]);
+
+    // A user-chosen rate is persisted as chosen, not as the default.
+    app.setRoundingIncrement(30);
+    app.setRoundingMode("up");
+    writes.length = 0;
+    app.setRoundingEnabled(false);
+    // Disabling writes only the flag; the rate rows stay as they are.
+    expect(writes).toEqual([["roundingEnabled", "0"]]);
+  });
+
+  async function seededApp(rows: Record<string, string>): Promise<{
+    app: AppSettings;
+    exec: NodeSqliteExecutor;
+  }> {
+    const exec = new NodeSqliteExecutor();
+    for (const [key, value] of Object.entries(rows)) {
+      await exec.execute("INSERT INTO settings (key, value) VALUES (?, ?)", [
+        key,
+        value,
+      ]);
+    }
+    await TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      providers: [{ provide: EXECUTOR, useValue: exec }],
+    }).compileComponents();
+    const app = TestBed.inject(AppSettings);
+    await flush();
+    await flush(); // load() -> self-heal write has landed
+    return { app, exec };
+  }
+
+  const incrementRow = (exec: NodeSqliteExecutor) =>
+    exec.select("SELECT value FROM settings WHERE key = 'roundingIncrement'");
+
+  it("self-heals an enabled rate whose increment row is missing", async () => {
+    // The reported fresh-install state: only the flag was ever persisted.
+    const { app, exec } = await seededApp({ roundingEnabled: "1" });
+    expect(app.roundingEnabled()).toBe(true);
+    expect(app.roundingIncrement()).toBe(15);
+    expect(await incrementRow(exec)).toEqual([{ value: "15" }]);
+  });
+
+  it("self-heals a corrupt increment while rounding is enabled", async () => {
+    const { exec } = await seededApp({
+      roundingEnabled: "1",
+      roundingIncrement: "abc",
+    });
+    expect(await incrementRow(exec)).toEqual([{ value: "15" }]);
+  });
+
+  it("leaves the rate row alone when rounding is off", async () => {
+    const { exec } = await seededApp({ roundingEnabled: "0" });
+    expect(await incrementRow(exec)).toEqual([]);
+  });
+
+  it("keeps a stored valid increment untouched on load", async () => {
+    const { exec } = await seededApp({
+      roundingEnabled: "1",
+      roundingIncrement: "30",
+    });
+    expect(await incrementRow(exec)).toEqual([{ value: "30" }]);
+  });
+});
+
 // Moved out of settings-dialog.component.spec.ts: these are AppSettings
 // behaviours (root DOM side effects + persistence), not dialog behaviours.
 describe("AppSettings theme and accent persistence", () => {

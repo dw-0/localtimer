@@ -150,6 +150,24 @@ export class AppSettings {
     safeRun("Failed to save settings", () =>
       writeSetting(this.settings, "roundingEnabled", enabled),
     );
+    // Enabling must leave a complete, billable row behind: the increment and
+    // mode defaults are never written otherwise, and RoundingService decodes
+    // the increment strictly (unset = misconfigured = null rate). An
+    // enabled-but-incomplete row would silently disable every billed
+    // computation — including the manual "recompute all" sweep — while the
+    // UI shows the default rate as active.
+    if (enabled) {
+      safeRun("Failed to save settings", () =>
+        writeSetting(
+          this.settings,
+          "roundingIncrement",
+          this.roundingIncrement(),
+        ),
+      );
+      safeRun("Failed to save settings", () =>
+        writeSetting(this.settings, "roundingMode", this.roundingMode()),
+      );
+    }
   }
 
   /** Persists the increment; non-positive or non-integer values are ignored. */
@@ -188,6 +206,20 @@ export class AppSettings {
       this.roundingIncrement.set(stored.roundingIncrement);
     if (stored.roundingMode !== undefined)
       this.roundingMode.set(stored.roundingMode);
+    // Self-heal an incomplete rate row: an install that enabled rounding
+    // before the increment was persisted (or a corrupt increment) can hold
+    // `roundingEnabled` without a billable increment. The strict rate read
+    // would treat the missing row as misconfigured and silently disable
+    // every billed computation; write the effective value the UI shows.
+    if (this.roundingEnabled() && stored.roundingIncrement === undefined) {
+      safeRun("Failed to save settings", () =>
+        writeSetting(
+          this.settings,
+          "roundingIncrement",
+          this.roundingIncrement(),
+        ),
+      );
+    }
     this.applyTheme();
     this.applyAccent();
   }
