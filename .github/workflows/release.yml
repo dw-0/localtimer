@@ -106,3 +106,24 @@ jobs:
           releaseDraft: true
           uploadUpdaterJson: false
           args: --config apps/backend/tauri.conf.json ${{ matrix.args }}
+
+  # Splices the install notes (templates/release-install-notes.md, rendered with
+  # this release's version) into the draft release once all three build jobs
+  # uploaded their assets. Runs with the workflow token, which has
+  # contents:write — a local gh login may not. Marker-delimited, so re-runs
+  # replace the section instead of duplicating it.
+  notes:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: splice install notes into the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: node tools/release-notes.mjs "${TAG#v}" --edit
