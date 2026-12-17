@@ -20,7 +20,7 @@ import { HlmInput } from "@spartan-ng/helm/input";
 import { HlmInputGroupImports } from "@spartan-ng/helm/input-group";
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmPopoverImports } from "@spartan-ng/helm/popover";
-import { TimeEntry } from "../../../data/domain";
+import { groupedByDay, TimeEntry } from "../../../data/domain";
 import { HistoryStore } from "../../../data/history-store";
 import { isValidJiraKey } from "../../../data/jira-key";
 import { JiraKeyField } from "../../../data/jira-key-field";
@@ -144,6 +144,24 @@ export class EntryEditDialog {
   readonly entryStale = computed(() => {
     const e = this.liveEntry();
     return e !== null && isStale(e, this.currentRate());
+  });
+
+  /** Whether this entry is one of several in its group: the group is the
+   *  billable unit and its total is rounded live (see billedSecondsFor), so
+   *  the per-entry snapshot is not shown here — it stays stored, the CSV
+   *  export still carries it. */
+  readonly grouped = computed(() => {
+    const entry = this.entry;
+    if (entry === undefined) return false;
+    return groupedByDay(
+      this.store.entries(),
+      this.settings.jiraMode(),
+    ).some((day) =>
+      day.groups.some(
+        (g) =>
+          g.entries.length > 1 && g.entries.some((e) => e.id === entry.id),
+      ),
+    );
   });
 
   /** Recompute this entry's billed snapshot under the current rate. */

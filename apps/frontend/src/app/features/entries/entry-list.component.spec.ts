@@ -282,6 +282,44 @@ describe("EntryList", () => {
     expect(day.textContent).toContain("01:30:30");
   });
 
+  it("hides the per-entry rounded value on a group's child rows, shows the group's total", async () => {
+    settings.roundingEnabled.set(true);
+    const id1 = await seedEntry(exec, "focus", isoAt(0, "09:05"), 3600);
+    const id2 = await seedEntry(exec, "focus", isoAt(0, "10:10"), 1830);
+    // Snapshots that would show "(01:00)" / "(00:30)" — and for the second
+    // a stale badge — on the children if they were not hidden.
+    await exec.execute(
+      "UPDATE time_entries SET billed = ?, billed_increment = ?, billed_mode = ? WHERE id = ?",
+      [3600, 15, "up", id1],
+    );
+    await exec.execute(
+      "UPDATE time_entries SET billed = ?, billed_increment = ?, billed_mode = ? WHERE id = ?",
+      [1800, 15, "up", id2],
+    );
+
+    const fixture = await createList();
+    const el = fixture.nativeElement as HTMLElement;
+    const group = el.querySelector("[data-group]") as HTMLElement;
+    (
+      group.querySelector('button[aria-label^="Show or hide"]') as HTMLElement
+    ).click();
+    await flush();
+    fixture.detectChanges();
+
+    // the group's own total, rounded once: 5430s -> 01:30
+    expect(group.textContent).toContain("(01:30)");
+    // the children's per-entry snapshots and stale badges stay hidden
+    const children = [...group.querySelectorAll("[data-entry-row]")];
+    expect(children).toHaveLength(2);
+    for (const row of children) {
+      expect(row.textContent).not.toContain("(01:00)");
+      expect(row.textContent).not.toContain("(00:30)");
+      expect(
+        row.querySelector('[aria-label="Billed time is out of date"]'),
+      ).toBeNull();
+    }
+  });
+
   it("collapses entries with the same description + tag set into one group; a different tag set splits", async () => {
     await seedEntry(exec, "standup", isoAt(0, "09:00"), 1800, "work");
     await seedEntry(exec, "standup", isoAt(0, "09:30"), 1800, "work");

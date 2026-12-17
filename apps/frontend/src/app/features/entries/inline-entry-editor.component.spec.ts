@@ -134,3 +134,81 @@ describe("InlineEntryEditor group sync badge", () => {
     expect(c.subjectSynced()).toBe(false);
   });
 });
+
+describe("InlineEntryEditor hideRounding", () => {
+  const roundingEnabled = signal(true);
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [InlineEntryEditor],
+      providers: [
+        {
+          provide: AppSettings,
+          useValue: {
+            jiraMode: signal(false),
+            jiraBase: () => "",
+            roundingEnabled,
+            roundingIncrement: () => 15,
+            roundingMode: () => "up",
+          },
+        },
+        { provide: TimeStore, useValue: {} },
+        {
+          provide: HistoryStore,
+          useValue: { suggestionHistory: () => [], keyHistory: () => [] },
+        },
+        { provide: LedgerCommitService, useValue: {} },
+      ],
+    }).compileComponents();
+  });
+
+  function hostEntry(
+    over: Partial<TimeEntry> & { id: number },
+    hide: boolean,
+  ) {
+    const fixture = TestBed.createComponent(InlineEntryEditor);
+    fixture.componentRef.setInput("subject", entry(over));
+    fixture.componentRef.setInput("hideRounding", hide);
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it("hides the rounded value and the stale badge on a group's child row", () => {
+    // The snapshot was computed under a 5-min increment, the current rate is
+    // 15-min up — the stale badge shows — and "(00:30)" is the rounded value;
+    // both would show on a single entry's row.
+    const el = hostEntry(
+      {
+        id: 1,
+        duration: 3,
+        billed: 1800,
+        billedIncrement: 5,
+        billedMode: "up",
+      },
+      true,
+    ).nativeElement as HTMLElement;
+    expect(el.textContent).not.toContain("(00:30)");
+    expect(
+      el.querySelector('[aria-label="Billed time is out of date"]'),
+    ).toBeNull();
+    expect(el.textContent).toContain("00:00:03"); // the exact duration stays
+  });
+
+  it("keeps the rounded value and the stale badge on a single entry's row", () => {
+    const el = hostEntry(
+      {
+        id: 1,
+        duration: 3,
+        billed: 1800,
+        billedIncrement: 5,
+        billedMode: "up",
+      },
+      false,
+    ).nativeElement as HTMLElement;
+    expect(el.textContent).toContain("(00:30)");
+    expect(
+      el.querySelector('[aria-label="Billed time is out of date"]'),
+    ).toBeTruthy();
+    expect(el.textContent).toContain("00:00:03");
+  });
+});

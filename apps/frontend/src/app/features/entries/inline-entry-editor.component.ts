@@ -263,7 +263,7 @@ import { LedgerRow, ledgerSubject } from "./ledger-subject";
           [attr.aria-label]="'Edit start, end and duration'"
           (click)="startEditTime(); $event.stopPropagation()"
           (keydown.enter)="startEditTime(); $event.stopPropagation()">
-          @if (isStaleEntry(e)) {
+          @if (!hideRounding() && isStaleEntry(e)) {
             <ng-icon
               name="lucideAlertTriangle"
               class="mt-[3.5px] size-3.5 shrink-0 text-amber-500"
@@ -271,7 +271,7 @@ import { LedgerRow, ledgerSubject } from "./ledger-subject";
               aria-label="Billed time is out of date">
             </ng-icon>
           }
-          @if (e.billed !== null) {
+          @if (!hideRounding() && e.billed !== null) {
             <span class="text-muted-foreground"
               >({{ timeFmtHm(e.billed) }})</span
             >
@@ -350,6 +350,12 @@ export class InlineEntryEditor {
   readonly keyEditing = input(false);
   /** The list's "at most one time editor" rule, driven by its timeEditId. */
   readonly timeEditing = input(false);
+  /** Hides the per-entry rounding display — the rounded value in brackets
+   *  and the stale badge — for entries rendered as child rows of a
+   *  multi-entry group: the group is the billable unit, so per-entry
+   *  rounding is not the booked quantity. The snapshot stays stored — the
+   *  CSV export still carries it. */
+  readonly hideRounding = input(false);
 
   /** Emitted when the row's description span is clicked; the list arms its
    *  description-edit anchor (at most one editor at a time). */

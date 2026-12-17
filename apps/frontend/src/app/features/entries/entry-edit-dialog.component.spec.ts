@@ -271,3 +271,30 @@ describe("EntryEditDialog manual apply (ticket 04)", () => {
     expect(apply).not.toHaveBeenCalled();
   });
 });
+
+describe("EntryEditDialog grouped entries", () => {
+  it("flags an entry that is one of several in its group, and clears it for a single one", async () => {
+    const e: TimeEntry = {
+      ...entryAt(9, 0, 1800),
+      description: "focus",
+      billed: 1800,
+      billedIncrement: 15,
+      billedMode: "nearest",
+    };
+    const c = await host(e);
+    expect(c.grouped()).toBe(false);
+
+    const store = TestBed.inject(TimeStore) as unknown as {
+      entries: { set(v: TimeEntry[]): void };
+    };
+    // a sibling with the same description + project + tags joins the group
+    store.entries.set([
+      e,
+      { ...e, id: 2, startedAt: toLocalIso(new Date()) },
+    ]);
+    expect(c.grouped()).toBe(true);
+
+    store.entries.set([e]);
+    expect(c.grouped()).toBe(false);
+  });
+});

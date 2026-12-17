@@ -113,8 +113,10 @@
       [value]="durText()"
       (input)="onDurInput($event)"
       (change)="onDurChange()" />
-    <!-- Row 2, col 6: Billed — same row as the duration input, to its right -->
-    @if (isEdit && entryBilledText(); as bt) {
+    <!-- Row 2, col 6: Billed — same row as the duration input, to its right.
+         Hidden for entries that are one of several in their group: the
+         group is the billable unit, its per-entry snapshot is not booked. -->
+    @if (isEdit && !grouped() && entryBilledText(); as bt) {
       <div class="flex min-w-0 items-center gap-2">
         <span hlmLabel>Billed</span>
         <span class="tabular-nums">{{ bt }}</span>
