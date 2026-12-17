@@ -401,6 +401,56 @@ describe("JiraKeySuggestion", () => {
       expect(host.picks).toEqual([{ key: "JIR-1", projectId }]);
     });
 
+    it("a host-resolved project badges an assigned row the history has never seen; the pick carries it", async () => {
+      const store = TestBed.inject(TimeStore);
+      const rows = await exec.select<{ id: number }>(
+        "INSERT OR IGNORE INTO projects (name) VALUES ('P3') RETURNING id",
+      );
+      const projectId = rows[0].id;
+      // no history entry for JIR-1: the rule's project is the only source
+      host.assignedStatus.set("ok");
+      host.assignedRows.set([
+        { key: "JIR-1", label: "Fix it", projectId },
+      ]);
+      await store.refresh();
+      fixture.detectChanges();
+      input.dispatchEvent(new Event("focus"));
+      fixture.detectChanges();
+      const assignedRow = options()[3]; // history has no JIR-1 row
+      expect(assignedRow.textContent).toContain("JIR-1");
+      expect(assignedRow.textContent).toContain("P3"); // the rule's project badges the row
+      (assignedRow.querySelector("button") as HTMLElement).dispatchEvent(
+        new MouseEvent("click", { bubbles: true }),
+      );
+      fixture.detectChanges();
+      expect(host.picks).toEqual([{ key: "JIR-1", projectId }]);
+    });
+
+    it("the host's project resolution wins over the history's", async () => {
+      const store = TestBed.inject(TimeStore);
+      const rows = await exec.select<{ id: number }>(
+        "INSERT OR IGNORE INTO projects (name) VALUES ('P4'), ('P5') RETURNING id",
+      );
+      const [ledgerId, ruleId] = rows.map((r) => r.id);
+      host.history.set([entry("a", "JIR-1", ledgerId)]);
+      host.assignedStatus.set("ok");
+      host.assignedRows.set([
+        { key: "JIR-1", label: "Fix it", projectId: ruleId },
+      ]);
+      await store.refresh();
+      fixture.detectChanges();
+      input.dispatchEvent(new Event("focus"));
+      fixture.detectChanges();
+      const assignedRow = options()[1]; // history JIR-1 row + assigned row
+      expect(assignedRow.textContent).toContain("P5"); // the rule's project, not P4
+      expect(assignedRow.textContent).not.toContain("P4");
+      (assignedRow.querySelector("button") as HTMLElement).dispatchEvent(
+        new MouseEvent("click", { bubbles: true }),
+      );
+      fixture.detectChanges();
+      expect(host.picks).toEqual([{ key: "JIR-1", projectId: ruleId }]);
+    });
+
     it("Enter and click on more… close the list and emit actionSelected", () => {
       open("ok", assigned);
       for (let i = 0; i < 5; i++) key("ArrowDown"); // to more…

@@ -3,6 +3,7 @@ import { dialogButton, dialogRoot } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { WINDOW_DAYS } from "../../../data/entries.service";
 import { EXECUTOR } from "../../../data/executor";
+import { JiraRulesService } from "../../../data/jira-rules.service";
 import { JiraService } from "../../../data/jira.service";
 import { TimeStore } from "../../../data/time-store";
 import { durationHms, toLocalInput, toLocalIso } from "../../core/time";
@@ -1762,6 +1763,75 @@ describe("TimerHeader", () => {
         jira_key: "ABC-7",
         project_id: projectId, // the running entry kept the applied project
       });
+    });
+    it("picking an assigned row with no project hint while running keeps the run's project (mode on)", async () => {
+      // regression: the hint-less pick used to clear the project the Jira
+      // rules had applied for this very key moments before
+      settings.setJiraMode(true);
+      await exec.execute("INSERT INTO projects (name) VALUES ('P3')");
+      await exec.execute(
+        "INSERT INTO jira_assigned_issues (issue_key, summary, status, project_key, updated, fetched_at, assigned) VALUES ('JIR-1', 'Fix the leak', 'To Do', 'JIR', '2026-10-01T08:00:00+00:00', '2026-10-01T08:00:00+00:00', 1)",
+      );
+      const { fixture, el } = await startRunning();
+      clickButton(el, "Add project");
+      await flush();
+      fixture.detectChanges();
+      await pickProjectRow("P3");
+      fixture.detectChanges();
+      // a rule-free assigned row: never booked here, no rule → no hint
+      keyInput(el).dispatchEvent(new Event("focus"));
+      await flush();
+      await flush();
+      fixture.detectChanges();
+      const row = [
+        ...el.querySelectorAll("ul[role='listbox'] li[role='option'] button"),
+      ].find((b) => b.textContent?.includes("JIR-1")) as HTMLElement;
+      row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await flush();
+      fixture.detectChanges();
+      expect(keyInput(el).value).toBe("JIR-1"); // the key still rides along
+      const picker = el.querySelector("app-project-picker") as HTMLElement;
+      expect(picker.textContent).toContain("P3"); // and the project is kept
+    });
+    it("an assigned row shows the project its Jira rule maps the key to; picking rides it onto the run (mode on)", async () => {
+      settings.setJiraMode(true);
+      await exec.execute("INSERT INTO projects (name) VALUES ('P4')");
+      const p = await exec.select<{ id: number }>(
+        "SELECT id FROM projects WHERE name = 'P4'",
+      );
+      await TestBed.inject(JiraRulesService).saveRules([
+        { projectKey: "JIR", projectId: p[0].id, tagSources: [] },
+      ]);
+      // the rule's apply resolves without a network round-trip
+      jest
+        .spyOn(TestBed.inject(JiraRulesService), "discoverFieldValues")
+        .mockResolvedValue([]);
+      await exec.execute(
+        "INSERT INTO jira_assigned_issues (issue_key, summary, status, project_key, updated, fetched_at, assigned) VALUES ('JIR-1', 'Fix the leak', 'To Do', 'JIR', '2026-10-01T08:00:00+00:00', '2026-10-01T08:00:00+00:00', 1)",
+      );
+      const fixture = await createHeader();
+      const el = fixture.nativeElement as HTMLElement;
+      keyInput(el).dispatchEvent(new Event("focus"));
+      await flush();
+      await flush();
+      fixture.detectChanges();
+      const row = [
+        ...el.querySelectorAll("ul[role='listbox'] li[role='option'] button"),
+      ].find((b) => b.textContent?.includes("JIR-1")) as HTMLElement;
+      expect(row.textContent).toContain("P4"); // the rule's project badges the row
+      row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await flush();
+      fixture.detectChanges();
+      expect(keyInput(el).value).toBe("JIR-1");
+      const picker = el.querySelector("app-project-picker") as HTMLElement;
+      expect(picker.textContent).toContain("P4"); // the pick rides the rule's project
+      clickButton(el, "Stop");
+      await flush();
+      const rows = await exec.select<{
+        jira_key: string | null;
+        project_id: number | null;
+      }>("SELECT jira_key, project_id FROM time_entries ORDER BY id");
+      expect(rows).toEqual([{ jira_key: "JIR-1", project_id: p[0].id }]);
     });
     it("nothing assigned: 'Nichts zugewiesen' and the more… row is hidden (mode on)", async () => {
       settings.setJiraMode(true);

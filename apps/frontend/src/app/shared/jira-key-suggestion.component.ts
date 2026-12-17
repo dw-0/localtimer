@@ -24,6 +24,12 @@ export interface AssignedSuggestion {
   key: string;
   /** Rendered as `KEY — Summary`, truncated to one line. */
   label?: string;
+  /**
+   * The project the host resolved for this row (e.g. the Jira rule that maps
+   * the key's project segment). `null`/absent = the host has no opinion; the
+   * ledger history is the fallback below.
+   */
+  projectId?: number | null;
 }
 /**
  * State of the optional assigned section; `null` = section off (hosts that
@@ -258,13 +264,14 @@ export class JiraKeySuggestion {
    * rows → action row. Separator and status rows are visual only and never
    * enter the series. With the section on, focusing alone opens the list.
    */
-  /** The assigned rows with a project resolved from the history: each row
-   *  rides the project of the newest entry that carries its key (null =
-   *  never booked here), so a pick applies it like the history rows. */
+  /** The assigned rows with a project resolved: the host's own resolution
+   *  first (the Jira rule mapping — what an apply would set), then the
+   *  project of the newest entry that carries the key (null = neither knows
+   *  a project), so a pick applies it like the history rows. */
   readonly assignedRowsWithProject = computed(() =>
     this.assignedRows().map((r) => ({
       ...r,
-      projectId: projectForKey(r.key, this.history()),
+      projectId: r.projectId ?? projectForKey(r.key, this.history()),
     })),
   );
   readonly flatRows = computed(() => {

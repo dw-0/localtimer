@@ -32,6 +32,7 @@ import { HlmInput } from "@spartan-ng/helm/input";
 import { HistoryStore } from "../../../data/history-store";
 import { isValidJiraKey } from "../../../data/jira-key";
 import { JiraKeyField } from "../../../data/jira-key-field";
+import { JiraRulesService } from "../../../data/jira-rules.service";
 import { JiraService, type AssignedIssue } from "../../../data/jira.service";
 import { TimeStore, type TotalView } from "../../../data/time-store";
 import { UpdateService } from "../../../data/update.service";
@@ -48,6 +49,7 @@ import {
 import {
   JiraKeySuggestion,
   type AssignedListStatus,
+  type AssignedSuggestion,
 } from "../../shared/jira-key-suggestion.component";
 import {
   REFERENCE_MANAGER_DESCRIPTION_ID,
@@ -65,11 +67,6 @@ import { Timer } from "./timer";
 
 /** The two content views the header's segmented control switches between. */
 export type AppView = "ledger" | "overview";
-
-/** One row of the assigned section: key + the cached summary. */
-function assignedRow(i: AssignedIssue): { key: string; label?: string } {
-  return { key: i.issueKey, label: i.summary };
-}
 
 @Component({
   selector: "app-timer-header",
@@ -109,6 +106,7 @@ export class TimerHeader {
   private readonly dialog = inject(HlmDialogService);
   private readonly settings = inject(AppSettings);
   private readonly jira = inject(JiraService);
+  private readonly rules = inject(JiraRulesService);
   readonly updates = inject(UpdateService);
 
   /** Start-time editor overlaying the running clock. */
@@ -152,13 +150,15 @@ export class TimerHeader {
   }
 
   /** Picked key row (history or assigned, ticket 04): applies the
-   *  UPPERCASE key and the previously assigned project — the newest entry's
-   *  project that carries the key, shown as the row's badge — and starts the
-   *  run when idle. No summary prefill: the pick is the key, the description
-   *  stays as typed. */
+   *  UPPERCASE key and the previously assigned project — the row's own
+   *  resolution (the Jira rule mapping, else the newest entry's project that
+   *  carries the key), shown as the row's badge — and starts the run when
+   *  idle. No summary prefill: the pick is the key, the description stays as
+   *  typed. A null project hint is "no information", never "clear": the run
+   *  keeps the project the Jira rules may have applied for this very key. */
   onKeyPick(s: KeySuggestion): void {
     this.timer.setJiraKey(s.key);
-    this.timer.setProject(s.projectId);
+    if (s.projectId !== null) this.timer.setProject(s.projectId);
     this.descSuggestion?.closeList();
     if (!this.timer.running()) {
       void this.timer.start();
@@ -166,13 +166,14 @@ export class TimerHeader {
     }
   }
 
-  /** Enter in the key input: the highlighted suggestion — key and previously
-   *  assigned project — rides onto the run when the list is open; the
-   *  header's Enter = go, so a start follows when idle. */
+  /** Enter in the key input: the highlighted suggestion — key and its project
+   *  resolution — rides onto the run when the list is open; the header's
+   *  Enter = go, so a start follows when idle. A null project hint leaves the
+   *  run's project alone (see onKeyPick). */
   onKeyEnter(picked: KeySuggestion | null): void {
     if (picked !== null) {
       this.timer.setJiraKey(picked.key);
-      this.timer.setProject(picked.projectId);
+      if (picked.projectId !== null) this.timer.setProject(picked.projectId);
     }
     this.descSuggestion?.closeList();
     if (!this.timer.running()) {
@@ -250,14 +251,38 @@ export class TimerHeader {
    * status row without rows: Lade… / Nichts zugewiesen / Laden
    * fehlgeschlagen; no PAT → the single row "Jira verbinden".
    */
-  readonly assignedRows = signal<{ key: string; label?: string }[]>([]);
+  readonly assignedRows = signal<AssignedSuggestion[]>([]);
   readonly assignedStatus = signal<AssignedListStatus>(null);
   readonly assignedBusy = signal(false);
   /** Bumped per focus — a stale in-flight SWR drops its writes. */
   private swrToken = 0;
+  /** The assigned rows with their project resolution: the Jira rule that maps
+   *  the key's project segment (what an apply would set — the badge shows it
+   *  even for a ticket never booked here), else null (the component falls
+   *  back to the ledger history). */
+  private async withRuleProjects(
+    rows: AssignedIssue[],
+  ): Promise<AssignedSuggestion[]> {
+    return Promise.all(
+      rows.map(async (i) => {
+        const rule = await this.rules.matchRule(i.issueKey);
+        return {
+          key: i.issueKey,
+          label: i.summary,
+          projectId: rule?.projectId ?? null,
+        };
+      }),
+    );
+  }
   onKeyFocus(): void {
     const token = ++this.swrToken;
     const current = () => token === this.swrToken;
+    /** The revalidate's outcome, for the stale (cache) read's writes: the
+     *  chains' hop counts guarantee no order, so the stale path must not
+     *  guess. `ok` = the fresh rows win entirely; `failed` = the cache rows
+     *  may still show, but the status row belongs to the failure; `pending`
+     *  = the stale read shows rows + the subtle "loading". */
+    let revalidateSettled: "pending" | "ok" | "failed" = "pending";
     void this.jira
       .patStatus()
       .then((s) => {
@@ -268,21 +293,29 @@ export class TimerHeader {
         }
         const { stale, revalidate } = this.jira.swrAssignedIssues();
         stale
-          .then((rows) => {
-            if (!current()) return;
-            this.assignedRows.set(rows.map(assignedRow));
-            this.assignedStatus.set(rows.length > 0 ? "ok" : "loading");
+          .then((rows) => this.withRuleProjects(rows))
+          .then((suggestions) => {
+            if (!current() || revalidateSettled === "ok") return;
+            this.assignedRows.set(suggestions);
+            if (revalidateSettled === "pending") {
+              this.assignedStatus.set(
+                suggestions.length > 0 ? "ok" : "loading",
+              );
+            }
           })
           .catch(() => undefined);
         this.assignedBusy.set(true);
         revalidate
           .then(() => this.jira.loadAssignedIssues())
-          .then((rows) => {
+          .then((rows) => this.withRuleProjects(rows))
+          .then((suggestions) => {
+            revalidateSettled = "ok";
             if (!current()) return;
-            this.assignedRows.set(rows.map(assignedRow));
-            this.assignedStatus.set(rows.length > 0 ? "ok" : "empty");
+            this.assignedRows.set(suggestions);
+            this.assignedStatus.set(suggestions.length > 0 ? "ok" : "empty");
           })
           .catch(() => {
+            revalidateSettled = "failed";
             if (!current()) return;
             // cache rows stay on an error — the failure is passive then
             this.assignedStatus.set(
