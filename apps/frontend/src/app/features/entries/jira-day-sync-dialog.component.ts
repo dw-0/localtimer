@@ -20,7 +20,13 @@ import {
 } from "../../../data/domain";
 import { normalizeJiraKey } from "../../../data/jira-key";
 import { type JiraErrorKind } from "../../../data/jira.service";
+import {
+  billedSecondsForJira,
+  rateFromSettings,
+  type RoundingRate,
+} from "../../../data/rounding";
 import { dayLabel, durationHm, durationHms } from "../../core/time";
+import { AppSettings } from "../settings/app-settings";
 import { JiraSyncService } from "./jira-sync.service";
 
 /**
@@ -103,6 +109,17 @@ export function daySyncErrorText(err: {
 export class JiraDaySyncDialog {
   private readonly ref = inject(BrnDialogRef<null>);
   private readonly jiraSync = inject(JiraSyncService);
+  private readonly settings = inject(AppSettings);
+
+  /** The current rate derived from the settings signals (null when off).
+   *  Declared before `roundingActive`, whose initializer reads it. */
+  private readonly currentRate = computed<RoundingRate | null>(() =>
+    rateFromSettings(
+      this.settings.roundingEnabled(),
+      this.settings.roundingIncrement(),
+      this.settings.roundingMode(),
+    ),
+  );
 
   /** Live run progress for the sending phase (same signal as the toast). */
   readonly jiraBusy = this.jiraSync.jiraBusy;
@@ -189,9 +206,11 @@ export class JiraDaySyncDialog {
     return normalizeJiraKey(group.entries[0].jiraKey) ?? "";
   }
 
-  /** The group's billed total — exactly what Jira receives: the sum of each entry's billed snapshot, falling back to its exact duration when an entry has none. */
+  /** The group's billed total — exactly what Jira receives: its exact total
+   *  rounded once under the current rate, or the exact total when rounding
+   *  is off. */
   billedTotalOf(group: EntryGroup): number {
-    return group.entries.reduce((sum, e) => sum + (e.billed ?? e.duration), 0);
+    return billedSecondsForJira(group.entries, this.currentRate());
   }
 
   /** Row duration: the billed total (what gets logged) when rounding changed it, else the exact total. */

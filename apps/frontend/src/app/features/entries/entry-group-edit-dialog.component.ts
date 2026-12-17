@@ -21,7 +21,7 @@ import { isValidJiraKey } from "../../../data/jira-key";
 import { JiraKeyField } from "../../../data/jira-key-field";
 import { JiraService } from "../../../data/jira.service";
 import {
-  displayBilledTotal,
+  billedSecondsFor,
   isStale,
   rateFromSettings,
   type RoundingRate,
@@ -155,9 +155,10 @@ export class EntryGroupEditDialog {
     durationHms(this.liveEntries().reduce((s, e) => s + e.duration, 0)),
   );
 
-  /** The group's billed total, formatted (null when any member has no billed). */
+  /** The group's billed total, formatted — its exact total rounded once
+   *  under the current rate (null when rounding is off). */
   readonly billedTotalText = computed(() => {
-    const total = displayBilledTotal(this.liveEntries());
+    const total = billedSecondsFor(this.liveEntries(), this.currentRate());
     return total === null ? null : durationHm(total);
   });
 

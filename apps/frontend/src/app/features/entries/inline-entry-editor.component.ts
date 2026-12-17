@@ -24,7 +24,7 @@ import { EntryGroup, TimeEntry } from "../../../data/domain";
 import { HistoryStore } from "../../../data/history-store";
 import { isValidJiraKey } from "../../../data/jira-key";
 import {
-  displayBilledTotal,
+  billedSecondsFor,
   isStale,
   rateFromSettings,
   type RoundingRate,
@@ -321,9 +321,10 @@ export class InlineEntryEditor {
     return isStale(e, this.currentRate());
   }
 
-  /** The group's billed total, or null when any member has no billed value. */
+  /** The group's billed total — its exact total rounded once under the
+   *  current rate — or null when rounding is off. */
   groupBilledTotal(g: EntryGroup): number | null {
-    return displayBilledTotal(g.entries);
+    return billedSecondsFor(g.entries, this.currentRate());
   }
 
   /** Whether any member of the group has a stale billed snapshot. */

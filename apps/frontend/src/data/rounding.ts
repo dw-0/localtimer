@@ -69,28 +69,41 @@ export function rateFromSettings(
   return { increment, mode };
 }
 
-interface BilledEntry {
-  billed: number | null;
-  duration: number;
+/**
+ * The billable seconds for a set of entries — one group, the groups of one
+ * day, or a single entry — under `rate`: the exact durations are summed and
+ * rounded ONCE. Rounding each member first and summing the results would
+ * double-count every member's round-up and the sub-increment floor (a
+ * 3-second entry would bill a whole increment inside the group total).
+ * `null` when `rate` is null (rounding off): there is nothing to round, and
+ * the views hide the rounded figure instead of showing an exact total.
+ */
+export function billedSecondsFor(
+  entries: { duration: number }[],
+  rate: RoundingRate | null,
+): number | null {
+  if (rate === null) return null;
+  return roundBilled(
+    entries.reduce((sum, e) => sum + e.duration, 0),
+    rate.increment,
+    rate.mode,
+  );
 }
 
 /**
- * The billable total Jira receives as timeSpentSeconds: entries without a
- * billed snapshot (rounding off, or a pre-rounding entry) fall back to their
- * exact duration, so a value is always produced.
+ * The seconds Jira receives as timeSpentSeconds for a set of entries: the
+ * exact total rounded once under `rate`, or the exact total when rounding is
+ * off — a value is always produced, unlike {@link billedSecondsFor} whose
+ * null means "rounding off".
  */
-export function billedTotalForJira(entries: BilledEntry[]): number {
-  return entries.reduce((sum, e) => sum + (e.billed ?? e.duration), 0);
-}
-
-/**
- * The billable total shown to the user: null when any entry has no billed
- * snapshot, so an incomplete total reads as "nothing" rather than as a number
- * silently padded with exact durations.
- */
-export function displayBilledTotal(entries: BilledEntry[]): number | null {
-  if (entries.some((e) => e.billed === null)) return null;
-  return entries.reduce((sum, e) => sum + (e.billed ?? 0), 0);
+export function billedSecondsForJira(
+  entries: { duration: number }[],
+  rate: RoundingRate | null,
+): number {
+  return (
+    billedSecondsFor(entries, rate) ??
+    entries.reduce((sum, e) => sum + e.duration, 0)
+  );
 }
 
 /**

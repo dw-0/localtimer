@@ -1,6 +1,6 @@
 import {
-  billedTotalForJira,
-  displayBilledTotal,
+  billedSecondsFor,
+  billedSecondsForJira,
   isStale,
   rateFromSettings,
   roundBilled,
@@ -126,51 +126,51 @@ describe("rateFromSettings", () => {
   });
 });
 
-describe("billedTotalForJira", () => {
-  it("sums the billed snapshots when every entry has one", () => {
-    expect(
-      billedTotalForJira([
-        { billed: 900, duration: 960 },
-        { billed: 1800, duration: 1740 },
-      ]),
-    ).toBe(2700);
+describe("billedSecondsFor", () => {
+  const up15: RoundingRate = { increment: 15, mode: "up" };
+
+  it("rounds the exact total ONCE — the members are not rounded first", () => {
+    // The reported bug: 3:06:00 -> (3:15) plus 3s -> (0:15) summed to 3:30.
+    // The group total must be roundBilled(3:06:03) = 3:15, not 3:15 + 0:15.
+    expect(billedSecondsFor([{ duration: 11160 }, { duration: 3 }], up15)).toBe(
+      11700,
+    );
   });
 
-  it("falls back to the exact duration when a billed value is NULL", () => {
-    expect(
-      billedTotalForJira([
-        { billed: 900, duration: 960 },
-        { billed: null, duration: 1740 },
-      ]),
-    ).toBe(2640);
+  it("is null when the rate is null (rounding off)", () => {
+    expect(billedSecondsFor([{ duration: 100 }], null)).toBeNull();
   });
 
-  it("an empty group totals 0", () => {
-    expect(billedTotalForJira([])).toBe(0);
+  it("a single entry equals its own rounding", () => {
+    expect(
+      billedSecondsFor([{ duration: 960 }], { increment: 15, mode: "nearest" }),
+    ).toBe(900);
+  });
+
+  it("an empty group under a rate totals 0", () => {
+    expect(billedSecondsFor([], up15)).toBe(0);
   });
 });
 
-describe("displayBilledTotal", () => {
-  it("sums the billed snapshots when every entry has one", () => {
+describe("billedSecondsForJira", () => {
+  it("rounds the exact total once under the rate", () => {
     expect(
-      displayBilledTotal([
-        { billed: 900, duration: 960 },
-        { billed: 1800, duration: 1740 },
-      ]),
-    ).toBe(2700);
+      billedSecondsForJira(
+        [{ duration: 11160 }, { duration: 3 }],
+        { increment: 15, mode: "up" },
+      ),
+    ).toBe(11700);
   });
 
-  it("is null when ANY entry has a NULL billed value (no duration fallback)", () => {
-    expect(
-      displayBilledTotal([
-        { billed: 900, duration: 960 },
-        { billed: null, duration: 1740 },
-      ]),
-    ).toBeNull();
+  it("falls back to the exact total when rounding is off", () => {
+    expect(billedSecondsForJira([{ duration: 1800 }, { duration: 3 }], null)).toBe(
+      1803,
+    );
   });
 
   it("an empty group totals 0", () => {
-    expect(displayBilledTotal([])).toBe(0);
+    expect(billedSecondsForJira([], { increment: 15, mode: "up" })).toBe(0);
+    expect(billedSecondsForJira([], null)).toBe(0);
   });
 });
 

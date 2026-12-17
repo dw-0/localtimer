@@ -17,7 +17,7 @@ import {
   isJiraError,
   type JiraErrorKind,
 } from "../../../data/jira.service";
-import { billedTotalForJira } from "../../../data/rounding";
+import { billedSecondsForJira, rateFromSettings } from "../../../data/rounding";
 import { TimeStore } from "../../../data/time-store";
 import { durationHms } from "../../core/time";
 import { reportFailure } from "../../shared/errors";
@@ -69,6 +69,19 @@ export class JiraSyncService {
 
   /** The busy toast reads the run's progress from the module that runs the units. */
   readonly jiraBusy = this.units.jiraBusy;
+
+  /** The seconds Jira receives for a set of entries (one group, or one
+   *  entry): the exact total rounded once under the current rate — never the
+   *  summed per-entry snapshots, which double-count every member's round-up
+   *  — or the exact total when rounding is off. */
+  private billedSeconds(entries: TimeEntry[]): number {
+    const rate = rateFromSettings(
+      this.settings.roundingEnabled(),
+      this.settings.roundingIncrement(),
+      this.settings.roundingMode(),
+    );
+    return billedSecondsForJira(entries, rate);
+  }
 
   /** Guard: Jira mode is on AND a PAT is connected in the keychain. */
   async canSync(): Promise<boolean> {
@@ -232,7 +245,7 @@ export class JiraSyncService {
           ? sync.issueKey
           : (normalizeJiraKey(group.entries[0].jiraKey) ?? ""),
         startedAt: rep.startedAt,
-        billedSeconds: billedTotalForJira(subject.entries),
+        billedSeconds: this.billedSeconds(subject.entries),
         comment: rep.description,
         ids: subject.ids,
         scope: "group" as const,
@@ -285,7 +298,7 @@ export class JiraSyncService {
           key: sync.issueKey,
           action: "delete",
           startedAt: rep.startedAt,
-          billedSeconds: billedTotalForJira(subject.entries),
+          billedSeconds: this.billedSeconds(subject.entries),
           comment: rep.description,
           ids: subject.ids,
           scope: "group",
@@ -327,7 +340,7 @@ export class JiraSyncService {
     const ref = this.dialog.open(JiraSyncDialog, {
       context: {
         entry: subject.representative,
-        billedSeconds: billedTotalForJira(subject.entries),
+        billedSeconds: this.billedSeconds(subject.entries),
       },
     });
     const result = (await firstValueFrom(ref.closed$)) as
@@ -351,7 +364,7 @@ export class JiraSyncService {
         context: {
           entry: subject.representative,
           recovery,
-          billedSeconds: billedTotalForJira(subject.entries),
+          billedSeconds: this.billedSeconds(subject.entries),
         },
       });
       const result = (await firstValueFrom(ref.closed$)) as
@@ -383,14 +396,14 @@ export class JiraSyncService {
       key,
       action: "create",
       startedAt: subject.representative.startedAt,
-      billedSeconds: billedTotalForJira(subject.entries),
+      billedSeconds: this.billedSeconds(subject.entries),
       comment: opts.comment,
       ids: subject.ids,
       scope: "group",
     });
     await this.store.refresh();
     toast.success(
-      `Logged ${durationHms(billedTotalForJira(subject.entries))} to ${key}`,
+      `Logged ${durationHms(this.billedSeconds(subject.entries))} to ${key}`,
     );
   }
 
@@ -405,7 +418,7 @@ export class JiraSyncService {
     const base = {
       key: sync.issueKey,
       startedAt: rep.startedAt,
-      billedSeconds: billedTotalForJira(subject.entries),
+      billedSeconds: this.billedSeconds(subject.entries),
       comment: rep.description,
       ids: subject.ids,
       scope: "group" as const,
@@ -449,7 +462,7 @@ export class JiraSyncService {
       return;
     }
     const ref = this.dialog.open(JiraSyncDialog, {
-      context: { entry, billedSeconds: billedTotalForJira([entry]) },
+      context: { entry, billedSeconds: this.billedSeconds([entry]) },
     });
     const result = (await firstValueFrom(ref.closed$)) as
       JiraSyncResult | undefined;
@@ -480,7 +493,7 @@ export class JiraSyncService {
         context: {
           entry,
           recovery,
-          billedSeconds: billedTotalForJira([entry]),
+          billedSeconds: this.billedSeconds([entry]),
         },
       });
       const result = (await firstValueFrom(ref.closed$)) as
@@ -517,7 +530,7 @@ export class JiraSyncService {
     const base = {
       key: sync.issueKey,
       startedAt: entry.startedAt,
-      billedSeconds: billedTotalForJira([entry]),
+      billedSeconds: this.billedSeconds([entry]),
       comment: entry.description,
       ids: [entry.id],
       scope: "entry" as const,
@@ -563,7 +576,7 @@ export class JiraSyncService {
     await this.createWorklog(entry, key, opts.comment);
     await this.store.refresh();
     toast.success(
-      `Logged ${durationHms(billedTotalForJira([entry]))} to ${key}`,
+      `Logged ${durationHms(this.billedSeconds([entry]))} to ${key}`,
     );
   }
 
@@ -580,7 +593,7 @@ export class JiraSyncService {
       key: issueKey,
       action: "create",
       startedAt: entry.startedAt,
-      billedSeconds: billedTotalForJira([entry]),
+      billedSeconds: this.billedSeconds([entry]),
       comment,
       ids: [entry.id],
       scope: "entry",
@@ -629,7 +642,7 @@ export class JiraSyncService {
         break;
       case "recreate":
         toast.success(
-          `Logged ${durationHms(billedTotalForJira([entry]))} to ${key}`,
+          `Logged ${durationHms(this.billedSeconds([entry]))} to ${key}`,
         );
         break;
       case "remove":

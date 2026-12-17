@@ -10,6 +10,7 @@ import {
   type TimeEntry,
 } from "../../../data/domain";
 import { dayLabel } from "../../core/time";
+import { AppSettings } from "../settings/app-settings";
 import {
   daySyncErrorText,
   JiraDaySyncDialog,
@@ -125,7 +126,14 @@ function roundResults(): DaySyncResult[] {
  * (round execution) and `jiraBusy` (a signal the tests drive to simulate
  * progress).
  */
-async function host(context: DaySyncDialogContext = previewContext) {
+/** Set per test by `host(_, true)`; the mock AppSettings below reads it. */
+let roundingOn = false;
+
+async function host(
+  context: DaySyncDialogContext = previewContext,
+  rounding = false,
+) {
+  roundingOn = rounding;
   const syncDayUnits = jest.fn().mockReturnValue(new Promise(() => {}));
   const removeDayUnits = jest.fn().mockReturnValue(new Promise(() => {}));
   const busy = signal<JiraBusyState>(idleBusy);
@@ -140,6 +148,15 @@ async function host(context: DaySyncDialogContext = previewContext) {
           syncDayUnits,
           removeDayUnits,
           jiraBusy: busy,
+        },
+      },
+      {
+        provide: AppSettings,
+        useValue: {
+          jiraMode: () => true,
+          roundingEnabled: () => roundingOn,
+          roundingIncrement: () => 15,
+          roundingMode: () => "up",
         },
       },
     ],
@@ -277,15 +294,19 @@ describe("JiraDaySyncDialog — preview phase", () => {
   });
 
   it("shows only the rounded value when rounding changed the value", async () => {
+    // The group's exact total 3540s (00:59:00) rounds once to 3600s (01:00)
+    // at the 15-min up rate — the per-entry snapshots play no role.
     const rounded = group(6, "Rounded", "TPROJ-6", 3540);
-    rounded.entries.forEach((e) => (e.billed = 3600));
-    const { el } = await host({
-      day: { day: "2025-01-01", groups: [rounded], totalSeconds: 3540 },
-      classification: {
-        units: [{ group: rounded, state: "unsynced" }],
-        skipped: [],
+    const { el } = await host(
+      {
+        day: { day: "2025-01-01", groups: [rounded], totalSeconds: 3540 },
+        classification: {
+          units: [{ group: rounded, state: "unsynced" }],
+          skipped: [],
+        },
       },
-    });
+      true,
+    );
     expect(el.textContent).not.toContain("00:59:00");
     expect(el.textContent).toContain("1 of 1 selected");
     expect(el.textContent).toContain("Rounded values get logged to Jira.");

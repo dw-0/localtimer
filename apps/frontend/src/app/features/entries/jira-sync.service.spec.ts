@@ -40,7 +40,12 @@ describe("JiraSyncService.guardedDelete (ticket 05)", () => {
         { provide: EntriesService, useValue: entries },
         {
           provide: AppSettings,
-          useValue: { jiraMode: () => true },
+          useValue: {
+          jiraMode: () => true,
+          roundingEnabled: () => false,
+          roundingIncrement: () => 15,
+          roundingMode: () => "up",
+        },
         },
         { provide: TimeStore, useValue: store },
         { provide: HlmDialogService, useValue: dialog },
@@ -156,6 +161,7 @@ describe("JiraSyncService.openJiraSyncDay & syncDayUnits (ticket 03)", () => {
   let dialog: { open: jest.Mock };
   let closeQueue: unknown[];
   let jiraModeOn: boolean;
+  let roundingOn: boolean;
   let svc: JiraSyncService;
 
   const entry = (id: number, jiraKey: string | null) => ({
@@ -225,6 +231,7 @@ describe("JiraSyncService.openJiraSyncDay & syncDayUnits (ticket 03)", () => {
       open: jest.fn(() => ({ closed$: of(closeQueue.shift() ?? null) })),
     };
     jiraModeOn = true;
+    roundingOn = false;
     await TestBed.configureTestingModule({
       providers: [
         JiraSyncService,
@@ -232,7 +239,12 @@ describe("JiraSyncService.openJiraSyncDay & syncDayUnits (ticket 03)", () => {
         { provide: EntriesService, useValue: entries },
         {
           provide: AppSettings,
-          useValue: { jiraMode: () => jiraModeOn },
+          useValue: {
+          jiraMode: () => jiraModeOn,
+          roundingEnabled: () => roundingOn,
+          roundingIncrement: () => 15,
+          roundingMode: () => "up",
+        },
         },
         { provide: TimeStore, useValue: store },
         { provide: HlmDialogService, useValue: dialog },
@@ -327,25 +339,30 @@ describe("JiraSyncService.openJiraSyncDay & syncDayUnits (ticket 03)", () => {
     expect(jira.addWorklog).not.toHaveBeenCalled();
   });
 
-  it("syncDayUnits: the payload carries the billed snapshot when present", async () => {
-    // An entry whose billed snapshot differs from its exact duration.
-    const e = { ...entry(1, "PROJ-1"), billed: 3600 };
+  it("syncDayUnits: the payload rounds the group's exact total once, not the summed snapshots", async () => {
+    // The reported bug: 3:06:00 (snapshot 3:15) + 3s (snapshot 0:15) summed
+    // to 3:30. The payload must be roundBilled(3:06:03) = 3:15 instead —
+    // the per-entry snapshots are irrelevant for the worklog's seconds.
+    roundingOn = true;
     const g = {
       key: "a",
       description: "desc-a",
       projectId: null,
       tagIds: [],
-      entries: [e],
-      totalSeconds: 1800,
+      entries: [
+        { ...entry(1, "PROJ-1"), duration: 11160, billed: 11700 },
+        { ...entry(2, "PROJ-1"), duration: 3, billed: 900 },
+      ],
+      totalSeconds: 11163,
     };
     await svc.syncDayUnits([g]);
     expect(jira.addWorklog).toHaveBeenCalledWith(
       "PROJ-1",
-      expect.objectContaining({ timeSpentSeconds: 3600, comment: "desc-a" }),
+      expect.objectContaining({ timeSpentSeconds: 11700, comment: "desc-a" }),
     );
   });
 
-  it("syncDayUnits: the payload falls back to duration when billed is null", async () => {
+  it("syncDayUnits: the payload is the exact total when rounding is off", async () => {
     const g = group("a", 1, "PROJ-1");
     await svc.syncDayUnits([g]);
     expect(jira.addWorklog).toHaveBeenCalledWith(
@@ -580,7 +597,12 @@ describe("JiraSyncService.jiraBusy (progress toast state)", () => {
         { provide: EntriesService, useValue: entries },
         {
           provide: AppSettings,
-          useValue: { jiraMode: () => true },
+          useValue: {
+          jiraMode: () => true,
+          roundingEnabled: () => false,
+          roundingIncrement: () => 15,
+          roundingMode: () => "up",
+        },
         },
         { provide: TimeStore, useValue: store },
         { provide: HlmDialogService, useValue: dialog },
@@ -696,7 +718,12 @@ describe("JiraSyncService.openJiraSyncGroup", () => {
         { provide: EntriesService, useValue: {} },
         {
           provide: AppSettings,
-          useValue: { jiraMode: () => true },
+          useValue: {
+          jiraMode: () => true,
+          roundingEnabled: () => false,
+          roundingIncrement: () => 15,
+          roundingMode: () => "up",
+        },
         },
         { provide: TimeStore, useValue: { refresh: jest.fn() } },
         { provide: HlmDialogService, useValue: dialog },

@@ -56,9 +56,9 @@ import {
   TimeEntry,
 } from "../../../data/domain";
 import {
-  displayBilledTotal,
   isStale,
   rateFromSettings,
+  roundBilled,
   type RoundingRate,
 } from "../../../data/rounding";
 import { RoundingService } from "../../../data/rounding.service";
@@ -497,9 +497,15 @@ export class EntryList {
   dayTotalFmt(seconds: number): string {
     return durationHms(seconds);
   }
-  /** The day's billed total, or null when any entry has no billed value. */
+  /** The day's billed total: each group's exact total rounded once (a group
+   *  is one worklog), summed — null when rounding is off. */
   dayBilledTotal(day: DayGroup): number | null {
-    return displayBilledTotal(day.groups.flatMap((g) => g.entries));
+    const rate = this.currentRate();
+    if (rate === null) return null;
+    return day.groups.reduce(
+      (sum, g) => sum + roundBilled(g.totalSeconds, rate.increment, rate.mode),
+      0,
+    );
   }
   /** Billed style (no seconds) for the day's rounded total. */
   dayBilledFmt(seconds: number): string {
