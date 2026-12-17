@@ -1158,6 +1158,42 @@ describe("EntriesService billed recompute-on-write (ticket 02)", () => {
     });
   });
 
+  it("create writes an explicit billed snapshot verbatim, ignoring the current rate", async () => {
+    // The CSV re-import path (ticket 03 follow-up): a snapshot carried as
+    // recorded wins over the recompute-on-write stamp.
+    await setRate("1", "30", "up");
+    const e = await entries.create({
+      description: "t",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 3660,
+      billedSnapshot: { billed: 2700, increment: 15, mode: "up" },
+    });
+    expect(e.billed).toBe(2700);
+    expect(e.billedIncrement).toBe(15);
+    expect(e.billedMode).toBe("up");
+    // A re-stamp under the current rate would have produced 5400/30/up.
+    expect(await rawBilled(e.id)).toEqual({
+      billed: 2700,
+      billed_increment: 15,
+      billed_mode: "up",
+    });
+  });
+
+  it("create with an explicit null snapshot falls back to the current-rate stamp", async () => {
+    await setRate("1", "15", "nearest");
+    const e = await entries.create({
+      description: "t",
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 960,
+      billedSnapshot: null,
+    });
+    expect(await rawBilled(e.id)).toEqual({
+      billed: 900,
+      billed_increment: 15,
+      billed_mode: "nearest",
+    });
+  });
+
   it("update recomputes billed from the new duration (duration itself untouched)", async () => {
     await setRate("1", "15", "nearest");
     const e = await entries.create({

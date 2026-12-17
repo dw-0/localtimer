@@ -14,6 +14,7 @@ import {
 import { Project, Tag } from "./domain";
 import { EntriesService } from "./entries.service";
 import { ProjectsService } from "./projects.service";
+import { RoundingMode } from "./rounding";
 import { TagsService } from "./tags.service";
 
 /** Localtimer export header — the shape the application stores (project since the domain grew it). */
@@ -26,6 +27,12 @@ export const OURS_COLUMNS = [
   "duration",
   "tags",
   "jira_key",
+  // The billed snapshot of ticket 02, appended so an export → import
+  // round-trip is lossless: the exact duration stays in `duration`, the
+  // rounded value travels here (empty cells mean rounding was off).
+  "billed",
+  "billed_increment",
+  "billed_mode",
 ] as const;
 
 /** One file column, as presented in the row-issue dialog. */
@@ -104,11 +111,14 @@ export class CsvService {
         projectName(e.projectId),
         e.startedAt,
         toLocalIso(new Date(Date.parse(e.startedAt) + e.duration * 1000)),
-        // The duration column carries the billable value (ticket 03): the
-        // rounded billed snapshot when present, else the exact duration.
-        e.billed ?? e.duration,
+        // The exact recorded duration — the billed snapshot travels in its
+        // own columns below, so a round-trip restores both without loss.
+        e.duration,
         e.tagIds.map(tagName).join(";"),
         e.jiraKey ?? "",
+        e.billed ?? "",
+        e.billedIncrement ?? "",
+        e.billedMode ?? "",
       ]);
     return serializeCsv([OURS_COLUMNS, ...body]);
   }
@@ -259,6 +269,11 @@ export class CsvService {
     // Toggl files may carry a jira_key column; the branch maps only its own
     // columns, so the key is silently ignored there.
     const iJira = format === "toggl" ? -1 : i("jira_key");
+    // The billed snapshot columns of our own export (ticket 03 follow-up);
+    // a Toggl file never carries them.
+    const iBilled = format === "toggl" ? -1 : i("billed");
+    const iBilledIncrement = format === "toggl" ? -1 : i("billed_increment");
+    const iBilledMode = format === "toggl" ? -1 : i("billed_mode");
     const projectName = iProject < 0 ? "" : (values[iProject] ?? "").trim();
     const projectId = projectName
       ? (
@@ -318,6 +333,26 @@ export class CsvService {
       duration = Number(values[iDur].trim());
     }
 
+    // A lossless round-trip: the exact duration travels in `duration`, the
+    // billed snapshot in its own columns — written verbatim instead of
+    // re-stamped under the current rate. The trio is all-or-nothing: an
+    // older export (no columns) or a hand-edited partial trio falls back to
+    // the recompute-on-write stamp of ticket 02.
+    const billedCell = (idx: number) =>
+      idx < 0 ? "" : (values[idx] ?? "").trim();
+    const billed = billedCell(iBilled);
+    const billedIncrement = billedCell(iBilledIncrement);
+    const billedMode = billedCell(iBilledMode);
+    const billedSnapshot =
+      billed !== "" && billedIncrement !== "" && billedMode !== ""
+        ? {
+            billed: Number(billed),
+            increment: Number(billedIncrement),
+            // checkRow validated the mode against up/down/nearest.
+            mode: billedMode as RoundingMode,
+          }
+        : null;
+
     await this.entries.create({
       description: iDesc < 0 ? "" : (values[iDesc] ?? ""),
       startedAt,
@@ -325,6 +360,7 @@ export class CsvService {
       projectId,
       tagIds,
       jiraKey: iJira < 0 ? null : (values[iJira] ?? ""),
+      billedSnapshot,
     });
   }
 

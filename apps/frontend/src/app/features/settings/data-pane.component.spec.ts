@@ -8,7 +8,7 @@ import {
 } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { parseCsv } from "../../../data/csv";
-import { CsvService } from "../../../data/csv.service";
+import { CsvService, OURS_COLUMNS } from "../../../data/csv.service";
 import { EXECUTOR } from "../../../data/executor";
 import { TimeStore } from "../../../data/time-store";
 import { DataPane } from "./data-pane.component";
@@ -139,9 +139,7 @@ describe("DataPane", () => {
     expect(captured).not.toBeNull();
     const text = await captured!.text();
     const rows = parseCsv(text).rows;
-    expect(rows[0].join(",")).toBe(
-      "id,description,project,start,end,duration,tags,jira_key",
-    );
+    expect(rows[0].join(",")).toBe(OURS_COLUMNS.join(","));
     expect(rows[1][1]).toBe('chore | fix, "docs"');
     expect(rows[1][2]).toBe("web/frontend");
     expect(rows[1][3]).toBe("2026-10-02T08:30:15+02:00");
@@ -185,7 +183,7 @@ describe("DataPane", () => {
       /^\/exports\/localtimer-\d{4}-\d{2}-\d{2}-\d{6}\.csv$/,
     );
     expect(parseCsv(args.content).rows[0].join(",")).toBe(
-      "id,description,project,start,end,duration,tags,jira_key",
+      OURS_COLUMNS.join(","),
     );
     expect(localStorage.getItem("localtimer.lastExportDir")).toBe("/exports");
   });

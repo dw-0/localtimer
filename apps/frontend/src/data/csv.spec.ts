@@ -186,6 +186,32 @@ describe("csv (pure)", () => {
     }
   });
 
+  it("specFor: the optional billed columns validate empty-or-well-formed", () => {
+    const spec = specFor("ours", [
+      "id",
+      "description",
+      "start",
+      "duration",
+      "billed",
+      "billed_increment",
+      "billed_mode",
+    ]);
+    const billed = spec.columns[4].check;
+    const increment = spec.columns[5].check;
+    const mode = spec.columns[6].check;
+    // Empty means "rounding was off at export time" — valid.
+    expect(billed("")).toBeNull();
+    expect(increment("")).toBeNull();
+    expect(mode("")).toBeNull();
+    expect(billed("2700")).toBeNull();
+    expect(increment("15")).toBeNull();
+    expect(mode("nearest")).toBeNull();
+    expect(billed("-1")).toContain("Billed seconds");
+    expect(billed("abc")).toContain("Billed seconds");
+    expect(increment("0")).toContain("increment");
+    expect(mode("sideways")).toContain("mode");
+  });
+
   it("checkRow: clean row passes; failing columns carry message + fix", () => {
     const spec = specFor("toggl", [
       "Project",
@@ -403,7 +429,7 @@ describe("CsvService", () => {
     expect(end).toBe(new Date(rows[2][3]).getTime() + 5622 * 1000);
   });
 
-  it("exports the billed snapshot in the duration column when present", async () => {
+  it("exports the exact duration and the billed snapshot in its own columns", async () => {
     await seed();
     // Stamp a billed snapshot on the entry with a description.
     const rows = await exec.select<{ id: number }>(
@@ -418,18 +444,26 @@ describe("CsvService", () => {
     const parsed = parseCsv(text).rows;
     const row = parsed.find((r) => r[1] === 'chore | fix, "docs"');
     expect(row).toBeDefined();
-    // The duration column (index 5) carries the billed value, not the exact 5622.
-    expect(row![5]).toBe("5400");
+    // The duration column (index 5) carries the exact recorded duration...
+    expect(row![5]).toBe("5622");
+    // ...the snapshot travels in its own columns (lossless round-trip).
+    expect(row![8]).toBe("5400");
+    expect(row![9]).toBe("15");
+    expect(row![10]).toBe("nearest");
   });
 
-  it("exports the exact duration in the duration column when billed is null", async () => {
+  it("exports empty billed columns when rounding is off", async () => {
     await seed();
     const text = await csv.exportText();
     const parsed = parseCsv(text).rows;
     const row = parsed.find((r) => r[1] === 'chore | fix, "docs"');
     expect(row).toBeDefined();
-    // No billed snapshot: the exact duration (5622) is exported.
+    // No billed snapshot: the exact duration (5622) is exported and the
+    // snapshot columns stay empty.
     expect(row![5]).toBe("5622");
+    expect(row![8]).toBe("");
+    expect(row![9]).toBe("");
+    expect(row![10]).toBe("");
   });
 
   it("caches reference lookups per import: repeated names hit the DB once each", async () => {
@@ -467,6 +501,14 @@ describe("CsvService", () => {
 
   it("round-trips: export into a fresh database restores entries, projects, and tags", async () => {
     await seed();
+    // Stamp a billed snapshot so the round-trip carries one too.
+    const rows = await exec.select<{ id: number }>(
+      "SELECT id FROM time_entries WHERE description != ''",
+    );
+    await exec.execute(
+      "UPDATE time_entries SET billed = ?, billed_increment = ?, billed_mode = ? WHERE id = ?",
+      [5400, 15, "nearest", rows[0].id],
+    );
     const text = await csv.exportText();
     const original = await entries.listAll();
 
@@ -492,6 +534,10 @@ describe("CsvService", () => {
       );
       expect(match).toBeDefined();
       expect(match!.duration).toBe(src.duration);
+      // The billed snapshot survives the round-trip verbatim.
+      expect(match!.billed).toBe(src.billed);
+      expect(match!.billedIncrement).toBe(src.billedIncrement);
+      expect(match!.billedMode).toBe(src.billedMode);
       expect(match!.tagIds).toEqual(src.tagIds.sort((a, b) => a - b));
     }
     const withProject = restored.find((e) => e.projectId !== null);
@@ -504,6 +550,49 @@ describe("CsvService", () => {
       "billing",
       "support",
     ]);
+  });
+
+  it("imports the billed columns verbatim instead of re-stamping", async () => {
+    const res = await csv.importText(
+      "id,description,project,start,end,duration,tags,jira_key,billed,billed_increment,billed_mode\n" +
+        '1,task,,2026-10-02T09:00:00+02:00,,3660,,TPROJ-1,2700,15,up\n',
+    );
+    expect(res.imported).toBe(1);
+    const list = await entries.listAll();
+    expect(list).toHaveLength(1);
+    // The exact duration survives, and the snapshot is written as recorded.
+    expect(list[0].duration).toBe(3660);
+    expect(list[0].billed).toBe(2700);
+    expect(list[0].billedIncrement).toBe(15);
+    expect(list[0].billedMode).toBe("up");
+    expect(list[0].jiraKey).toBe("TPROJ-1");
+  });
+
+  it("re-stamps under the current rate when the file has no billed columns", async () => {
+    // An older export: the duration column is all that travels.
+    const res = await csv.importText(
+      "id,description,project,start,end,duration,tags,jira_key\n" +
+        '1,task,,2026-10-02T09:00:00+02:00,,3660,,\n',
+    );
+    expect(res.imported).toBe(1);
+    const list = await entries.listAll();
+    expect(list[0].duration).toBe(3660);
+    // Rounding is off in the test settings: the create-time stamp is null.
+    expect(list[0].billed).toBeNull();
+    expect(list[0].billedIncrement).toBeNull();
+    expect(list[0].billedMode).toBeNull();
+  });
+
+  it("treats a partial billed trio as absent and re-stamps", async () => {
+    // Hand-edited file: billed set, increment/mode empty — the snapshot is
+    // not self-describing, so the create-time stamp wins.
+    const res = await csv.importText(
+      "id,description,project,start,end,duration,tags,jira_key,billed,billed_increment,billed_mode\n" +
+        '1,task,,2026-10-02T09:00:00+02:00,,3660,,,2700,,\n',
+    );
+    expect(res.imported).toBe(1);
+    const list = await entries.listAll();
+    expect(list[0].billed).toBeNull();
   });
 
   it("our-format import skips rows whose duration is fractional (SQLite would truncate)", async () => {
@@ -829,7 +918,7 @@ describe("CsvService", () => {
     );
   });
 
-  it("exports jira_key as the last column; an entry without a key exports an empty field", async () => {
+  it("exports the full header; an entry without a key exports an empty field", async () => {
     const work = await projects.create("web/frontend");
     await entries.create({
       description: "no key",
@@ -853,12 +942,17 @@ describe("CsvService", () => {
       "duration",
       "tags",
       "jira_key",
+      "billed",
+      "billed_increment",
+      "billed_mode",
     ]);
     // sorted by start: the keyless entry first, the keyed one second
     expect(rows[1][1]).toBe("no key");
     expect(rows[1][7]).toBe(""); // empty field, not "null"/"NULL"
     expect(rows[2][1]).toBe("with key");
     expect(rows[2][7]).toBe("ABC-12"); // stored/exported UPPERCASE
+    // Rounding is off: the snapshot columns stay empty.
+    expect(rows[2].slice(8)).toEqual(["", "", ""]);
   });
 
   it("imports an old file without the jira_key column: entries get no key (backward compat)", async () => {

@@ -278,6 +278,36 @@ const checkJiraKey = (v: string): string | null => {
 /** UPPERCASE-normalizes a valid key; values that fail the check are unfixable. */
 const fixJiraKey = (v: string): string | null => normalizeJiraKey(v);
 
+/**
+ * The optional billed columns of our own export (ticket 03 follow-up):
+ * empty is valid — rounding was off at export time — and a junk cell fails
+ * like the duration column does. The importer treats the trio as
+ * all-or-nothing, so each column validates on its own.
+ */
+const checkBilledSeconds = (v: string): string | null => {
+  const t = v.trim();
+  if (t === "") return null;
+  return /^\d+$/.test(t) && t.length <= MAX_DURATION_DIGITS
+    ? null
+    : `Billed seconds must be a whole number, max ${MAX_DURATION_DIGITS} digits (got "${echo(t)}")`;
+};
+
+const checkBilledIncrement = (v: string): string | null => {
+  const t = v.trim();
+  if (t === "") return null;
+  return /^\d+$/.test(t) && Number(t) > 0
+    ? null
+    : `Billed increment must be a whole number of minutes above zero (got "${echo(t)}")`;
+};
+
+const checkBilledMode = (v: string): string | null => {
+  const t = v.trim();
+  if (t === "") return null;
+  return t === "up" || t === "down" || t === "nearest"
+    ? null
+    : `Billed mode must be up, down or nearest (got "${echo(t)}")`;
+};
+
 function fixInt(value: string): string | null {
   const t = value.trim();
   if (/^\d+$/.test(t) && t.length <= MAX_DURATION_DIGITS) return t;
@@ -328,6 +358,9 @@ const OURS_RULES = new Map<string, Omit<ColumnRule, "name">>([
   ["start", { check: checkIso, fix: fixIso }],
   ["duration", { check: checkInt, fix: fixInt }],
   ["jira_key", { check: checkJiraKey, fix: fixJiraKey }],
+  ["billed", { check: checkBilledSeconds }],
+  ["billed_increment", { check: checkBilledIncrement }],
+  ["billed_mode", { check: checkBilledMode }],
   ["description", { check: checkMaxLen("Description", MAX_DESCRIPTION_CHARS) }],
   ["project", { check: checkMaxLen("Project", MAX_PROJECT_CHARS) }],
   ["tags", { check: checkTags }],

@@ -189,11 +189,22 @@ export class EntriesService {
     jiraKey?: string | null;
     /** Per-run token; a stop whose app died after this write but before the session clear is recognized on restore. */
     idempotencyKey?: string | null;
+    /** A billed snapshot as recorded (CSV re-import): written verbatim
+     *  instead of re-stamped under the current rate. Absent or null → the
+     *  recompute-on-write behaviour of ticket 02. */
+    billedSnapshot?: {
+      billed: number | null;
+      increment: number | null;
+      mode: RoundingMode | null;
+    } | null;
   }): Promise<TimeEntry> {
     const jiraKey = jiraKeyOrNull(input.jiraKey);
     // Recompute-on-write (ticket 02): the billed snapshot is stamped at
-    // creation under the current rate (all-null when rounding is off).
-    const t = await this.rounding.billedFor(input.duration);
+    // creation under the current rate (all-null when rounding is off) —
+    // unless the caller carries one as recorded (CSV re-import), which
+    // keeps an export → import round-trip lossless.
+    const t =
+      input.billedSnapshot ?? (await this.rounding.billedFor(input.duration));
     const rows = await this.exec.select<Omit<EntryRow, "tag_ids">>(
       "INSERT INTO time_entries (description, started_at, duration, project_id, jira_key, idempotency_key, updated_at, billed, billed_increment, billed_mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, description, started_at, duration, project_id, jira_key, updated_at, billed, billed_increment, billed_mode",
       [
