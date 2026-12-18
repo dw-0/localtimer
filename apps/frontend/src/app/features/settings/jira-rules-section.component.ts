@@ -353,7 +353,7 @@ export class JiraRulesSection {
     let best: TimeEntry | null = null;
     for (const e of all) {
       const k = e.jiraKey?.toUpperCase();
-      if (k === undefined || !k.startsWith(prefix)) continue;
+      if (!k?.startsWith(prefix)) continue;
       if (best === null || (e.updatedAt ?? "") >= (best.updatedAt ?? "")) {
         best = e;
       }

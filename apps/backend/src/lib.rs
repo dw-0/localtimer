@@ -305,7 +305,7 @@ pub mod protocol_log {
 
     impl From<&crate::jira::JiraError> for ProtocolError {
         fn from(e: &crate::jira::JiraError) -> Self {
-            let kind = serde_json::to_value(&e.kind)
+            let kind = serde_json::to_value(e.kind)
                 .ok()
                 .and_then(|v| v.as_str().map(str::to_string))
                 .unwrap_or_else(|| format!("{:?}", e.kind));
@@ -423,10 +423,10 @@ pub mod protocol_log {
 
         // Lazy rotation check: a missing file is not an error state — it is
         // created by the append below. The +1 accounts for the newline.
-        if let Ok(meta) = std::fs::metadata(path) {
-            if meta.len() + line.len() as u64 + 1 > cap {
-                rotate(path)?;
-            }
+        if let Ok(meta) = std::fs::metadata(path)
+            && meta.len() + line.len() as u64 + 1 > cap
+        {
+            rotate(path)?;
         }
         let mut file = OpenOptions::new().append(true).create(true).open(path)?;
         file.write_all(line.as_bytes())?;
