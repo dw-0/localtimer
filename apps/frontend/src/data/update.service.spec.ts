@@ -110,3 +110,75 @@ describe("UpdateService", () => {
     expect(updates.update()).toBeNull();
   });
 });
+
+/** The network is often not ready the instant the app starts, so a request
+ *  that never got an answer is retried with backoff. These tests drive the
+ *  retry timers instead of waiting for them. */
+describe("UpdateService retry", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  function serviceWith(fetchMock: jest.Mock, currentVersion = "0.1.0-beta.2") {
+    global.fetch = fetchMock as unknown as typeof fetch;
+    TestBed.configureTestingModule({
+      providers: [
+        UpdateService,
+        {
+          provide: AppMetaService,
+          useValue: { version: signal(currentVersion) },
+        },
+      ],
+    });
+    return TestBed.inject(UpdateService);
+  }
+
+  it("retries a request that failed and applies the release it then finds", async () => {
+    const fetchMock = jest
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValue({
+        ok: true,
+        json: async () => [release("v0.1.0-beta.3")],
+      });
+    const updates = serviceWith(fetchMock);
+
+    await jest.advanceTimersByTimeAsync(2_000); // first retry
+    await jest.advanceTimersByTimeAsync(10_000); // second retry succeeds
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(updates.update()?.version).toBe("0.1.0-beta.3");
+  });
+
+  it("gives up after the last retry instead of checking forever", async () => {
+    const fetchMock = jest.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    const errorSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const updates = serviceWith(fetchMock);
+
+    await jest.runAllTimersAsync();
+
+    // Initial attempt plus the three retries.
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(updates.update()).toBeNull();
+    errorSpy.mockRestore();
+  });
+
+  it("does not retry a feed that answered with an error", async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue({ ok: false, json: async () => [] });
+    const updates = serviceWith(fetchMock);
+
+    await jest.runAllTimersAsync();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(updates.update()).toBeNull();
+  });
+});

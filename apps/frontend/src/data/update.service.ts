@@ -64,11 +64,24 @@ function stripTagPrefix(tag: string): string {
   return tag.startsWith("v") ? tag.slice(1) : tag;
 }
 
+/** Waits between the update check's attempts: 2s, 10s, 30s after the first
+ *  failure. The network is often not ready the instant the app starts, so a
+ *  request that failed gets a few more chances instead of the update staying
+ *  hidden for the whole session. */
+const UPDATE_CHECK_RETRY_DELAYS_MS = [2_000, 10_000, 30_000];
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
  * Whether a newer release exists. Nothing here installs anything — Localtimer
  * has no updater, so the whole feature is telling the user and handing them a
- * link. The check runs once per launch and stays silent on failure: a
- * unreachable feed must never look like an error the user caused.
+ * link. The check runs once per launch; because the network is often not
+ * ready right after boot, a request that fails is retried a few times with
+ * backoff before the check gives up. A feed that answers with an error status
+ * stays silent: an unreachable feed must never look like an error the user
+ * caused.
  */
 @Injectable({ providedIn: "root" })
 export class UpdateService {
@@ -84,27 +97,53 @@ export class UpdateService {
   });
 
   constructor() {
-    safeRun("Could not check for updates", async () => {
-      const res = await fetch(
-        `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=10`,
-        { headers: { Accept: "application/vnd.github+json" } },
-      );
-      if (!res.ok) return;
-      const releases = (await res.json()) as GitHubRelease[];
-      // Not `/releases/latest`: that endpoint drops prereleases, so a beta
-      // track would hear about nothing until the first stable. Pick the newest
-      // non-draft by version instead of by publish date.
-      let best: UpdateInfo | null = null;
-      for (const release of releases) {
-        if (release.draft) continue;
-        const info: UpdateInfo = {
-          version: stripTagPrefix(release.tag_name),
-          url: release.html_url,
-          date: release.published_at,
-        };
-        if (!best || isNewer(info.version, best.version)) best = info;
+    safeRun("Could not check for updates", () => this.checkForUpdate());
+  }
+
+  /** Initial attempt plus one per retry delay. Only a request that never
+   *  got an answer is retried; a feed that responded — even with an error —
+   *  ends the check, so a rate-limited or broken feed is not hammered. */
+  private async checkForUpdate(): Promise<void> {
+    let lastError: unknown = null;
+    for (
+      let attempt = 0;
+      attempt <= UPDATE_CHECK_RETRY_DELAYS_MS.length;
+      attempt++
+    ) {
+      if (attempt > 0) await sleep(UPDATE_CHECK_RETRY_DELAYS_MS[attempt - 1]);
+      try {
+        const best = await this.fetchLatestRelease();
+        if (best) this.latest.set(best);
+        return;
+      } catch (err) {
+        lastError = err;
       }
-      if (best) this.latest.set(best);
-    });
+    }
+    throw lastError; // every attempt failed — surface it once, as before
+  }
+
+  /** The feed's newest non-draft release, or null when it carries none.
+   *  Throws only when the request itself fails (network not up, bad body). */
+  private async fetchLatestRelease(): Promise<UpdateInfo | null> {
+    const res = await fetch(
+      `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=10`,
+      { headers: { Accept: "application/vnd.github+json" } },
+    );
+    if (!res.ok) return null;
+    const releases = (await res.json()) as GitHubRelease[];
+    // Not `/releases/latest`: that endpoint drops prereleases, so a beta
+    // track would hear about nothing until the first stable. Pick the newest
+    // non-draft by version instead of by publish date.
+    let best: UpdateInfo | null = null;
+    for (const release of releases) {
+      if (release.draft) continue;
+      const info: UpdateInfo = {
+        version: stripTagPrefix(release.tag_name),
+        url: release.html_url,
+        date: release.published_at,
+      };
+      if (!best || isNewer(info.version, best.version)) best = info;
+    }
+    return best;
   }
 }
