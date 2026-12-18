@@ -41,6 +41,14 @@ export interface PersistedSettings {
   roundingIncrement: number;
   /** How the increment is applied: up / down / nearest. */
   roundingMode: RoundingMode;
+  /** Tag-report chip selection, in click order; empty = no filter. */
+  tagReportTags: number[];
+  /** Tag-report project scope; 0 = all projects. */
+  tagReportProject: number;
+  /** Tag groups folded shut in the tag report dialog. */
+  tagReportCollapsed: number[];
+  /** Decimal-hours display in the tag report. */
+  tagReportDecimal: boolean;
 }
 
 interface Codec<T> {
@@ -83,6 +91,39 @@ const text: Codec<string> = {
 
 const ROUNDING_MODES: RoundingMode[] = ["up", "down", "nearest"];
 
+/**
+ * The tag-report selection as a JSON array of positive integer tag ids,
+ * deduped and click-ordered. Corrupt or non-array rows decode to `undefined`
+ * so the default (no filter) wins.
+ */
+const tagIdList: Codec<number[]> = {
+  parse: (raw) => {
+    if (raw === null) return undefined;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return undefined;
+    }
+    if (!Array.isArray(parsed)) return undefined;
+    const ids = parsed.filter((v): v is number => Number.isInteger(v) && v > 0);
+    return [...new Set(ids)];
+  },
+  format: (v) => JSON.stringify(v),
+  fallback: [] as number[],
+};
+
+/** Project scope as a positive integer id; `0` means "all projects". */
+const projectIdOrZero: Codec<number> = {
+  parse: (raw) => {
+    if (raw === null) return undefined;
+    const n = Number(raw);
+    return Number.isInteger(n) && n >= 0 ? n : undefined;
+  },
+  format: String,
+  fallback: 0,
+};
+
 const CODECS: { [K in keyof PersistedSettings]: Codec<PersistedSettings[K]> } =
   {
     theme: fromValues(THEMES, "system"),
@@ -101,6 +142,10 @@ const CODECS: { [K in keyof PersistedSettings]: Codec<PersistedSettings[K]> } =
       fallback: 15,
     },
     roundingMode: fromValues(ROUNDING_MODES, "nearest"),
+    tagReportTags: tagIdList,
+    tagReportProject: projectIdOrZero,
+    tagReportCollapsed: tagIdList,
+    tagReportDecimal: flag,
   };
 
 export type SettingKey = keyof PersistedSettings;
@@ -144,7 +189,7 @@ function isValidRule(r: unknown): r is JiraRule {
  * picking a winner, since the model forbids two rules per key). A key typed in
  * lower case is accepted and upper-cased here: normalization belongs to the
  * codec, so the stored row is never the only defense.
- */export function parseJiraRules(raw: string | null): JiraRule[] {
+ */ export function parseJiraRules(raw: string | null): JiraRule[] {
   if (raw === null || raw.trim() === "") return [];
   let parsed: unknown;
   try {
@@ -181,9 +226,10 @@ export function serializeJiraRules(rules: JiraRule[]): string {
  * tag sources) and stops at the duplicate — the caller shows the message and
  * keeps its own editor state.
  */
-export function validateJiraRules(
-  rules: readonly JiraRule[],
-): { rules: JiraRule[]; duplicateKey: string | null } {
+export function validateJiraRules(rules: readonly JiraRule[]): {
+  rules: JiraRule[];
+  duplicateKey: string | null;
+} {
   const seen = new Set<string>();
   const normalized: JiraRule[] = [];
   for (const r of rules) {
@@ -226,6 +272,10 @@ export const SETTINGS_DEFAULTS: PersistedSettings = {
   roundingEnabled: CODECS.roundingEnabled.fallback,
   roundingIncrement: CODECS.roundingIncrement.fallback,
   roundingMode: CODECS.roundingMode.fallback,
+  tagReportTags: CODECS.tagReportTags.fallback,
+  tagReportProject: CODECS.tagReportProject.fallback,
+  tagReportCollapsed: CODECS.tagReportCollapsed.fallback,
+  tagReportDecimal: CODECS.tagReportDecimal.fallback,
 };
 
 /** The decoded stored value, or `undefined` when unset or corrupt. */
@@ -285,6 +335,10 @@ export async function readStoredSettings(
     roundingEnabled,
     roundingIncrement,
     roundingMode,
+    tagReportTags,
+    tagReportProject,
+    tagReportCollapsed,
+    tagReportDecimal,
   ] = await Promise.all([
     decodeSetting(settings, "theme"),
     decodeSetting(settings, "accent"),
@@ -297,6 +351,10 @@ export async function readStoredSettings(
     decodeSetting(settings, "roundingEnabled"),
     decodeSetting(settings, "roundingIncrement"),
     decodeSetting(settings, "roundingMode"),
+    decodeSetting(settings, "tagReportTags"),
+    decodeSetting(settings, "tagReportProject"),
+    decodeSetting(settings, "tagReportCollapsed"),
+    decodeSetting(settings, "tagReportDecimal"),
   ]);
   // A stored window survives only when both halves are valid and ordered.
   const core = parseCoreTimes(coreStart ?? "", coreEnd ?? "");
@@ -312,5 +370,9 @@ export async function readStoredSettings(
     roundingEnabled,
     roundingIncrement,
     roundingMode,
+    tagReportTags,
+    tagReportProject,
+    tagReportCollapsed,
+    tagReportDecimal,
   };
 }

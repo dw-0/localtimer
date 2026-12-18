@@ -42,7 +42,7 @@ switchable in settings).
 
 ## Layout
 
-Full-bleed single column, no max width (see *Not yet done*). Header is a short
+Full-bleed single column, no max width (see _Not yet done_). Header is a short
 elevated block (`border-b`); the ledger fills the rest and scrolls on its own.
 
 **Header row 1** — the **Week/Month total toggle** left (two-dot period
@@ -86,7 +86,7 @@ running-only line.
     entry's exact description, project, and tags.
 - Rows are keyboard-reachable (`role="button"`, arrow/enter handling); the
   expanded entry area is a plain indented list, so the mental model is
-  *expand → edit*.
+  _expand → edit_.
 - **Empty state** is `hlmEmpty`, centered, muted.
 
 **The overview** (statistics view, swapped in place by the header's
@@ -96,7 +96,29 @@ variants, switched by quiet ghost buttons in each view's toolbar row —
 axis defaults to 06:00–18:00 and widens on the hour when entries run outside
 it; the month grid shows total tracked hours per day as a project-colored
 stack, and clicking a month day opens that day's view. The selected variant
-is remembered in settings.
+is remembered in settings. The week grid's toolbar carries a **Report** button
+(table icon) that opens the **Report** dialog — same table icon and title in
+its header — with a project dropdown (scoping the
+report and reducing the tag chips to the tags used on that project's entries;
+the choice is persisted too) and a row of toggleable tag chips (no selection =
+no filter, "All tags" resets; the selection is persisted in settings and
+numbered 1..n in click order) over a ticket × weekday matrix — grouped per
+selected tag in selection order with a group header carrying the tag's own
+per-day subtotals and total — the selection number stays on the chip only so
+it never reads as a ticket count (a ticket with several selected tags repeats
+per group), per-day columns with weekend tint, row totals and a per-day totals
+footer row. Group header rows carry a muted wash of the tag's own color and
+fold their tickets on click (chevron indicator, Enter/Space too; the fold
+state persists); header and footer rows share one row height, thin separators
+split the day columns and the final "Total" column, and the Total row stays
+pinned to the bottom of the table box. Jira keys carry the ledger's
+external-link icon and open the ticket in the system browser on click. Weekend
+columns are hidden by default and revealed
+by a **Show weekends** checkbox (they then join the totals); a small
+segmented toggle (clock and hash icons) switches all durations between timer
+format and decimal hours (0:30:00 → 0,5h); the active segment gets a soft
+accent wash (primary/20) with accent-colored text and the choice persists. The dialog keeps a fixed table height so choosing tags never makes it
+jump.
 
 ## Projects & tags
 
@@ -154,13 +176,13 @@ track. Version comparison is semver-ish: `0.2.0-beta.10` outranks
 
 - **No pure `#000`/`#fff`.** Every surface is lifted and tinted: light is warm
   paper (`oklch(0.98 0.002 260)`), dark is graphite (`oklch(0.17 0.005
-  260)`), layered `background` → `card`/`popover` → `secondary`/`muted` →
+260)`), layered `background` → `card`/`popover` → `secondary`/`muted` →
   `border`.
 - `muted-foreground` clears WCAG AA on `background` in both themes.
 - Token set: `background, foreground, card, card-foreground, popover,
-  popover-foreground, primary, primary-foreground, secondary,
-  secondary-foreground, muted, muted-foreground, accent, accent-foreground,
-  destructive, border, input, ring`, plus `chart-*`/`sidebar-*` spartan
+popover-foreground, primary, primary-foreground, secondary,
+secondary-foreground, muted, muted-foreground, accent, accent-foreground,
+destructive, border, input, ring`, plus `chart-*`/`sidebar-*` spartan
   defaults.
 
 **Accents** — functional, not decorative: running clock, Start button, focus
@@ -168,12 +190,12 @@ ring, total toggle dots, update markers. Switched via `data-accent` on
 `<html>` (persisted like theme); Ember equals the base palette, the others are
 `[data-accent=…]` override blocks:
 
-| Key | Feel | dark `--primary` | light `--primary` |
-| --- | --- | --- | --- |
-| `ember` (default) | live, energetic | `oklch(0.78 0.15 60)` | `oklch(0.66 0.16 55)` |
-| `moss` | calm, "good" | `oklch(0.78 0.14 155)` | `oklch(0.60 0.13 155)` |
-| `sky` | professional | `oklch(0.75 0.13 245)` | `oklch(0.58 0.14 245)` |
-| `slate` | monochrome escape hatch | `oklch(0.92 0 0)` | `oklch(0.25 0 0)` |
+| Key               | Feel                    | dark `--primary`       | light `--primary`      |
+| ----------------- | ----------------------- | ---------------------- | ---------------------- |
+| `ember` (default) | live, energetic         | `oklch(0.78 0.15 60)`  | `oklch(0.66 0.16 55)`  |
+| `moss`            | calm, "good"            | `oklch(0.78 0.14 155)` | `oklch(0.60 0.13 155)` |
+| `sky`             | professional            | `oklch(0.75 0.13 245)` | `oklch(0.58 0.14 245)` |
+| `slate`           | monochrome escape hatch | `oklch(0.92 0 0)`      | `oklch(0.25 0 0)`      |
 
 `--ring` mirrors `--primary` in every scheme.
 
@@ -183,7 +205,7 @@ ring, total toggle dots, update markers. Switched via `data-accent` on
 - `tabular-nums` on every time, so a ticking clock doesn't jitter.
 - The running/idle clock is the one large display number
   (`text-[1.75rem]` semibold). Day headers and the header total are `text-sm
-  font-semibold`; everything else is regular, 12–14px.
+font-semibold`; everything else is regular, 12–14px.
 
 ## Durations & labels
 

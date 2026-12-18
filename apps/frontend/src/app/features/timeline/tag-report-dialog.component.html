@@ -1,0 +1,278 @@
+<div hlmDialogTitle class="sr-only">Report</div>
+
+<div class="flex items-center gap-2">
+  <ng-icon name="lucideTable" class="size-4 text-muted-foreground" />
+  <h2 class="text-sm font-semibold">Report</h2>
+</div>
+<div class="mt-0.5 text-xs text-muted-foreground">{{ rangeLabel }}</div>
+
+<div class="mt-3 flex flex-wrap items-center gap-1.5">
+  <hlm-native-select
+    size="sm"
+    class="w-44 shrink-0"
+    [value]="projectValue(projectId())"
+    aria-label="Filter report by project"
+    (valueChange)="onProjectChange($event)">
+    <option hlmNativeSelectOption value="">All projects</option>
+    @for (p of store.projects(); track p.id) {
+      <option hlmNativeSelectOption [value]="projectValue(p.id)">
+        {{ p.name }}
+      </option>
+    }
+  </hlm-native-select>
+  @for (t of availableTags(); track t.id) {
+    <button
+      type="button"
+      class="inline-flex h-7 items-center rounded-md border px-2 text-[0.8rem] transition-colors"
+      [class.border-border]="!isSelected(t.id) || !t.color"
+      [class.text-muted-foreground]="!isSelected(t.id)"
+      [style.background]="isSelected(t.id) && t.color ? t.color + '26' : null"
+      [style.color]="isSelected(t.id) ? (t.color ?? null) : null"
+      [style.borderColor]="isSelected(t.id) && t.color ? t.color + '40' : null"
+      [attr.aria-pressed]="isSelected(t.id)"
+      [attr.aria-label]="'Filter by tag ' + t.label"
+      (click)="toggleTag(t.id)">
+      @if (selectedNumber(t.id); as n) {
+        <span
+          class="mr-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded border border-current/40 px-0.5 text-[0.65rem] font-semibold tabular-nums"
+          >{{ n }}</span
+        >
+      }
+      {{ t.label }}
+    </button>
+  }
+  @if (selectedTagIds().length > 0) {
+    <button
+      type="button"
+      class="h-7 rounded-md px-2 text-xs text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
+      (click)="clearTags()">
+      All tags
+    </button>
+  }
+  <div class="ml-auto flex items-center gap-3">
+    <div class="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+      <hlm-checkbox
+        [checked]="showWeekends()"
+        (checkedChange)="showWeekends.set($event)"
+        aria-label="Show weekends" />
+      <button
+        type="button"
+        class="cursor-pointer transition-colors hover:text-foreground"
+        (click)="showWeekends.set(!showWeekends())">
+        Show weekends
+      </button>
+    </div>
+    <div
+      class="inline-flex h-7 items-center gap-0.5 rounded-md border border-border p-0.5"
+      role="group"
+      aria-label="Time display format">
+      <button
+        type="button"
+        class="inline-flex h-6 items-center gap-1 rounded px-2 text-[0.7rem] tabular-nums transition-colors"
+        [class.bg-primary/20]="!decimalHours()"
+        [class.text-primary]="!decimalHours()"
+        [class.text-muted-foreground]="decimalHours()"
+        [attr.aria-pressed]="!decimalHours()"
+        (click)="setDecimal(false)">
+        <ng-icon name="lucideClock" class="size-3" />
+        0:30:00
+      </button>
+      <button
+        type="button"
+        class="inline-flex h-6 items-center gap-1 rounded px-2 text-[0.7rem] transition-colors"
+        [class.bg-primary/20]="decimalHours()"
+        [class.text-primary]="decimalHours()"
+        [class.text-muted-foreground]="!decimalHours()"
+        [attr.aria-pressed]="decimalHours()"
+        (click)="setDecimal(true)">
+        <ng-icon name="lucideHash" class="size-3" />
+        0,5h
+      </button>
+    </div>
+  </div>
+</div>
+
+@if (report(); as r) {
+  <div class="mt-2 h-[26rem] overflow-auto rounded-md border">
+    @if (!hasRows()) {
+      <div class="grid h-full place-items-center">
+        <hlm-empty>
+          <hlm-empty-content class="gap-1">
+            <div hlmEmptyTitle class="text-base font-medium">
+              No tracked time
+            </div>
+            <div hlmEmptyDescription class="text-sm text-muted-foreground">
+              @if (selectedTagIds().length > 0) {
+                No entries this week carry the selected tags.
+              } @else {
+                Nothing was tracked in this week yet.
+              }
+            </div>
+          </hlm-empty-content>
+        </hlm-empty>
+      </div>
+    } @else {
+      <table class="min-h-full w-full table-fixed border-collapse text-xs">
+        <thead>
+          <tr class="text-muted-foreground">
+            <th
+              class="sticky top-0 z-10 bg-popover px-2 py-2 text-left text-sm font-medium">
+              Ticket
+            </th>
+            @for (heading of dayHeadings(); track heading; let i = $index) {
+              <th
+                class="sticky top-0 z-10 w-20 border-l border-border/60 bg-popover px-2 py-2 text-right text-sm font-medium"
+                [class.bg-muted]="isWeekend(days()[i])">
+                {{ heading }}
+              </th>
+            }
+            <th
+              class="sticky top-0 z-10 w-20 border-l border-border/60 bg-popover px-2 py-2 text-right text-sm font-medium">
+              Total
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (g of r.groups; track g.tagId) {
+            @if (g.tagId !== null) {
+              <tr
+                class="cursor-pointer border-t border-border/70"
+                tabindex="0"
+                [attr.aria-expanded]="!isCollapsed(g.tagId)"
+                [attr.aria-label]="
+                  (isCollapsed(g.tagId) ? 'Expand ' : 'Collapse ') +
+                  tagLabel(g.tagId)
+                "
+                [style.background]="tagTint(g.tagId)"
+                (click)="toggleGroup(g.tagId)"
+                (keydown.enter)="toggleGroup(g.tagId)"
+                (keydown.space.prevent)="toggleGroup(g.tagId)">
+                <td class="px-2 py-2">
+                  <div class="flex items-center gap-1.5">
+                    <ng-icon
+                      [name]="
+                        isCollapsed(g.tagId)
+                          ? 'lucideChevronRight'
+                          : 'lucideChevronDown'
+                      "
+                      class="size-4 shrink-0 text-muted-foreground" />
+                    @if (tagColor(g.tagId); as color) {
+                      <span
+                        class="size-2 shrink-0 rounded-full"
+                        [style.background]="color"></span>
+                    }
+                    <span class="text-sm font-semibold">
+                      {{ tagLabel(g.tagId) }}
+                    </span>
+                    <span class="text-xs text-muted-foreground">
+                      ({{ g.rows.length }} tickets)
+                    </span>
+                  </div>
+                </td>
+                @for (sec of g.perDay; track $index) {
+                  <td
+                    class="border-l border-border/60 px-2 py-2 text-right text-sm font-semibold tabular-nums">
+                    @if (sec > 0) {
+                      {{ fmt(sec) }}
+                    } @else {
+                      <span class="text-muted-foreground/50">–</span>
+                    }
+                  </td>
+                }
+                <td
+                  class="border-l border-border/60 px-2 py-2 text-right text-sm font-semibold tabular-nums">
+                  {{ fmt(g.total) }}
+                </td>
+              </tr>
+            }
+            @if (g.tagId === null || !isCollapsed(g.tagId)) {
+              @for (row of g.rows; track row.label) {
+                <tr
+                  class="border-t border-border/50 transition-colors hover:bg-muted/40">
+                  <td class="px-2 py-1">
+                    <div class="flex items-center gap-1.5">
+                      @if (row.jiraKey; as key) {
+                        <button
+                          type="button"
+                          class="inline-flex min-w-0 shrink-0 cursor-pointer items-center gap-1 rounded text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-1"
+                          [attr.aria-label]="'Open Jira ticket: ' + key"
+                          (click)="openTicket(key)">
+                          <ng-icon name="lucideExternalLink" class="size-3.5" />
+                          <span class="font-medium text-foreground">{{
+                            key
+                          }}</span>
+                        </button>
+                      }
+                      <span class="truncate text-muted-foreground">{{
+                        row.description
+                      }}</span>
+                    </div>
+                  </td>
+                  @for (sec of row.perDay; track $index) {
+                    <td
+                      class="border-l border-border/60 px-2 py-1 text-right tabular-nums"
+                      [class.bg-muted/40]="isWeekend(days()[$index])">
+                      @if (sec > 0) {
+                        {{ fmt(sec) }}
+                      } @else {
+                        <span class="text-muted-foreground/50">–</span>
+                      }
+                    </td>
+                  }
+                  <td
+                    class="border-l border-border/60 px-2 py-1 text-right tabular-nums">
+                    {{ fmt(row.total) }}
+                  </td>
+                </tr>
+              }
+            }
+          }
+          <tr aria-hidden="true" class="h-full">
+            <td></td>
+            @for (d of days(); track $index) {
+              <td
+                class="border-l border-border/60"
+                [class.bg-muted/40]="isWeekend(d)"></td>
+            }
+            <td class="border-l border-border/60"></td>
+          </tr>
+        </tbody>
+        <tfoot>
+          <tr class="border-t border-border font-semibold">
+            <td class="sticky bottom-0 z-10 bg-popover px-2 py-2 text-sm">
+              Total
+              <span class="font-normal text-muted-foreground">
+                ({{ r.entryCount }} entries)
+              </span>
+            </td>
+            @for (sec of r.dayTotals; track $index; let i = $index) {
+              <td
+                class="sticky bottom-0 z-10 border-l border-border/60 px-2 py-2 text-right text-sm tabular-nums"
+                [class.bg-popover]="!isWeekend(days()[i])"
+                [class.bg-muted]="isWeekend(days()[i])">
+                {{ fmt(sec) }}
+              </td>
+            }
+            <td
+              class="sticky bottom-0 z-10 border-l border-border/60 bg-popover px-2 py-2 text-right text-sm tabular-nums">
+              {{ fmt(r.grandTotal) }}
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+    }
+  </div>
+
+  <div class="mt-2 flex items-center justify-between">
+    <div class="text-xs text-muted-foreground">
+      {{ r.entryCount }} entries · {{ selectedTagIds().length }} of
+      {{ tags().length }} tags
+      @if (selectedTagIds().length === 0) {
+        · no filter — showing the whole week
+      }
+    </div>
+    <button hlmBtn variant="outline" size="sm" type="button" (click)="close()">
+      Done
+    </button>
+  </div>
+}

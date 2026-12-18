@@ -17,6 +17,7 @@ import {
   lucideCalendar,
   lucideChevronLeft,
   lucideChevronRight,
+  lucideTable,
 } from "@ng-icons/lucide";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmDialogService } from "@spartan-ng/helm/dialog";
@@ -36,6 +37,7 @@ import { safeRun } from "../../shared/errors";
 import { EntryEditDialog } from "../entries/entry-edit-dialog.component";
 import { LedgerCommitService } from "../entries/ledger-commit.service";
 import { AppSettings } from "../settings/app-settings";
+import { TagReportDialog } from "./tag-report-dialog.component";
 import {
   blockText,
   isoWeekOf,
@@ -63,7 +65,12 @@ interface DayCell {
 @Component({
   selector: "app-timeline-week-grid",
   providers: [
-    provideIcons({ lucideCalendar, lucideChevronLeft, lucideChevronRight }),
+    provideIcons({
+      lucideCalendar,
+      lucideChevronLeft,
+      lucideChevronRight,
+      lucideTable,
+    }),
   ],
   imports: [HlmButton, NgIcon, VariantSwitcher],
   templateUrl: "./timeline-week-grid.component.html",
@@ -254,6 +261,14 @@ export class TimelineWeekGrid {
     const oldest = this.store.oldestLoadedDay();
     if (!oldest || this.week()[0] >= oldest) return null;
     return `Data loaded from ${dayLabel(oldest)} — earlier days may be empty.`;
+  }
+
+  /** Open the week's tag report (ticket × day matrix, tag-filterable). */
+  openTagReport(): void {
+    this.dialog.open(TagReportDialog, {
+      context: { anchorDay: this.selectedDay() },
+      contentClass: "sm:w-[64rem] sm:max-w-[64rem]",
+    });
   }
 
   openEdit(entry: TimeEntry): void {

@@ -25,6 +25,16 @@
       <ng-icon name="lucideCalendar" />
       Today
     </button>
+    <button
+      hlmBtn
+      variant="ghost"
+      size="sm"
+      class="shrink-0"
+      [attr.aria-label]="'Report for this week'"
+      (click)="openTagReport()">
+      <ng-icon name="lucideTable" />
+      Report
+    </button>
     @if (hiddenWeekend(); as hw) {
       <button
         hlmBtn
@@ -105,7 +115,7 @@
               @for (b of d.tl.blocks; track b.entry.id) {
                 <button
                   type="button"
-                  class="absolute z-10 block touch-none select-none overflow-hidden rounded text-left transition-opacity duration-150 has-[.cursor-ns-resize:hover]:opacity-60"
+                  class="absolute z-10 block touch-none overflow-hidden rounded text-left transition-opacity duration-150 select-none has-[.cursor-ns-resize:hover]:opacity-60"
                   [class.z-20]="drag.preview()?.entryId === b.entry.id"
                   [style.top.px]="top(bStart(b)) - 1"
                   [style.height.px]="blockHeight(bEnd(b) - bStart(b))"
@@ -152,7 +162,7 @@
                     (pointerup)="drag.end((s, e) => commitDrag(b.entry, s, e))"
                     (pointercancel)="drag.cancel()">
                     <div
-                      class="pointer-events-none absolute left-1/2 top-1/2 h-0.5 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/40 opacity-0 transition-opacity duration-150 group-hover/handle:opacity-100"></div>
+                      class="pointer-events-none absolute top-1/2 left-1/2 h-0.5 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/40 opacity-0 transition-opacity duration-150 group-hover/handle:opacity-100"></div>
                   </div>
                   <div
                     class="group/handle absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize"
@@ -172,7 +182,7 @@
                     (pointerup)="drag.end((s, e) => commitDrag(b.entry, s, e))"
                     (pointercancel)="drag.cancel()">
                     <div
-                      class="pointer-events-none absolute left-1/2 top-1/2 h-0.5 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/40 opacity-0 transition-opacity duration-150 group-hover/handle:opacity-100"></div>
+                      class="pointer-events-none absolute top-1/2 left-1/2 h-0.5 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/40 opacity-0 transition-opacity duration-150 group-hover/handle:opacity-100"></div>
                   </div>
                   @if (blockHeight(bEnd(b) - bStart(b)) >= 14) {
                     <span class="block truncate px-1.5 pt-0.5 text-[11px]">

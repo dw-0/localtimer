@@ -64,6 +64,22 @@ export class AppSettings {
   readonly roundingIncrement = signal(SETTINGS_DEFAULTS.roundingIncrement);
   /** How the increment is applied: up / down / nearest. */
   readonly roundingMode = signal(SETTINGS_DEFAULTS.roundingMode);
+  /** Tag-report chip selection (click order); persisted across dialog opens. */
+  readonly tagReportTags = signal<number[]>(SETTINGS_DEFAULTS.tagReportTags);
+  /** Tag-report project scope (0 = all projects); persisted. */
+  readonly tagReportProject = signal<number>(
+    SETTINGS_DEFAULTS.tagReportProject,
+  );
+
+  /** Tag-report groups folded shut, persisted like the selection. */
+  readonly tagReportCollapsed = signal<number[]>(
+    SETTINGS_DEFAULTS.tagReportCollapsed,
+  );
+
+  /** Decimal-hours display in the tag report, persisted. */
+  readonly tagReportDecimal = signal<boolean>(
+    SETTINGS_DEFAULTS.tagReportDecimal,
+  );
   /** True once the first settings read has finished (or failed). */
   readonly loaded = signal(false);
   /** Core working time in day-local seconds. */
@@ -103,6 +119,38 @@ export class AppSettings {
     this.timelineVariant.set(variant);
     safeRun("Failed to save settings", () =>
       writeSetting(this.settings, "timelineVariant", variant),
+    );
+  }
+
+  /** Persists the tag-report selection; the order is the chip numbering. */
+  setTagReportTags(ids: number[]): void {
+    this.tagReportTags.set(ids);
+    safeRun("Failed to save settings", () =>
+      writeSetting(this.settings, "tagReportTags", ids),
+    );
+  }
+
+  /** Persists the tag-report project scope; 0 = all projects. */
+  setTagReportProject(id: number): void {
+    this.tagReportProject.set(id);
+    safeRun("Failed to save settings", () =>
+      writeSetting(this.settings, "tagReportProject", id),
+    );
+  }
+
+  /** Persists which tag-report groups are folded shut. */
+  setTagReportCollapsed(ids: number[]): void {
+    this.tagReportCollapsed.set(ids);
+    safeRun("Failed to save settings", () =>
+      writeSetting(this.settings, "tagReportCollapsed", ids),
+    );
+  }
+
+  /** Persists the decimal-hours display choice. */
+  setTagReportDecimal(on: boolean): void {
+    this.tagReportDecimal.set(on);
+    safeRun("Failed to save settings", () =>
+      writeSetting(this.settings, "tagReportDecimal", on),
     );
   }
 
@@ -206,6 +254,14 @@ export class AppSettings {
       this.roundingIncrement.set(stored.roundingIncrement);
     if (stored.roundingMode !== undefined)
       this.roundingMode.set(stored.roundingMode);
+    if (stored.tagReportTags !== undefined)
+      this.tagReportTags.set(stored.tagReportTags);
+    if (stored.tagReportProject !== undefined)
+      this.tagReportProject.set(stored.tagReportProject);
+    if (stored.tagReportCollapsed !== undefined)
+      this.tagReportCollapsed.set(stored.tagReportCollapsed);
+    if (stored.tagReportDecimal !== undefined)
+      this.tagReportDecimal.set(stored.tagReportDecimal);
     // Self-heal an incomplete rate row: an install that enabled rounding
     // before the increment was persisted (or a corrupt increment) can hold
     // `roundingEnabled` without a billable increment. The strict rate read
