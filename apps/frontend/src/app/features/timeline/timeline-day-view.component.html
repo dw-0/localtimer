@@ -147,11 +147,9 @@
                 </span>
                 <span
                   class="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
+                  ({{ secClock(bStart(b)) }}–{{ secClock(bEnd(b)) }})
                   {{ fmt(bEnd(b) - bStart(b)) }}
                 </span>
-              </div>
-              <div class="text-xs text-muted-foreground tabular-nums">
-                {{ secClock(bStart(b)) }} – {{ secClock(bEnd(b)) }}
               </div>
             </button>
           }
