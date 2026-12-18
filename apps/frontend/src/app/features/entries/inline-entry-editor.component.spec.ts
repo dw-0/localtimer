@@ -6,6 +6,20 @@ import { TimeStore } from "../../../data/time-store";
 import { AppSettings } from "../settings/app-settings";
 import { InlineEntryEditor } from "./inline-entry-editor.component";
 import { LedgerCommitService } from "./ledger-commit.service";
+import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-shell";
+
+// openJiraTicket (ticket 08): the system-browser open and the protocol-log
+// emit are both mocked, so the emitted payload is observable.
+jest.mock("@tauri-apps/plugin-shell", () => ({
+  open: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("@tauri-apps/api/core", () => ({
+  invoke: jest.fn(),
+}));
+
+const mockOpen = open as jest.Mock;
+const mockInvoke = invoke as jest.Mock;
 
 function entry(over: Partial<TimeEntry> & { id: number }): TimeEntry {
   return {
@@ -210,5 +224,79 @@ describe("InlineEntryEditor hideRounding", () => {
       el.querySelector('[aria-label="Billed time is out of date"]'),
     ).toBeTruthy();
     expect(el.textContent).toContain("00:00:03");
+  });
+});
+
+describe("InlineEntryEditor openJiraTicket protocol emit (ticket 08)", () => {
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockOpen.mockResolvedValue(undefined);
+    mockInvoke.mockResolvedValue(undefined);
+    jiraMode.set(true);
+    await TestBed.configureTestingModule({
+      imports: [InlineEntryEditor],
+      providers: [
+        {
+          provide: AppSettings,
+          useValue: {
+            jiraMode,
+            jiraBase: () => "https://x",
+            roundingEnabled: () => false,
+            roundingIncrement: () => 15,
+            roundingMode: () => "nearest",
+          },
+        },
+        { provide: TimeStore, useValue: {} },
+        {
+          provide: HistoryStore,
+          useValue: { suggestionHistory: () => [], keyHistory: () => [] },
+        },
+        { provide: LedgerCommitService, useValue: {} },
+      ],
+    }).compileComponents();
+  });
+
+  /** Let the async safeRun (dynamic import + open) settle. */
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+
+  it("emits ticket.open_browser with key and entry id after opening", async () => {
+    const c = host(unsynced({ id: 7 }));
+    c.openJiraTicket();
+    await settle();
+    expect(mockOpen).toHaveBeenCalledWith("https://x/browse/TPROJ-1");
+    expect(mockInvoke).toHaveBeenCalledWith("protocol_log_local", {
+      event: "ticket.open_browser",
+      key: "TPROJ-1",
+      entryId: "7",
+      detail: null,
+    });
+  });
+
+  it("emits without an entry id for a group row", async () => {
+    const c = host(group([unsynced({ id: 7 })]));
+    c.openJiraTicket();
+    await settle();
+    expect(mockInvoke).toHaveBeenCalledWith("protocol_log_local", {
+      event: "ticket.open_browser",
+      key: "TPROJ-1",
+      entryId: null,
+      detail: null,
+    });
+  });
+
+  it("does not emit when the browser open fails", async () => {
+    mockOpen.mockRejectedValue(new Error("no browser"));
+    const c = host(unsynced({ id: 7 }));
+    c.openJiraTicket();
+    await settle();
+    expect(mockInvoke).not.toHaveBeenCalled();
+  });
+
+  it("does not emit without a key or base", async () => {
+    const c = host(unsynced({ id: 7, jiraKey: null }));
+    c.openJiraTicket();
+    await settle();
+    expect(mockOpen).not.toHaveBeenCalled();
+    expect(mockInvoke).not.toHaveBeenCalled();
   });
 });

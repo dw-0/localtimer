@@ -1,13 +1,15 @@
 import { Component, computed, inject } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucidePlugZap, lucideUnplug } from "@ng-icons/lucide";
+import { lucidePlugZap, lucideScrollText, lucideUnplug } from "@ng-icons/lucide";
 import { HlmButton } from "@spartan-ng/helm/button";
 import { HlmCheckbox } from "@spartan-ng/helm/checkbox";
+import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { HlmLabel } from "@spartan-ng/helm/label";
 import { HlmSeparator } from "@spartan-ng/helm/separator";
 import { Timer } from "../timer/timer";
 import { AppSettings } from "./app-settings";
 import { JiraConnection } from "./jira-connection";
+import { JiraProtocolDialog } from "./jira-protocol-dialog.component";
 import { JiraRulesSection } from "./jira-rules-section.component";
 
 /**
@@ -27,13 +29,16 @@ import { JiraRulesSection } from "./jira-rules-section.component";
     HlmSeparator,
     JiraRulesSection,
   ],
-  providers: [provideIcons({ lucidePlugZap, lucideUnplug })],
+  providers: [
+    provideIcons({ lucidePlugZap, lucideScrollText, lucideUnplug }),
+  ],
   templateUrl: "./jira-pane.component.html",
 })
 export class JiraPane {
   readonly s = inject(AppSettings);
   readonly conn = inject(JiraConnection);
   private readonly timer = inject(Timer);
+  private readonly dialog = inject(HlmDialogService);
 
   /**
    * The Jira toggle is locked while a session runs: the key of the running
@@ -57,5 +62,14 @@ export class JiraPane {
 
   onPatInput(e: Event): void {
     this.conn.setPat((e.target as HTMLInputElement).value);
+  }
+
+  /** Opens the read-only Jira protocol log dialog (ticket 09). */
+  openProtocolLog(): void {
+    this.dialog.open(JiraProtocolDialog, {
+      // `vw` (not `%`): the CDK panel is content-sized, so a `%` width
+      // resolves circularly against it.
+      contentClass: "sm:w-[86vw] sm:max-w-[86vw]",
+    });
   }
 }

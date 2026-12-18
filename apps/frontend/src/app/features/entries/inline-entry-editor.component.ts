@@ -23,6 +23,7 @@ import { HlmPopoverImports } from "@spartan-ng/helm/popover";
 import { EntryGroup, TimeEntry } from "../../../data/domain";
 import { HistoryStore } from "../../../data/history-store";
 import { isValidJiraKey } from "../../../data/jira-key";
+import { emitLocalProtocolEvent } from "../../../data/protocol-log.service";
 import {
   billedSecondsFor,
   isStale,
@@ -429,6 +430,12 @@ export class InlineEntryEditor {
     safeRun("Could not open the Jira ticket", async () => {
       const { open } = await import("@tauri-apps/plugin-shell");
       await open(`${base}/browse/${key}`);
+      // Protocol log (ticket 08): the ticket was opened in the system
+      // browser. entryId only for a single-entry row.
+      emitLocalProtocolEvent("ticket.open_browser", {
+        key,
+        entryId: this.entry()?.id,
+      });
     });
   }
 

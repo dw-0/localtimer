@@ -109,6 +109,16 @@
 
   @if (s.jiraMode()) {
     <hlm-separator />
+    <button
+      hlmBtn
+      variant="outline"
+      size="sm"
+      class="w-full"
+      (click)="openProtocolLog()">
+      <ng-icon name="lucideScrollText" /> Jira-Protokoll anzeigen
+    </button>
+    <hlm-separator />
+
     <app-jira-rules-section />
   }
 }

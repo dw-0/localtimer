@@ -1,4 +1,5 @@
 import { TestBed } from "@angular/core/testing";
+import { invoke } from "@tauri-apps/api/core";
 import { NodeSqliteExecutor } from "../../test-utils/node-sqlite-executor";
 import { dayShift } from "../app/core/time";
 import { jiraOutOfDate, type TimeEntry } from "./domain";
@@ -8,6 +9,14 @@ import { ProjectsService } from "./projects.service";
 import { writeSetting } from "./settings-codec";
 import { SettingsService } from "./settings.service";
 import { TagsService } from "./tags.service";
+
+// The protocol-log emit helpers (ticket 08) call invoke fire-and-forget;
+// the spec mocks the Tauri core so the emitted payloads are observable.
+jest.mock("@tauri-apps/api/core", () => ({
+  invoke: jest.fn(),
+}));
+
+const mockInvoke = invoke as jest.Mock;
 
 describe("EntriesService", () => {
   let exec: NodeSqliteExecutor;
@@ -596,13 +605,13 @@ describe("EntriesService windowed loading", () => {
       description: "",
       startedAt: at("2026-11-13", "09:00"),
       duration: 60,
-      jiraKey: "TSCAN-6023",
+      jiraKey: "TPROJ-6023",
     });
     await entries.create({
       description: "",
       startedAt: at("2026-11-18", "08:00"),
       duration: 60,
-      jiraKey: "TSCAN-5148",
+      jiraKey: "TPROJ-5148",
     });
     await entries.create({
       description: "",
@@ -611,8 +620,8 @@ describe("EntriesService windowed loading", () => {
     });
 
     expect((await entries.keyHistory()).map((e) => e.jiraKey)).toEqual([
-      "TSCAN-5148",
-      "TSCAN-6023",
+      "TPROJ-5148",
+      "TPROJ-6023",
     ]);
     // the (description, project) view still loses the keys — regression guard
     // for why the key section must not reuse suggestionHistory
@@ -1331,5 +1340,119 @@ describe("EntriesService orphanedWorklogIds (ticket 05)", () => {
     await entries.markGroupSynced([b.id, c.id], syncFor("wl-2"));
     const orphans = await entries.orphanedWorklogIds([a.id, b.id]);
     expect(orphans).toEqual([{ issueKey: "TPROJ-1", worklogId: "wl-1" }]);
+  });
+});
+
+describe("EntriesService protocol-log emits (ticket 08)", () => {
+  let exec: NodeSqliteExecutor;
+  let entries: EntriesService;
+
+  beforeEach(async () => {
+    mockInvoke.mockReset();
+    mockInvoke.mockResolvedValue(undefined);
+    exec = new NodeSqliteExecutor();
+    await TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      providers: [{ provide: EXECUTOR, useValue: exec }],
+    }).compileComponents();
+    entries = TestBed.inject(EntriesService);
+  });
+
+  const make = (desc: string, jiraKey?: string | null) =>
+    entries.create({
+      description: desc,
+      startedAt: "2026-10-02T09:00:00+02:00",
+      duration: 60,
+      ...(jiraKey !== undefined ? { jiraKey } : {}),
+    });
+
+  const localCalls = (): [string, Record<string, unknown>][] =>
+    mockInvoke.mock.calls.filter(([cmd]) => cmd === "protocol_log_local");
+
+  it("update() setting a key emits entry.link_key with the entry id", async () => {
+    const e = await make("t");
+    await entries.update(e.id, { jiraKey: "acme-1" });
+    expect(localCalls()).toEqual([
+      [
+        "protocol_log_local",
+        {
+          event: "entry.link_key",
+          key: "ACME-1", // normalized on the way in
+          entryId: String(e.id),
+          detail: null,
+        },
+      ],
+    ]);
+  });
+
+  it("update() clearing a key emits entry.unlink_key with the old key", async () => {
+    const e = await make("t", "ACME-9");
+    await entries.update(e.id, { jiraKey: null });
+    expect(localCalls()).toEqual([
+      [
+        "protocol_log_local",
+        {
+          event: "entry.unlink_key",
+          key: "ACME-9",
+          entryId: String(e.id),
+          detail: null,
+        },
+      ],
+    ]);
+  });
+
+  it("update() with an unchanged key emits nothing", async () => {
+    const e = await make("t", "ACME-9");
+    await entries.update(e.id, { jiraKey: "ACME-9", description: "new" });
+    expect(localCalls()).toEqual([]);
+  });
+
+  it("updateGroup() emits one link event per affected entry", async () => {
+    const a = await make("a");
+    const b = await make("b");
+    await entries.updateGroup([a.id, b.id], { jiraKey: "acme-2" });
+    expect(localCalls()).toEqual([
+      [
+        "protocol_log_local",
+        {
+          event: "entry.link_key",
+          key: "ACME-2",
+          entryId: String(a.id),
+          detail: null,
+        },
+      ],
+      [
+        "protocol_log_local",
+        {
+          event: "entry.link_key",
+          key: "ACME-2",
+          entryId: String(b.id),
+          detail: null,
+        },
+      ],
+    ]);
+  });
+
+  it("updateGroup() emitting unlink per entry whose key was cleared", async () => {
+    const a = await make("a", "ACME-3");
+    const b = await make("b"); // no key: null -> null, no event
+    await entries.updateGroup([a.id, b.id], { jiraKey: "" });
+    expect(localCalls()).toEqual([
+      [
+        "protocol_log_local",
+        {
+          event: "entry.unlink_key",
+          key: "ACME-3",
+          entryId: String(a.id),
+          detail: null,
+        },
+      ],
+    ]);
+  });
+
+  it("a non-key group edit emits nothing", async () => {
+    const a = await make("a", "ACME-3");
+    await entries.updateGroup([a.id], { description: "new" });
+    expect(localCalls()).toEqual([]);
   });
 });

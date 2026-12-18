@@ -9,7 +9,8 @@ import {
   HlmCollapsibleTrigger,
 } from "@spartan-ng/helm/collapsible";
 import { HlmLabel } from "@spartan-ng/helm/label";
-import { type Project } from "../../../data/domain";
+import { type Project, type TimeEntry } from "../../../data/domain";
+import { EntriesService } from "../../../data/entries.service";
 import { JiraRulesService } from "../../../data/jira-rules.service";
 import {
   describeJiraLoadError,
@@ -73,6 +74,7 @@ function isTagShape(field: CustomFieldDef): boolean {
 export class JiraRulesSection {
   private readonly rules = inject(JiraRulesService);
   private readonly projects = inject(ProjectsService);
+  private readonly entries = inject(EntriesService);
 
   readonly drafts = signal<RuleDraft[]>([]);
   /** Index into {@link drafts}; null when nothing (or only one-less) selected. */
@@ -154,7 +156,6 @@ export class JiraRulesSection {
       this.fieldsError.set(describeJiraLoadError(err));
       return;
     }
-    await this.loadExamples();
   }
 
   /** What the picker's empty state says: a real load error beats the generic
@@ -186,7 +187,6 @@ export class JiraRulesSection {
     this.selected.set(index);
     this.pickerOpen.set(false);
     this.duplicateKey.set(null);
-    void this.loadExamples();
   }
 
   add(): void {
@@ -228,6 +228,12 @@ export class JiraRulesSection {
 
   onProjectChange(index: number, value: string): void {
     this.update(index, { projectId: value === "" ? null : Number(value) });
+    // A newly assigned app project with a typed key makes the rule
+    // configurable — sample the field values now, not on every re-open.
+    const draft = this.drafts()[index];
+    if (value !== "" && draft !== undefined && draft.projectKey !== "") {
+      void this.loadExamples();
+    }
   }
 
   toggleSource(index: number, fieldId: string): void {
@@ -259,12 +265,18 @@ export class JiraRulesSection {
     return `tag-source-${fieldId}`;
   }
 
-  /** The collapsible's expanded-change handler: opens/closes the picker and
-   *  gives a failed first load another chance — the service never caches
-   *  failures, so reopening after a transient error re-fetches. */
+  /** The collapsible's expanded-change handler: opens the picker and fetches
+   *  example values on demand — re-opening the settings pane no longer
+   *  re-samples Jira. A failed first load gets another chance; the service
+   *  never caches failures, so reopening after a transient error re-fetches. */
   onPickerExpanded(open: boolean): void {
     this.pickerOpen.set(open);
-    if (open && this.fields().length === 0) void this.loadFields();
+    if (!open) return;
+    if (this.fields().length === 0) {
+      void this.loadFields().then(() => this.loadExamples());
+    } else {
+      void this.loadExamples();
+    }
   }
 
   private update(index: number, patch: Partial<RuleDraft>): void {
@@ -295,7 +307,10 @@ export class JiraRulesSection {
     void this.rules.saveRules(drafts.map(toRule));
   }
 
-  /** Example values for the selected rule's fields — cheap, best-effort. */
+  /** Example values for the selected rule's fields — sampled from the most
+   *  recent ledger entry of that project (a real issue, so the discovery can
+   *  actually succeed); skipped entirely when the ledger holds no key for the
+   *  project, so a fresh rule never fires a doomed `projectKey-1` request. */
   private async loadExamples(): Promise<void> {
     const draft = this.selectedDraft();
     if (
@@ -305,10 +320,13 @@ export class JiraRulesSection {
     ) {
       return;
     }
+    const sampleKey = await this.sampleKeyFor(draft.projectKey);
+    if (sampleKey === null) {
+      this.examples.set({});
+      return;
+    }
     try {
-      const candidates = await this.rules.discoverFieldValues(
-        `${draft.projectKey}-1`,
-      );
+      const candidates = await this.rules.discoverFieldValues(sampleKey);
       const examples: Record<string, string[]> = {};
       for (const c of candidates) {
         if (c.values.length > 0) examples[c.fieldId] = c.values.slice(0, 3);
@@ -318,6 +336,29 @@ export class JiraRulesSection {
       // A wrong/empty sample issue has no values — nothing to show.
       this.examples.set({});
     }
+  }
+
+  /** The ledger's most recently updated key for a Jira project — a real
+   *  sample issue for field-value discovery. Null when the ledger holds no
+   *  key for the project (or the local ledger read fails): then no request is
+   *  made at all, so the protocol never logs a doomed issueNotFound. */
+  private async sampleKeyFor(projectKey: string): Promise<string | null> {
+    let all: TimeEntry[];
+    try {
+      all = await this.entries.listAll();
+    } catch {
+      return null;
+    }
+    const prefix = `${projectKey.toUpperCase()}-`;
+    let best: TimeEntry | null = null;
+    for (const e of all) {
+      const k = e.jiraKey?.toUpperCase();
+      if (k === undefined || !k.startsWith(prefix)) continue;
+      if (best === null || (e.updatedAt ?? "") >= (best.updatedAt ?? "")) {
+        best = e;
+      }
+    }
+    return best?.jiraKey ?? null;
   }
 }
 

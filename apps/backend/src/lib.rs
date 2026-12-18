@@ -204,6 +204,857 @@ pub mod db {
     }
 }
 
+/// The protocol-log module: the JSON Lines audit stream of every Jira
+/// interaction (ticket 06; event catalog from ticket 02, redaction rules from
+/// ticket 03, retention from ticket 04). The writer is the single chokepoint:
+/// it validates and sanitizes every event before it reaches disk, owns the
+/// rotation, and swallows every disk error — logging must never fail and
+/// never block a Jira operation.
+pub mod protocol_log {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, MutexGuard};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    /// Log file name, joined onto the app CONFIG directory — the same
+    /// directory as the database (see `db::path` for the config_dir-vs-
+    /// data_dir pitfall). Created lazily on the first event.
+    const FILE_NAME: &str = "jira-protocol.log";
+    /// Per-file size cap in bytes; checked lazily before each append.
+    const MAX_FILE_BYTES: u64 = 5 * 1024 * 1024;
+    /// Rotated backups kept (`.1` … `.9`); `.9` is deleted on every rotation.
+    const MAX_BACKUPS: u8 = 9;
+    /// Cap for free-text fields (`error.message`, `detail`) in characters;
+    /// truncation appends `…` (the ellipsis counts towards the cap).
+    const MAX_TEXT_CHARS: usize = 300;
+
+    /// The event catalog (ticket 02): dotted lowercase names. The typed enum
+    /// is the whitelist for event names — an event outside the catalog cannot
+    /// be constructed, let alone written.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ProtocolEventKind {
+        // Rust commands (all 12, read-only included — the UI filter decides
+        // what to show, ticket 05).
+        PatSave,
+        PatDelete,
+        PatStatus,
+        ConnectionTest,
+        IssueValidate,
+        IssuesSearch,
+        FieldsList,
+        FieldsDiscover,
+        WorklogAdd,
+        WorklogUpdate,
+        WorklogDelete,
+        AvatarGet,
+        // Local frontend actions (reported via the generic command, ticket 02).
+        EntryLinkKey,
+        EntryUnlinkKey,
+        SyncRun,
+        TicketOpenBrowser,
+    }
+
+    impl ProtocolEventKind {
+        /// The dotted-lowercase name that lands in the `event` field.
+        pub fn as_str(&self) -> &'static str {
+            match self {
+                Self::PatSave => "pat.save",
+                Self::PatDelete => "pat.delete",
+                Self::PatStatus => "pat.status",
+                Self::ConnectionTest => "connection.test",
+                Self::IssueValidate => "issue.validate",
+                Self::IssuesSearch => "issues.search",
+                Self::FieldsList => "fields.list",
+                Self::FieldsDiscover => "fields.discover",
+                Self::WorklogAdd => "worklog.add",
+                Self::WorklogUpdate => "worklog.update",
+                Self::WorklogDelete => "worklog.delete",
+                Self::AvatarGet => "avatar.get",
+                Self::EntryLinkKey => "entry.link_key",
+                Self::EntryUnlinkKey => "entry.unlink_key",
+                Self::SyncRun => "sync.run",
+                Self::TicketOpenBrowser => "ticket.open_browser",
+            }
+        }
+    }
+
+    /// Outcome of a logged operation.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ProtocolResult {
+        Ok,
+        Error,
+    }
+
+    impl ProtocolResult {
+        fn as_str(&self) -> &'static str {
+            match self {
+                Self::Ok => "ok",
+                Self::Error => "error",
+            }
+        }
+    }
+
+    /// The `error` slice of an event: machine-readable kind (camelCase, as
+    /// serialized by `JiraErrorKind`) plus a message the sanitizer guarantees
+    /// safe. PAT values and `last4` have no home here — they are not part of
+    /// the schema and the whitelist makes them impossible to persist.
+    #[derive(Debug, Clone)]
+    pub struct ProtocolError {
+        pub kind: String,
+        pub message: String,
+    }
+
+    impl From<&crate::jira::JiraError> for ProtocolError {
+        fn from(e: &crate::jira::JiraError) -> Self {
+            let kind = serde_json::to_value(&e.kind)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or_else(|| format!("{:?}", e.kind));
+            Self {
+                kind,
+                message: e.message.clone(),
+            }
+        }
+    }
+
+    /// One event to write. Typed input means unknown fields cannot exist on
+    /// the caller side; the writer still re-normalizes the serialized value
+    /// (defense in depth — the chokepoint stays the chokepoint).
+    #[derive(Debug, Clone)]
+    pub struct ProtocolEvent {
+        pub event: ProtocolEventKind,
+        /// Jira key; normalized UPPERCASE and format-checked by the writer
+        /// (invalid → null, the event is still written).
+        pub key: Option<String>,
+        /// Entry reference (worklog.* events, entry.link_key/unlink_key).
+        pub entry_id: Option<String>,
+        pub result: ProtocolResult,
+        pub error: Option<ProtocolError>,
+        /// Free text (durations, field names, sync counters); always sanitized.
+        pub detail: Option<String>,
+    }
+
+    impl ProtocolEvent {
+        /// An event with all optional fields null.
+        pub fn new(event: ProtocolEventKind, result: ProtocolResult) -> Self {
+            Self {
+                event,
+                key: None,
+                entry_id: None,
+                result,
+                error: None,
+                detail: None,
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Writer state: one mutex, taken exactly once per event (rotation
+    // included). The writer is the only code that touches the file.
+    // ------------------------------------------------------------------
+
+    struct WriterState {
+        /// Production log path, resolved on the first `write` (it needs the
+        /// AppHandle); tests inject their own path via `append_to`.
+        path: Option<PathBuf>,
+    }
+
+    static WRITER: Mutex<WriterState> = Mutex::new(WriterState { path: None });
+
+    fn lock() -> MutexGuard<'static, WriterState> {
+        // Poisoned = a previous writer panicked mid-append; the file itself
+        // stays consistent (append-only, nothing destructive), so keep
+        // writing instead of giving up on the audit stream.
+        WRITER.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The log file this build uses: app CONFIG dir + `FILE_NAME`. Mirrors
+    /// `db::path` — config_dir, NOT data_dir (pitfall history in `db::path`).
+    pub fn path(app: &tauri::AppHandle) -> tauri::Result<PathBuf> {
+        use tauri::Manager as _;
+        Ok(app.path().app_config_dir()?.join(FILE_NAME))
+    }
+
+    /// Write one event to the production log file. Never fails and never
+    /// blocks a Jira operation: every error is swallowed to `eprintln!`.
+    pub fn write(app: &tauri::AppHandle, event: &ProtocolEvent) {
+        let Some(line) = serialize(event) else {
+            return;
+        };
+        let mut state = lock();
+        if state.path.is_none() {
+            match path(app) {
+                Ok(p) => state.path = Some(p),
+                Err(e) => {
+                    eprintln!("protocol_log: cannot resolve log path: {e}");
+                    return;
+                }
+            }
+        }
+        let path = state.path.clone().expect("resolved above");
+        // The lock (and therefore exclusive rotation access) is held across
+        // the append — dropped when `state` goes out of scope below.
+        if let Err(e) = append_line(&path, &line, MAX_FILE_BYTES) {
+            eprintln!("protocol_log: {e}");
+        }
+    }
+
+    /// Best-effort append (+ rotation) to an explicit path, under the same
+    /// lock as `write`. Public so tests can point the writer at a temp
+    /// directory; production code should use `write`.
+    pub fn append_to(path: &Path, event: &ProtocolEvent) {
+        append_capped(path, event, MAX_FILE_BYTES);
+    }
+
+    fn append_capped(path: &Path, event: &ProtocolEvent, cap: u64) {
+        let Some(line) = serialize(event) else {
+            return;
+        };
+        let _state = lock();
+        if let Err(e) = append_line(path, &line, cap) {
+            eprintln!("protocol_log: {e}");
+        }
+    }
+
+    /// Lazy cap check + append + flush. Every I/O error propagates to the
+    /// caller, which swallows it (the best-effort contract).
+    fn append_line(path: &Path, line: &str, cap: u64) -> std::io::Result<()> {
+        use std::fs::OpenOptions;
+        use std::io::Write;
+
+        // Lazy rotation check: a missing file is not an error state — it is
+        // created by the append below. The +1 accounts for the newline.
+        if let Ok(meta) = std::fs::metadata(path) {
+            if meta.len() + line.len() as u64 + 1 > cap {
+                rotate(path)?;
+            }
+        }
+        let mut file = OpenOptions::new().append(true).create(true).open(path)?;
+        file.write_all(line.as_bytes())?;
+        file.write_all(b"\n")?;
+        file.flush()
+    }
+
+    /// Rename chain: delete `.9`, `.8`→`.9`, …, `log`→`log.1`; the fresh
+    /// file is created by the next append. A missing intermediate backup is
+    /// not an error (the chain stays contiguous in practice).
+    fn rotate(path: &Path) -> std::io::Result<()> {
+        use std::io::ErrorKind;
+
+        remove_if_exists(&backup_path(path, MAX_BACKUPS))?;
+        for n in (1..MAX_BACKUPS).rev() {
+            match std::fs::rename(backup_path(path, n), backup_path(path, n + 1)) {
+                Ok(()) => {}
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+        std::fs::rename(path, backup_path(path, 1))
+    }
+
+    fn remove_if_exists(path: &Path) -> std::io::Result<()> {
+        match std::fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `jira-protocol.log` → `jira-protocol.log.<n>` — a string suffix, not
+    /// `with_extension`, so the `.log` part is preserved.
+    fn backup_path(path: &Path, n: u8) -> PathBuf {
+        let mut name = path.as_os_str().to_os_string();
+        name.push(format!(".{n}"));
+        PathBuf::from(name)
+    }
+
+    // ------------------------------------------------------------------
+    // Serialization: fixed schema, then the whitelist chokepoint.
+    // ------------------------------------------------------------------
+
+    /// The fields the log schema allows — the whitelist. Everything else a
+    /// serialized event might carry is dropped here.
+    const FIELDS: [&str; 7] = ["ts", "event", "key", "entry_id", "result", "error", "detail"];
+
+    /// Build the JSON Lines record for an event, then run it through
+    /// `normalize` (the chokepoint). Returns None only when no valid record
+    /// can be produced — unreachable for typed input; the guard keeps the
+    /// chokepoint honest for any future caller.
+    fn serialize(event: &ProtocolEvent) -> Option<String> {
+        let mut obj = serde_json::Map::new();
+        obj.insert("ts".into(), serde_json::json!(iso_timestamp_utc()));
+        obj.insert("event".into(), serde_json::json!(event.event.as_str()));
+        obj.insert("key".into(), opt_str(&event.key));
+        obj.insert("entry_id".into(), opt_str(&event.entry_id));
+        obj.insert("result".into(), serde_json::json!(event.result.as_str()));
+        obj.insert(
+            "error".into(),
+            match &event.error {
+                Some(e) => serde_json::json!({ "kind": e.kind, "message": e.message }),
+                None => serde_json::Value::Null,
+            },
+        );
+        obj.insert("detail".into(), opt_str(&event.detail));
+
+        let mut value = serde_json::Value::Object(obj);
+        normalize(&mut value);
+        serde_json::to_string(&value).ok()
+    }
+
+    fn opt_str(value: &Option<String>) -> serde_json::Value {
+        match value {
+            Some(s) => serde_json::Value::String(s.clone()),
+            None => serde_json::Value::Null,
+        }
+    }
+
+    /// The whitelist chokepoint: every value that reaches the file passes
+    /// through here exactly once. Unknown fields are dropped, `key` is
+    /// normalized, free text is sanitized. Typed callers cannot produce
+    /// illegal input — this exists so the guarantee holds even if a future
+    /// code path ever hands the writer a raw value (ticket 03, Schicht 1).
+    fn normalize(value: &mut serde_json::Value) {
+        let Some(obj) = value.as_object_mut() else {
+            *value = serde_json::Value::Null;
+            return;
+        };
+        obj.retain(|k, _| FIELDS.contains(&k.as_str()));
+
+        // key: UPPERCASE + format check; invalid → null, the event stays.
+        let key = obj
+            .get("key")
+            .and_then(serde_json::Value::as_str)
+            .and_then(normalize_key);
+        obj.insert(
+            "key".into(),
+            key.map_or(serde_json::Value::Null, serde_json::Value::String),
+        );
+
+        // result: only "ok" / "error"; anything else is a bug — null it
+        // rather than persist a value the UI cannot interpret.
+        if !matches!(
+            obj.get("result").and_then(serde_json::Value::as_str),
+            Some("ok") | Some("error")
+        ) {
+            obj.insert("result".into(), serde_json::Value::Null);
+        }
+
+        // error: {kind, message} object or dropped; the message is sanitized,
+        // the kind survives even when the message sanitizes to nothing.
+        let normalized_error = match obj.get("error") {
+            Some(e) if e.is_object() => {
+                let kind = e
+                    .get("kind")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string);
+                let message = e
+                    .get("message")
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(sanitize);
+                let mut eo = serde_json::Map::new();
+                eo.insert(
+                    "kind".into(),
+                    kind.map_or(serde_json::Value::Null, serde_json::Value::String),
+                );
+                eo.insert(
+                    "message".into(),
+                    message.map_or(serde_json::Value::Null, serde_json::Value::String),
+                );
+                serde_json::Value::Object(eo)
+            }
+            _ => serde_json::Value::Null,
+        };
+        obj.insert("error".into(), normalized_error);
+
+        // detail: sanitized or dropped.
+        let detail = obj
+            .get("detail")
+            .and_then(serde_json::Value::as_str)
+            .and_then(sanitize);
+        obj.insert(
+            "detail".into(),
+            detail.map_or(serde_json::Value::Null, serde_json::Value::String),
+        );
+    }
+
+    /// UPPERCASE-normalize a Jira key and validate it against
+    /// `^[A-Z][A-Z0-9_]*-[0-9]+$`. Invalid → None: the field becomes null,
+    /// the event is still written. Hand-rolled — the crate has no regex dep.
+    fn normalize_key(raw: &str) -> Option<String> {
+        let upper = raw.to_uppercase();
+        let dash = upper.find('-')?;
+        let project = &upper[..dash];
+        let number = &upper[dash + 1..];
+        let mut chars = project.chars();
+        match chars.next() {
+            Some(c) if c.is_ascii_uppercase() => {}
+            _ => return None,
+        }
+        if !chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') {
+            return None;
+        }
+        if number.is_empty() || !number.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        Some(upper)
+    }
+
+    /// Uniform sanitizer for every free-text field (`error.message`,
+    /// `detail`) — no origin is trusted (ticket 03): control chars → spaces,
+    /// `scheme://` URLs stripped including whitespace remnants, capped at
+    /// `MAX_TEXT_CHARS` with `…`. Returns None when nothing substantial
+    /// remains — callers persist that as `message: null` / drop `detail`,
+    /// while `error.kind` is preserved.
+    fn sanitize(text: &str) -> Option<String> {
+        // Control chars (newlines/tabs) → spaces: keeps JSON Lines and the
+        // UI table intact.
+        let flattened: String = text
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        // Strip scheme:// URLs; leftover whitespace remnants are collapsed
+        // by the split/join below.
+        let stripped = strip_urls(&flattened);
+        let cleaned: String = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
+        // Cap with ellipsis; empty result → None (kind survives, message null).
+        let capped = cap_chars(cleaned.trim(), MAX_TEXT_CHARS);
+        if capped.is_empty() {
+            None
+        } else {
+            Some(capped)
+        }
+    }
+
+    /// Remove every `scheme://…` span (http, https, ftp, file, …) — from the
+    /// scheme token up to the next whitespace. Leftover whitespace is
+    /// collapsed by the caller.
+    fn strip_urls(text: &str) -> String {
+        let bytes = text.as_bytes();
+        let mut spans: Vec<(usize, usize)> = Vec::new();
+        let mut from = 0;
+        while let Some(rel) = text[from..].find("://") {
+            let scheme_end = from + rel; // index of the ':'
+            // Walk back over the scheme characters [A-Za-z0-9+.-].
+            let mut start = scheme_end;
+            while start > 0 {
+                let b = bytes[start - 1];
+                if b.is_ascii_alphanumeric() || b == b'+' || b == b'-' || b == b'.' {
+                    start -= 1;
+                } else {
+                    break;
+                }
+            }
+            // The URL runs to the next whitespace (or end of text).
+            let mut end = scheme_end + 3;
+            while end < bytes.len() && !bytes[end].is_ascii_whitespace() {
+                end += 1;
+            }
+            spans.push((start, end));
+            from = end;
+        }
+        if spans.is_empty() {
+            return text.to_string();
+        }
+        let mut out = String::with_capacity(text.len());
+        let mut pos = 0;
+        for (start, end) in spans {
+            out.push_str(&text[pos..start]);
+            pos = end;
+        }
+        out.push_str(&text[pos..]);
+        out
+    }
+
+    /// Truncate to at most `max` characters, marking truncation with `…`
+    /// (the ellipsis counts towards the cap).
+    fn cap_chars(text: &str, max: usize) -> String {
+        if text.chars().count() <= max {
+            return text.to_string();
+        }
+        let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
+        out.push('…');
+        out
+    }
+
+    /// Current UTC time as `YYYY-MM-DDTHH:MM:SS.mmmZ`. Hand-rolled civil-date
+    /// conversion (Howard Hinnant's `civil_from_days`) — no chrono/time dep.
+    fn iso_timestamp_utc() -> String {
+        let since = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let secs = since.as_secs() as i64;
+        let millis = since.subsec_millis();
+        let days = secs.div_euclid(86_400);
+        let tod = secs.rem_euclid(86_400);
+        let (year, month, day) = civil_from_days(days);
+        format!(
+            "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{millis:03}Z",
+            tod / 3600,
+            (tod % 3600) / 60,
+            tod % 60
+        )
+    }
+
+    /// Days since 1970-01-01 → (year, month, day).
+    fn civil_from_days(days: i64) -> (i64, u32, u32) {
+        let z = days + 719_468;
+        let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+        let doe = (z - era * 146_097) as u64; // [0, 146096]
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365; // [0, 399]
+        let y = yoe as i64 + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
+        let mp = (5 * doy + 2) / 153; // [0, 11]
+        let d = (doy - (153 * mp + 2) / 5 + 1) as u32; // [1, 31]
+        let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32; // [1, 12]
+        (y + i64::from(m <= 2), m, d)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use serde_json::json;
+
+        /// The schema's field set, sorted — every written record must carry
+        /// exactly these keys.
+        fn schema_keys() -> Vec<&'static str> {
+            let mut keys: Vec<&str> = FIELDS.to_vec();
+            keys.sort_unstable();
+            keys
+        }
+
+        fn keys_of(value: &serde_json::Value) -> Vec<&str> {
+            let mut keys: Vec<&str> = value
+                .as_object()
+                .expect("record is a JSON object")
+                .keys()
+                .map(String::as_str)
+                .collect();
+            keys.sort_unstable();
+            keys
+        }
+
+        fn line_for(event: &ProtocolEvent) -> serde_json::Value {
+            let line = serialize(event).expect("typed events always serialize");
+            serde_json::from_str(&line).expect("line is valid JSON")
+        }
+
+        // ---- sanitizer (ticket 03, Schicht 1) ----
+
+        #[test]
+        fn sanitize_strips_url_schemes() {
+            for url in [
+                "https://jira.example.com/rest/api/2/issue/ABC-1",
+                "http://insecure.example.com",
+                "ftp://files.example.com/worklog",
+                "file:///etc/passwd",
+            ] {
+                let text = format!("failed while contacting {url} right now");
+                let out = sanitize(&text).expect("substantial text remains");
+                assert!(!out.contains("://"), "{url} survived: {out}");
+                assert!(!out.contains("example.com"), "{url} survived: {out}");
+                assert_eq!(out, "failed while contacting right now");
+            }
+        }
+
+        #[test]
+        fn sanitize_url_only_text_becomes_empty() {
+            assert_eq!(sanitize("https://jira.example.com/browse/ABC-1"), None);
+            assert_eq!(sanitize("redirected to https://jira.example.com/login"), Some("redirected to".to_string()));
+        }
+
+        #[test]
+        fn sanitize_truncates_at_300_chars_with_ellipsis() {
+            let out = sanitize(&"x".repeat(400)).unwrap();
+            assert_eq!(out.chars().count(), 300);
+            assert!(out.ends_with('…'));
+            assert_eq!(out, format!("{}…", "x".repeat(299)));
+        }
+
+        #[test]
+        fn sanitize_maps_control_chars_to_spaces() {
+            assert_eq!(
+                sanitize("line1\nline2\ttab\r\nend"),
+                Some("line1 line2 tab end".to_string())
+            );
+        }
+
+        #[test]
+        fn sanitize_empty_result_is_none() {
+            assert_eq!(sanitize(""), None);
+            assert_eq!(sanitize("   \n\t "), None);
+        }
+
+        // ---- whitelist chokepoint (ticket 03, Schicht 1) ----
+
+        #[test]
+        fn normalize_drops_unknown_fields() {
+            let mut value = json!({
+                "ts": "2026-02-10T12:00:00.000Z",
+                "event": "worklog.add",
+                "key": "ABC-1",
+                "entry_id": null,
+                "result": "ok",
+                // everything below must not survive:
+                "pat": "ATATT3xFfGF0fakeTokenValueThatMustNeverBePersisted",
+                "last4": "1234",
+                "url": "https://jira.example.com",
+                "responseBody": "{\"expand\":\"renderedFields\"}",
+            });
+            normalize(&mut value);
+            assert_eq!(keys_of(&value), schema_keys());
+            let persisted = serde_json::to_string(&value).unwrap();
+            assert!(!persisted.contains("ATATT3xFfGF0"));
+            assert!(!persisted.contains("renderedFields"));
+        }
+
+        #[test]
+        fn pat_value_in_non_whitelisted_field_is_never_persisted() {
+            // The fake PAT rides along on fields outside the schema; the
+            // chokepoint must drop them before anything reaches the file.
+            let mut value = json!({
+                "event": "pat.save",
+                "result": "ok",
+                "pat": "ATATT3xFfGF0secret",
+                "token": "ATATT3xFfGF0secret",
+            });
+            normalize(&mut value);
+            assert!(value.get("pat").is_none());
+            assert!(value.get("token").is_none());
+            assert!(!serde_json::to_string(&value).unwrap().contains("ATATT3xFfGF0secret"));
+        }
+
+        #[test]
+        fn invalid_result_is_nulled_not_persisted() {
+            let mut value = json!({ "event": "sync.run", "result": "maybe" });
+            normalize(&mut value);
+            assert!(value["result"].is_null());
+        }
+
+        // ---- key normalization ----
+
+        #[test]
+        fn key_is_uppercased_and_validated() {
+            assert_eq!(normalize_key("abc-123").as_deref(), Some("ABC-123"));
+            assert_eq!(normalize_key("MY_PRJ-42").as_deref(), Some("MY_PRJ-42"));
+            for invalid in [
+                "",
+                "abc",
+                "123-ABC",
+                "ABC-",
+                "AB C-1",
+                "ABC-12a",
+                "-1",
+                "ABC--1",
+                "PRJ/JIRA-1",
+            ] {
+                assert_eq!(normalize_key(invalid), None, "{invalid} must be rejected");
+            }
+        }
+
+        #[test]
+        fn key_is_written_uppercase() {
+            let mut event = ProtocolEvent::new(ProtocolEventKind::WorklogAdd, ProtocolResult::Ok);
+            event.key = Some("abc-1".into());
+            assert_eq!(line_for(&event)["key"], json!("ABC-1"));
+        }
+
+        #[test]
+        fn invalid_key_becomes_null_but_event_survives() {
+            let mut event = ProtocolEvent::new(ProtocolEventKind::IssuesSearch, ProtocolResult::Ok);
+            event.key = Some("not-a-key".into());
+            let line = line_for(&event);
+            assert!(line["key"].is_null());
+            assert_eq!(line["event"], json!("issues.search"));
+        }
+
+        // ---- error fallback ----
+
+        #[test]
+        fn error_kind_survives_when_message_sanitizes_to_nothing() {
+            let mut event = ProtocolEvent::new(ProtocolEventKind::ConnectionTest, ProtocolResult::Error);
+            event.error = Some(ProtocolError {
+                kind: "network".into(),
+                message: "https://jira.example.com".into(),
+            });
+            let line = line_for(&event);
+            assert_eq!(line["error"]["kind"], json!("network"));
+            assert!(line["error"]["message"].is_null());
+            assert_eq!(line["result"], json!("error"));
+        }
+
+        // ---- record shape + catalog leak scan (ticket 03, Schicht 2) ----
+
+        #[test]
+        fn line_carries_exactly_the_schema_fields() {
+            let mut event = ProtocolEvent::new(ProtocolEventKind::SyncRun, ProtocolResult::Ok);
+            event.detail = Some("5 angelegt, 1 Fehler".into());
+            let line = line_for(&event);
+            assert_eq!(keys_of(&line), schema_keys());
+            let ts = line["ts"].as_str().unwrap();
+            assert_eq!(ts.len(), 24); // YYYY-MM-DDTHH:MM:SS.mmmZ
+            assert!(ts.ends_with('Z'));
+            assert_eq!(line["detail"], json!("5 angelegt, 1 Fehler"));
+        }
+
+        #[test]
+        fn every_catalog_kind_writes_a_clean_line() {
+            // Every event kind through the writer; each line parses and
+            // carries only whitelisted fields, no http scheme in any field.
+            const KINDS: &[ProtocolEventKind] = &[
+                ProtocolEventKind::PatSave,
+                ProtocolEventKind::PatDelete,
+                ProtocolEventKind::PatStatus,
+                ProtocolEventKind::ConnectionTest,
+                ProtocolEventKind::IssueValidate,
+                ProtocolEventKind::IssuesSearch,
+                ProtocolEventKind::FieldsList,
+                ProtocolEventKind::FieldsDiscover,
+                ProtocolEventKind::WorklogAdd,
+                ProtocolEventKind::WorklogUpdate,
+                ProtocolEventKind::WorklogDelete,
+                ProtocolEventKind::AvatarGet,
+                ProtocolEventKind::EntryLinkKey,
+                ProtocolEventKind::EntryUnlinkKey,
+                ProtocolEventKind::SyncRun,
+                ProtocolEventKind::TicketOpenBrowser,
+            ];
+            for kind in KINDS {
+                let line =
+                    serialize(&ProtocolEvent::new(*kind, ProtocolResult::Ok)).expect("serializes");
+                let value: serde_json::Value =
+                    serde_json::from_str(&line).expect("valid JSON Lines record");
+                assert_eq!(keys_of(&value), schema_keys());
+                assert_eq!(value["event"], json!(kind.as_str()));
+                assert!(!line.contains("http"), "{} leaked a URL", kind.as_str());
+            }
+        }
+
+        // ---- rotation ----
+
+        fn temp_log(name: &str) -> PathBuf {
+            let dir =
+                std::env::temp_dir().join(format!("localtimer-protocollog-unit-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join(format!("{name}.log"));
+            // Clear the whole chain from previous runs.
+            for n in 0..=10u8 {
+                let target = if n == 0 { path.clone() } else { backup_path(&path, n) };
+                let _ = std::fs::remove_file(target);
+            }
+            path
+        }
+
+        /// Extract the "#<n>" marker the test events carry in their detail.
+        fn detail_index(line: &str) -> i32 {
+            let after_hash = line.split('#').nth(1).expect("detail carries #<n>");
+            after_hash
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse()
+                .expect("numeric marker")
+        }
+
+        #[test]
+        fn rotation_shifts_the_chain_and_drops_the_oldest() {
+            let path = temp_log("rotate");
+            // ~300-byte lines against a 600-byte cap: rotate after ~every
+            // write, so 30 writes fill the whole .1… .9 chain.
+            let detail = "d".repeat(200);
+            for i in 0..30 {
+                let mut event = ProtocolEvent::new(ProtocolEventKind::SyncRun, ProtocolResult::Ok);
+                event.detail = Some(format!("{detail} #{i}"));
+                append_capped(&path, &event, 600);
+            }
+            assert!(path.exists(), "fresh file exists after rotation");
+            assert!(std::fs::metadata(&path).unwrap().len() < 600);
+            for n in 1..=9u8 {
+                assert!(backup_path(&path, n).exists(), "backup .{n} missing");
+            }
+            assert!(!backup_path(&path, 10).exists(), "no .10 — max 9 backups");
+            // .1 is the most recently rotated file, .9 the oldest survivor.
+            let oldest = std::fs::read_to_string(backup_path(&path, 9)).unwrap();
+            let newest = std::fs::read_to_string(backup_path(&path, 1)).unwrap();
+            assert!(
+                detail_index(&oldest) < detail_index(&newest),
+                "chain order broken: .9 has {}, .1 has {}",
+                detail_index(&oldest),
+                detail_index(&newest)
+            );
+        }
+
+        #[test]
+        fn rotation_survives_a_missing_backup_chain() {
+            let path = temp_log("rotate_gap");
+            let detail = "d".repeat(200);
+            // Fill the .1… .9 chain once.
+            for i in 0..30 {
+                let mut event = ProtocolEvent::new(ProtocolEventKind::SyncRun, ProtocolResult::Ok);
+                event.detail = Some(format!("{detail} #{i}"));
+                append_capped(&path, &event, 600);
+            }
+            // Punch holes: externally deleted backups must not crash the
+            // writer — rotate() skips NotFound links instead of failing.
+            std::fs::remove_file(backup_path(&path, 3)).unwrap();
+            std::fs::remove_file(backup_path(&path, 7)).unwrap();
+            // The next overflow write rotates past the gaps and lands.
+            let mut event = ProtocolEvent::new(ProtocolEventKind::SyncRun, ProtocolResult::Ok);
+            event.detail = Some(format!("{detail} #30"));
+            append_capped(&path, &event, 600);
+            assert!(path.exists(), "fresh file exists after rotation");
+            assert!(backup_path(&path, 1).exists(), "rotated file is .1");
+            // The shifted chain refilled the gaps (old .2 → .3, old .6 → .7).
+            assert!(backup_path(&path, 3).exists(), "chain re-filled above a gap");
+            assert!(backup_path(&path, 7).exists(), "chain re-filled above a gap");
+        }
+
+        #[test]
+        fn rotation_over_a_corrupt_backup_is_swallowed() {
+            // A directory squatting on a backup slot makes rename fail with a
+            // non-NotFound error: the write is dropped (best-effort contract),
+            // but nothing panics and the app keeps running.
+            let path = temp_log("rotate_corrupt");
+            let detail = "d".repeat(200);
+            for i in 0..10 {
+                let mut event = ProtocolEvent::new(ProtocolEventKind::SyncRun, ProtocolResult::Ok);
+                event.detail = Some(format!("{detail} #{i}"));
+                append_capped(&path, &event, 600);
+            }
+            // A NON-EMPTY directory squatting on .9: rotate()'s first step
+            // (remove_if_exists .9) fails with a non-NotFound error, so the
+            // write is dropped without panicking. (.1 would be wrong: the
+            // rename chain shifts the squat up to .2 and the write lands.)
+            let _ = std::fs::remove_file(backup_path(&path, 9));
+            let slot = backup_path(&path, 9);
+            std::fs::create_dir_all(&slot).unwrap();
+            std::fs::write(slot.join("junk"), b"x").unwrap();
+            let mut event = ProtocolEvent::new(ProtocolEventKind::SyncRun, ProtocolResult::Ok);
+            event.detail = Some(format!("{detail} #99"));
+            append_capped(&path, &event, 600); // must not panic
+            std::fs::remove_dir_all(&slot).unwrap();
+            // After the obstruction is gone, writes flow again.
+            append_capped(&path, &event, 600);
+            let content = std::fs::read_to_string(&path).unwrap();
+            assert!(content.contains("#99"), "writer recovers after the obstruction");
+        }
+
+        #[test]
+        fn write_failure_is_swallowed() {
+            // Unwritable path (missing parent directory): the contract is
+            // "never fails" — no panic, no error, no file.
+            let bad = std::env::temp_dir()
+                .join("localtimer-protocollog-missing-dir")
+                .join("deep")
+                .join("jira-protocol.log");
+            append_capped(
+                &bad,
+                &ProtocolEvent::new(ProtocolEventKind::PatStatus, ProtocolResult::Ok),
+                MAX_FILE_BYTES,
+            );
+            assert!(!bad.exists());
+        }
+    }
+}
+
 /// The schema's ordered migration list: (version, description, SQL). The
 /// plugin config in main.rs and tests/migrations.rs both read this, so the app
 /// and its upgrade tests can never apply different migration sets.

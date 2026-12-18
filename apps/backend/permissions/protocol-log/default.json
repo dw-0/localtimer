@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "permission": [
+    {
+      "identifier": "protocol-log",
+      "description": "Protocol log: the frontend reports its local catalog events (entry.link_key, entry.unlink_key, sync.run, ticket.open_browser) into jira-protocol.log. Unknown event kinds are rejected.",
+      "commands": {
+        "allow": [
+          "protocol_log_local",
+          "protocol_log_read"
+        ]
+      }
+    }
+  ]
+}

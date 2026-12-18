@@ -1,4 +1,5 @@
 import { TestBed } from "@angular/core/testing";
+import { HlmDialogService } from "@spartan-ng/helm/dialog";
 import { buttonIn } from "../../../../test-utils/dialog";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { EXECUTOR } from "../../../data/executor";
@@ -7,6 +8,7 @@ import { Timer } from "../timer/timer";
 import { AppSettings } from "./app-settings";
 import { JiraConnection } from "./jira-connection";
 import { JiraPane } from "./jira-pane.component";
+import { JiraProtocolDialog } from "./jira-protocol-dialog.component";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -43,12 +45,14 @@ describe("JiraPane", () => {
     jira: unknown = defaultJiraStub(),
     waitForLoaded = false,
   ) {
+    const open = jest.fn();
     await TestBed.configureTestingModule({
       imports: [JiraPane],
       providers: [
         JiraConnection,
         { provide: EXECUTOR, useValue: exec },
         { provide: JiraService, useValue: jira },
+        { provide: HlmDialogService, useValue: { open } },
       ],
     }).compileComponents();
     if (waitForLoaded) {
@@ -57,7 +61,7 @@ describe("JiraPane", () => {
     }
     const fixture = TestBed.createComponent(JiraPane);
     fixture.detectChanges();
-    return { el: fixture.nativeElement as HTMLElement, fixture };
+    return { el: fixture.nativeElement as HTMLElement, fixture, open };
   }
 
   function modeToggle(el: HTMLElement): HTMLButtonElement {
@@ -407,5 +411,11 @@ describe("JiraPane", () => {
     expect(stub.disconnect).toHaveBeenCalled();
     expect(patInput(el)).toBeTruthy();
     expect(el.textContent).not.toContain("Connected");
+  });
+
+  it("opens the Jira-Protokoll dialog from the Jira section", async () {
+    const { el, open } = await openConnectionForm();
+    buttonIn(el, "Jira-Protokoll anzeigen").click();
+    expect(open).toHaveBeenCalledWith(JiraProtocolDialog, expect.anything());
   });
 });

@@ -1,6 +1,9 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use localtimer::protocol_log::{
+    ProtocolError, ProtocolEvent, ProtocolEventKind, ProtocolResult,
+};
 use tauri::{
     image::Image,
     menu::{Menu, MenuItem},
@@ -125,7 +128,9 @@ async fn db_transaction(
 #[tauri::command]
 fn jira_save_pat(app: AppHandle, pat: String) -> Result<(), String> {
     let service = app.config().identifier.clone();
-    localtimer::jira::save_pat(&service, &pat)
+    let outcome = localtimer::jira::save_pat(&service, &pat);
+    log_pat_outcome(&app, ProtocolEventKind::PatSave, &outcome, None);
+    outcome
 }
 
 #[tauri::command]
@@ -133,13 +138,25 @@ fn jira_pat_status(
     app: AppHandle,
 ) -> Result<localtimer::jira::PatStatus, String> {
     let service = app.config().identifier.clone();
-    localtimer::jira::pat_status(&service)
+    let outcome = localtimer::jira::pat_status(&service);
+    // Only the connection state lands in the log — never `last4` (ticket 03).
+    let detail = outcome.as_ref().ok().map(|status| {
+        if status.connected {
+            "connected".to_string()
+        } else {
+            "disconnected".to_string()
+        }
+    });
+    log_pat_outcome(&app, ProtocolEventKind::PatStatus, &outcome, detail);
+    outcome
 }
 
 #[tauri::command]
 fn jira_delete_pat(app: AppHandle) -> Result<(), String> {
     let service = app.config().identifier.clone();
-    localtimer::jira::delete_pat(&service)
+    let outcome = localtimer::jira::delete_pat(&service);
+    log_pat_outcome(&app, ProtocolEventKind::PatDelete, &outcome, None);
+    outcome
 }
 
 // GET /rest/api/2/myself; the PAT is read from the keychain in Rust and
@@ -149,7 +166,14 @@ fn jira_delete_pat(app: AppHandle) -> Result<(), String> {
 async fn jira_test_connection(
     app: AppHandle,
 ) -> Result<localtimer::jira::JiraUser, localtimer::jira::JiraError> {
-    localtimer::jira::test_connection(&localtimer::jira::connect(&app)?).await
+    // connect() failures are command errors too, so the whole run (connect
+    // + call) sits inside one logged outcome.
+    let outcome = async {
+        localtimer::jira::test_connection(&localtimer::jira::connect(&app)?).await
+    }
+    .await;
+    log_jira_outcome(&app, ProtocolEventKind::ConnectionTest, None, &outcome);
+    outcome
 }
 
 // GET /rest/api/2/issue/{key} for the sync dialog (key, summary, type, status).
@@ -158,8 +182,17 @@ async fn jira_validate_issue(
     app: AppHandle,
     key: String,
 ) -> Result<localtimer::jira::IssueSummary, localtimer::jira::JiraError> {
-    localtimer::jira::validate_issue(&localtimer::jira::connect(&app)?, &key)
-        .await
+    let outcome = async {
+        localtimer::jira::validate_issue(&localtimer::jira::connect(&app)?, &key).await
+    }
+    .await;
+    log_jira_outcome(
+        &app,
+        ProtocolEventKind::IssueValidate,
+        Some(key),
+        &outcome,
+    );
+    outcome
 }
 // GET /rest/api/2/search for the issues assigned to the connected user
 // (jql = assignee = currentUser() ORDER BY updated DESC, maxResults capped
@@ -170,12 +203,22 @@ async fn jira_search_issues(
     start_at: u32,
     max_results: u32,
 ) -> Result<localtimer::jira::SearchPage, localtimer::jira::JiraError> {
-    localtimer::jira::search_issues(
-        &localtimer::jira::connect(&app)?,
-        start_at,
-        max_results,
-    )
-    .await
+    let outcome = async {
+        localtimer::jira::search_issues(
+            &localtimer::jira::connect(&app)?,
+            start_at,
+            max_results,
+        )
+        .await
+    }
+    .await;
+    log_jira_outcome(
+        &app,
+        ProtocolEventKind::IssuesSearch,
+        None,
+        &outcome,
+    );
+    outcome
 }
 
 // GET /rest/api/2/field — the instance-wide custom field list (the tag-source
@@ -188,8 +231,12 @@ async fn jira_list_custom_fields(
     app: AppHandle,
 ) -> Result<Vec<localtimer::jira::CustomFieldDef>, localtimer::jira::JiraError>
 {
-    localtimer::jira::list_custom_fields(&localtimer::jira::connect(&app)?)
-        .await
+    let outcome = async {
+        localtimer::jira::list_custom_fields(&localtimer::jira::connect(&app)?).await
+    }
+    .await;
+    log_jira_outcome(&app, ProtocolEventKind::FieldsList, None, &outcome);
+    outcome
 }
 
 // GET /rest/api/2/issue/{key}?fields=*all&expand=schema,names — per-field tag
@@ -205,11 +252,21 @@ async fn jira_discover_field_values(
     Vec<localtimer::jira::FieldValueCandidate>,
     localtimer::jira::JiraError,
 > {
-    localtimer::jira::discover_field_values(
-        &localtimer::jira::connect(&app)?,
-        &key,
-    )
-    .await
+    let outcome = async {
+        localtimer::jira::discover_field_values(
+            &localtimer::jira::connect(&app)?,
+            &key,
+        )
+        .await
+    }
+    .await;
+    log_jira_outcome(
+        &app,
+        ProtocolEventKind::FieldsDiscover,
+        Some(key),
+        &outcome,
+    );
+    outcome
 }
 
 // POST /rest/api/2/issue/{key}/worklog — the manual sync (ticket 03). The
@@ -222,12 +279,17 @@ async fn jira_add_worklog(
     key: String,
     worklog: localtimer::jira::WorklogInput,
 ) -> Result<localtimer::jira::WorklogResult, localtimer::jira::JiraError> {
-    localtimer::jira::add_worklog(
-        &localtimer::jira::connect(&app)?,
-        &key,
-        &worklog,
-    )
-    .await
+    let outcome = async {
+        localtimer::jira::add_worklog(&localtimer::jira::connect(&app)?, &key, &worklog).await
+    }
+    .await;
+    log_jira_outcome(
+        &app,
+        ProtocolEventKind::WorklogAdd,
+        Some(key),
+        &outcome,
+    );
+    outcome
 }
 
 // PUT /rest/api/2/issue/{key}/worklog/{id} — the re-sync after an entry edit
@@ -241,13 +303,23 @@ async fn jira_update_worklog(
     worklog_id: String,
     worklog: localtimer::jira::WorklogInput,
 ) -> Result<(), localtimer::jira::JiraError> {
-    localtimer::jira::update_worklog(
-        &localtimer::jira::connect(&app)?,
-        &key,
-        &worklog_id,
-        &worklog,
-    )
-    .await
+    let outcome = async {
+        localtimer::jira::update_worklog(
+            &localtimer::jira::connect(&app)?,
+            &key,
+            &worklog_id,
+            &worklog,
+        )
+        .await
+    }
+    .await;
+    log_jira_outcome(
+        &app,
+        ProtocolEventKind::WorklogUpdate,
+        Some(key),
+        &outcome,
+    );
+    outcome
 }
 
 // DELETE /rest/api/2/issue/{key}/worklog/{id} — the un-sync (ticket 04);
@@ -258,12 +330,22 @@ async fn jira_delete_worklog(
     key: String,
     worklog_id: String,
 ) -> Result<(), localtimer::jira::JiraError> {
-    localtimer::jira::delete_worklog(
-        &localtimer::jira::connect(&app)?,
-        &key,
-        &worklog_id,
-    )
-    .await
+    let outcome = async {
+        localtimer::jira::delete_worklog(
+            &localtimer::jira::connect(&app)?,
+            &key,
+            &worklog_id,
+        )
+        .await
+    }
+    .await;
+    log_jira_outcome(
+        &app,
+        ProtocolEventKind::WorklogDelete,
+        Some(key),
+        &outcome,
+    );
+    outcome
 }
 
 // The connected user's avatar as a data URL. Fetched in Rust with the Bearer
@@ -274,7 +356,133 @@ async fn jira_delete_worklog(
 async fn jira_get_avatar(
     app: AppHandle,
 ) -> Result<Option<String>, localtimer::jira::JiraError> {
-    localtimer::jira::get_avatar(&localtimer::jira::connect(&app)?).await
+    let outcome =
+        async { localtimer::jira::get_avatar(&localtimer::jira::connect(&app)?).await }.await;
+    log_jira_outcome(&app, ProtocolEventKind::AvatarGet, None, &outcome);
+    outcome
+}
+
+// ------------------------------------------------------------------
+// Protocol logging (ticket 07): every Jira command logs exactly one
+// event once its result is known. `protocol_log::write` is best-effort
+// (every error swallowed), so logging can never change a command's
+// outcome. PAT values never reach any field — only the event kind and
+// the (static, writer-sanitized) outcome are passed.
+// ------------------------------------------------------------------
+
+/// Build and write one event; optional fields stay null unless set.
+fn log_event(
+    app: &AppHandle,
+    kind: ProtocolEventKind,
+    key: Option<String>,
+    result: ProtocolResult,
+    error: Option<ProtocolError>,
+    detail: Option<String>,
+) {
+    let mut event = ProtocolEvent::new(kind, result);
+    event.key = key;
+    event.error = error;
+    event.detail = detail;
+    localtimer::protocol_log::write(app, &event);
+}
+
+/// Outcome logging for the nine commands whose errors are `JiraError`
+/// (kind from `JiraErrorKind`, message sanitized by the writer).
+/// `entry_id` stays null — commands don't know entry ids.
+fn log_jira_outcome<T>(
+    app: &AppHandle,
+    kind: ProtocolEventKind,
+    key: Option<String>,
+    outcome: &Result<T, localtimer::jira::JiraError>,
+) {
+    match outcome {
+        | Ok(_) => log_event(app, kind, key, ProtocolResult::Ok, None, None),
+        | Err(e) => log_event(
+            app,
+            kind,
+            key,
+            ProtocolResult::Error,
+            Some(ProtocolError::from(e)),
+            None,
+        ),
+    }
+}
+
+/// Outcome logging for the three PAT commands, whose errors are generic
+/// `String`s. Those strings are static (`jira::keychain_error`, the
+/// empty-PAT check) and never carry token material; the writer sanitizes
+/// the message regardless. Kind: keychain failures → "keychain", the
+/// rest (empty PAT input) → "invalidInput".
+fn log_pat_outcome<T>(
+    app: &AppHandle,
+    kind: ProtocolEventKind,
+    outcome: &Result<T, String>,
+    detail: Option<String>,
+) {
+    match outcome {
+        | Ok(_) => log_event(app, kind, None, ProtocolResult::Ok, None, detail),
+        | Err(message) => log_event(
+            app,
+            kind,
+            None,
+            ProtocolResult::Error,
+            Some(ProtocolError {
+                kind: if message.starts_with("keychain") {
+                    "keychain".to_string()
+                } else {
+                    "invalidInput".to_string()
+                },
+                message: message.clone(),
+            }),
+            None,
+        ),
+    }
+}
+
+// Generic local-event command (ticket 07; the frontend wires it in
+// ticket 08): the frontend reports its own catalog events. Only the four
+// local kinds are accepted — the twelve Rust-side kinds are owned by the
+// command boundary above, so a frontend bug cannot forge them. The event
+// goes through the same whitelist/sanitizer as the Rust events.
+#[tauri::command]
+fn protocol_log_local(
+    app: AppHandle,
+    event: String,
+    key: Option<String>,
+    entry_id: Option<String>,
+    detail: Option<String>,
+) -> Result<(), String> {
+    let kind = match event.as_str() {
+        | "entry.link_key" => ProtocolEventKind::EntryLinkKey,
+        | "entry.unlink_key" => ProtocolEventKind::EntryUnlinkKey,
+        | "sync.run" => ProtocolEventKind::SyncRun,
+        | "ticket.open_browser" => ProtocolEventKind::TicketOpenBrowser,
+        | _ => {
+            return Err(format!("unknown protocol event kind: {event}"));
+        },
+    };
+    let mut logged = ProtocolEvent::new(kind, ProtocolResult::Ok);
+    logged.key = key;
+    logged.entry_id = entry_id;
+    logged.detail = detail;
+    localtimer::protocol_log::write(&app, &logged);
+    Ok(())
+}
+
+// Read command (ticket 08): the tickets dialog reads the CURRENT log file
+// as a static snapshot when it opens. Raw contents only — no parsing in
+// Rust; the frontend parses the JSON Lines and skips corrupt lines
+// silently. A missing file is not an error: empty string.
+#[tauri::command]
+fn protocol_log_read(app: AppHandle) -> Result<String, String> {
+    let path = localtimer::protocol_log::path(&app).map_err(|e| e.to_string())?;
+    match std::fs::read_to_string(&path) {
+        | Ok(contents) => Ok(contents),
+        | Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Ok(String::new())
+        }
+        | Err(e) => Err(e.to_string()),
+    }
 }
 
 // One window creation path: called from setup(), the tray "open" item,
@@ -425,7 +633,9 @@ fn main() {
             jira_add_worklog,
             jira_update_worklog,
             jira_delete_worklog,
-            jira_get_avatar
+            jira_get_avatar,
+            protocol_log_local,
+            protocol_log_read
         ])
         .setup(|app| {
             create_main_window(app.handle())?;

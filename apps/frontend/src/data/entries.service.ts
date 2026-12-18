@@ -3,6 +3,7 @@ import { dayShift, toLocalIso } from "../app/core/time";
 import { entryGroupKey, TimeEntry } from "./domain";
 import { BatchStatement, EXECUTOR, SqlParam } from "./executor";
 import { normalizeJiraKey } from "./jira-key";
+import { emitLocalProtocolEvent } from "./protocol-log.service";
 import { RoundingMode } from "./rounding";
 import { RoundingService } from "./rounding.service";
 import { readSetting } from "./settings-codec";
@@ -86,6 +87,25 @@ export function patchStalesWorklog(patch: EntryPatch): boolean {
  * key or null — never a raw or invalid value.
  */
 const jiraKeyOrNull = normalizeJiraKey;
+
+/**
+ * Protocol log (ticket 08): a save that changes the key reports one local
+ * event — `entry.link_key` when the new key is non-empty, `entry.unlink_key`
+ * when it is cleared. An unchanged key (including null → null) reports
+ * nothing. Fire-and-forget; the emit swallows every error.
+ */
+function logKeyChange(
+  entryId: number,
+  oldKey: string | null,
+  newKey: string | null,
+): void {
+  if (oldKey === newKey) return;
+  if (newKey) {
+    emitLocalProtocolEvent("entry.link_key", { key: newKey, entryId });
+  } else {
+    emitLocalProtocolEvent("entry.unlink_key", { key: oldKey, entryId });
+  }
+}
 
 @Injectable({ providedIn: "root" })
 export class EntriesService {
@@ -366,6 +386,13 @@ export class EntriesService {
         newTagIds,
       );
     }
+
+    // Protocol log (ticket 08): the key change this edit caused, if any.
+    // oldEntry is loaded whenever the patch stales the worklog — and a
+    // jiraKey patch always does — so the old key is at hand here.
+    if (patch.jiraKey !== undefined && oldEntry) {
+      logKeyChange(id, oldEntry.jiraKey, jiraKeyOrNull(patch.jiraKey));
+    }
   }
 
   /**
@@ -382,6 +409,16 @@ export class EntriesService {
     const statements: BatchStatement[] = [];
     const now = toLocalIso(new Date());
     const stales = patchStalesWorklog(patch);
+    // Protocol log (ticket 08): the old keys, read before the group edit so
+    // each affected entry can report its own link/unlink afterwards.
+    let oldKeys: { id: number; jira_key: string | null }[] = [];
+    if (patch.jiraKey !== undefined && entryIds.length > 0) {
+      const placeholders = entryIds.map(() => "?").join(", ");
+      oldKeys = await this.exec.select<{ id: number; jira_key: string | null }>(
+        `SELECT id, jira_key FROM time_entries WHERE id IN (${placeholders})`,
+        entryIds,
+      );
+    }
     for (const id of entryIds) {
       const sets: string[] = [];
       const params: SqlParam[] = [];
@@ -419,6 +456,15 @@ export class EntriesService {
       }
     }
     if (statements.length > 0) await this.exec.transaction(statements);
+
+    // Protocol log (ticket 08): one event per affected entry whose key
+    // changed (the ticket's recommendation for group edits).
+    if (patch.jiraKey !== undefined) {
+      const newKey = jiraKeyOrNull(patch.jiraKey);
+      for (const row of oldKeys) {
+        logKeyChange(row.id, row.jira_key, newKey);
+      }
+    }
   }
 
   /** Removes every entry of the group (junction rows included) in one transaction. */

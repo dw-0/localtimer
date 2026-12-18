@@ -7,6 +7,13 @@ import { JiraService } from "../../../data/jira.service";
 import { TimeStore } from "../../../data/time-store";
 import { AppSettings } from "../settings/app-settings";
 import { JiraSyncService } from "./jira-sync.service";
+import { invoke } from "@tauri-apps/api/core";
+
+jest.mock("@tauri-apps/api/core", () => ({
+  invoke: jest.fn(),
+}));
+
+const mockInvoke = invoke as jest.Mock;
 
 jest.mock("@spartan-ng/brain/sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
@@ -757,5 +764,166 @@ describe("JiraSyncService.openJiraSyncGroup", () => {
       totalSeconds: 3600,
     });
     expect(openedDialog()).toBe("JiraSyncDialog");
+  });
+});
+
+describe("JiraSyncService sync.run protocol emits (ticket 08)", () => {
+  let jira: {
+    addWorklog: jest.Mock;
+    updateWorklog: jest.Mock;
+    deleteWorklog: jest.Mock;
+    patStatus: jest.Mock;
+  };
+  let entries: {
+    markSynced: jest.Mock;
+    markGroupSynced: jest.Mock;
+    clearSync: jest.Mock;
+    clearGroupSync: jest.Mock;
+  };
+  let store: { refresh: jest.Mock };
+  let dialog: { open: jest.Mock };
+  let closeQueue: unknown[];
+  let svc: JiraSyncService;
+
+  const entry = (id: number, jiraKey: string | null) => ({
+    id,
+    description: "",
+    startedAt: "2026-01-01T09:00:00",
+    duration: 1800,
+    projectId: null,
+    tagIds: [],
+    jiraKey,
+    jiraIssueKey: null,
+    jiraWorklogId: null,
+    jiraIssueId: null,
+    jiraSyncedAt: null,
+    updatedAt: null,
+    billed: null,
+    billedIncrement: null,
+    billedMode: null,
+  });
+  const group = (key: string, id: number, jiraKey: string | null) => ({
+    key,
+    description: `desc-${key}`,
+    projectId: null,
+    tagIds: [],
+    entries: [entry(id, jiraKey)],
+    totalSeconds: 1800,
+  });
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockInvoke.mockResolvedValue(undefined);
+    jira = {
+      addWorklog: jest.fn().mockResolvedValue({ worklogId: "w", issueId: "i" }),
+      updateWorklog: jest.fn().mockResolvedValue(undefined),
+      deleteWorklog: jest.fn().mockResolvedValue(undefined),
+      patStatus: jest
+        .fn()
+        .mockResolvedValue({ connected: true, last4: "7890" }),
+    };
+    entries = {
+      markSynced: jest.fn().mockResolvedValue(undefined),
+      markGroupSynced: jest.fn().mockResolvedValue(undefined),
+      clearSync: jest.fn().mockResolvedValue(undefined),
+      clearGroupSync: jest.fn().mockResolvedValue(undefined),
+    };
+    store = { refresh: jest.fn().mockResolvedValue(undefined) };
+    closeQueue = [];
+    dialog = {
+      open: jest.fn(() => ({ closed$: of(closeQueue.shift() ?? null) })),
+    };
+    await TestBed.configureTestingModule({
+      providers: [
+        JiraSyncService,
+        { provide: JiraService, useValue: jira },
+        { provide: EntriesService, useValue: entries },
+        {
+          provide: AppSettings,
+          useValue: {
+            jiraMode: () => true,
+            roundingEnabled: () => false,
+            roundingIncrement: () => 15,
+            roundingMode: () => "up",
+          },
+        },
+        { provide: TimeStore, useValue: store },
+        { provide: HlmDialogService, useValue: dialog },
+      ],
+    }).compileComponents();
+    svc = TestBed.inject(JiraSyncService);
+  });
+
+  const localCalls = (): Record<string, unknown>[] =>
+    mockInvoke.mock.calls
+      .filter(([cmd]) => cmd === "protocol_log_local")
+      .map(([, payload]) => payload);
+
+  it("syncDayUnits emits one sync.run with the round's counters", async () => {
+    jira.addWorklog.mockImplementation((key: string) =>
+      key === "PROJ-2"
+        ? Promise.reject(new Error("boom"))
+        : Promise.resolve({ worklogId: "w", issueId: "i" }),
+    );
+    await svc.syncDayUnits([
+      group("a", 1, "PROJ-1"),
+      group("b", 2, "PROJ-2"),
+    ]);
+    expect(localCalls()).toEqual([
+      {
+        event: "sync.run",
+        key: null,
+        entryId: null,
+        detail: "1 logged, 1 failed",
+      },
+    ]);
+  });
+
+  it("syncDayUnits emits only the logged counter when nothing failed", async () => {
+    await svc.syncDayUnits([group("a", 1, "PROJ-1")]);
+    expect(localCalls()).toEqual([
+      { event: "sync.run", key: null, entryId: null, detail: "1 logged" },
+    ]);
+  });
+
+  it("openSync emits sync.run with the entry id on success", async () => {
+    closeQueue = [{ issueKey: "acme-1", comment: "c" }];
+    await svc.openSync(entry(5, null));
+    expect(localCalls()).toEqual([
+      {
+        event: "sync.run",
+        key: "ACME-1", // normalized
+        entryId: "5",
+        detail: "1 logged",
+      },
+    ]);
+  });
+
+  it("openSync emits sync.run on failure too", async () => {
+    jira.addWorklog.mockRejectedValue(new Error("boom"));
+    closeQueue = [{ issueKey: "acme-1", comment: "c" }];
+    await svc.openSync(entry(5, null));
+    expect(localCalls()).toEqual([
+      {
+        event: "sync.run",
+        key: "ACME-1",
+        entryId: "5",
+        detail: "1 failed",
+      },
+    ]);
+    expect(toast.error).toHaveBeenCalled();
+  });
+
+  it("openSyncGroup emits sync.run without an entry id", async () => {
+    closeQueue = [{ issueKey: "acme-1", comment: "c" }];
+    await svc.openJiraSyncGroup(group("k", 9, null));
+    expect(localCalls()).toEqual([
+      {
+        event: "sync.run",
+        key: "ACME-1",
+        entryId: null,
+        detail: "1 logged",
+      },
+    ]);
   });
 });

@@ -12,6 +12,7 @@
     "db-transaction",
     "schema-diagnosis",
     "jira",
+    "protocol-log",
     "export-csv",
     "shell:allow-open"
   ]

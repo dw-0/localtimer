@@ -1,7 +1,8 @@
 import { TestBed } from "@angular/core/testing";
 import { NodeSqliteExecutor } from "../../../../test-utils/node-sqlite-executor";
 import { EXECUTOR } from "../../../data/executor";
-import type { Project } from "../../../data/domain";
+import type { Project, TimeEntry } from "../../../data/domain";
+import { EntriesService } from "../../../data/entries.service";
 import { JiraRulesService } from "../../../data/jira-rules.service";
 import { ProjectsService } from "../../../data/projects.service";
 import { JiraRulesSection } from "./jira-rules-section.component";
@@ -56,7 +57,10 @@ describe("JiraRulesSection", () => {
     fixture.detectChanges();
   };
 
-  async function render(rules: unknown = rulesStub()) {
+  async function render(
+    rules: unknown = rulesStub(),
+    ledger: TimeEntry[] = [],
+  ) {
     await TestBed.configureTestingModule({
       imports: [JiraRulesSection],
       providers: [
@@ -64,6 +68,10 @@ describe("JiraRulesSection", () => {
         {
           provide: ProjectsService,
           useValue: { list: () => Promise.resolve(PROJECTS) },
+        },
+        {
+          provide: EntriesService,
+          useValue: { listAll: () => Promise.resolve(ledger) },
         },
         { provide: JiraRulesService, useValue: rules },
       ],
@@ -260,9 +268,39 @@ describe("JiraRulesSection", () => {
         },
       ]),
     });
-    const { el, click } = await render(rules);
+    const { el, click } = await render(rules, [
+      { jiraKey: "KEY1-7", updatedAt: "2026-01-02T00:00:00.000Z" },
+    ] as TimeEntry[]);
     await click("Add tag source (2)");
     expect(el.textContent).toContain("Sprint 1 · Sprint 2");
+  });
+
+  it("samples the ledger's most recent key, not projectKey-1", async () => {
+    const rules = rulesStub({
+      loadRules: jest.fn().mockResolvedValue([
+        { projectKey: "KEY1", projectId: 1, tagSources: [] },
+      ]),
+    });
+    const { click, rules: stub } = await render(rules, [
+      { jiraKey: "KEY1-3", updatedAt: "2026-01-01T00:00:00.000Z" },
+      { jiraKey: "KEY1-9", updatedAt: "2026-01-05T00:00:00.000Z" },
+      { jiraKey: "OTHER-1", updatedAt: "2026-01-09T00:00:00.000Z" },
+    ] as TimeEntry[]);
+    await click("Add tag source (2)");
+    expect(stub.discoverFieldValues).toHaveBeenCalledWith("KEY1-9");
+  });
+
+  it("skips discovery when the ledger holds no key for the project", async () => {
+    const rules = rulesStub({
+      loadRules: jest.fn().mockResolvedValue([
+        { projectKey: "KEY1", projectId: 1, tagSources: [] },
+      ]),
+    });
+    const { click, rules: stub } = await render(rules, [
+      { jiraKey: "OTHER-1", updatedAt: "2026-01-09T00:00:00.000Z" },
+    ] as TimeEntry[]);
+    await click("Add tag source (2)");
+    expect(stub.discoverFieldValues).not.toHaveBeenCalled();
   });
 
   it("shows the real field-list failure instead of the connection hint", async () => {

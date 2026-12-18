@@ -1,0 +1,186 @@
+<div class="flex h-[35.5rem] max-h-[85vh] min-w-0 flex-col gap-3">
+  <hlm-dialog-header>
+    <div hlmDialogTitle>Jira-Protokoll</div>
+    <p class="text-sm text-muted-foreground">
+      Lokales Protokoll aller Jira-Aktionen der App — read-only.
+    </p>
+  </hlm-dialog-header>
+
+  <div class="flex min-h-0 flex-1 flex-col gap-3">
+    @if (error(); as err) {
+      <div class="flex flex-1 items-center justify-center">
+        <div
+          role="alert"
+          class="rounded-md border border-destructive/40 bg-destructive/10 p-3">
+          <p class="text-sm text-destructive">
+            Protokoll konnte nicht gelesen werden: {{ err }}
+          </p>
+          <button
+            hlmBtn
+            variant="outline"
+            size="sm"
+            class="mt-2"
+            (click)="load()">
+            Erneut versuchen
+          </button>
+        </div>
+      </div>
+    } @else if (events().length === 0) {
+      <p
+        class="flex flex-1 flex-col items-center justify-center text-center text-sm text-muted-foreground">
+        Noch keine Jira-Aktionen protokolliert
+      </p>
+    } @else if (total() === 0) {
+      <p
+        class="flex flex-1 flex-col items-center justify-center text-center text-sm text-muted-foreground">
+        Keine Treffer für "{{ query() }}"
+      </p>
+    } @else {
+      <input
+        hlmInput
+        class="h-8 min-w-0 shrink-0"
+        placeholder="Filter…"
+        aria-label="Filter Protokoll"
+        [value]="query()"
+        (input)="onQueryInput($any($event.target).value)" />
+      <div
+        class="min-h-0 min-w-0 flex-1 overflow-auto rounded-md border border-border">
+        <table class="w-full min-w-[1336px] table-fixed text-sm">
+          <thead class="sticky top-0 z-10 bg-background">
+            <tr>
+              <th scope="col" class="w-10 border-b border-border px-2 py-1.5">
+                <span class="sr-only">Zeile kopieren</span>
+              </th>
+              @for (c of columns; track c.col) {
+                <th
+                  scope="col"
+                  class="border-b border-border px-2 py-1.5 text-left font-medium {{
+                    c.width
+                  }}"
+                  [attr.aria-sort]="
+                    sortColumn() === c.col
+                      ? sortDirection() === 'asc'
+                        ? 'ascending'
+                        : 'descending'
+                      : 'none'
+                  ">
+                  <button
+                    type="button"
+                    class="inline-flex cursor-pointer items-center gap-1 text-muted-foreground hover:text-foreground"
+                    [attr.aria-label]="'Nach ' + c.label + ' sortieren'"
+                    (click)="toggleSort(c.col)">
+                    {{ c.label }}
+                    @if (sortColumn() === c.col) {
+                      <ng-icon
+                        [name]="
+                          sortDirection() === 'asc'
+                            ? 'lucideArrowUp'
+                            : 'lucideArrowDown'
+                        "
+                        class="size-3.5 shrink-0" />
+                    }
+                  </button>
+                </th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rows(); track $index) {
+              <tr class="border-b border-border/60 last:border-b-0">
+                <td class="px-2 py-1.5">
+                  <button
+                    type="button"
+                    hlmBtn
+                    variant="ghost"
+                    size="sm"
+                    class="size-6 p-0 text-muted-foreground hover:text-foreground"
+                    [attr.aria-label]="'Zeile kopieren: ' + eventLabel(row.event)"
+                    (click)="copyRow(row, $index)">
+                    <ng-icon
+                      [name]="copiedIndex() === $index ? 'lucideCheck' : 'lucideCopy'"
+                      class="size-3.5" />
+                  </button>
+                </td>
+                <td class="px-2 py-1.5 whitespace-nowrap">
+                  {{ tsLabel(row.ts) }}
+                </td>
+                <td class="px-2 py-1.5">
+                  <span class="block truncate" [title]="eventLabel(row.event)">
+                    {{ eventLabel(row.event) }}
+                  </span>
+                </td>
+                <td class="px-2 py-1.5 whitespace-nowrap">
+                  <span class="text-muted-foreground">{{ row.key ?? "—" }}</span>
+                </td>
+                <td class="px-2 py-1.5 whitespace-nowrap">
+                  <span class="text-muted-foreground">{{ row.entryId ?? "—" }}</span>
+                </td>
+                <td class="px-2 py-1.5">
+                  <span class="block truncate" [title]="resultLabel(row)">
+                    {{ resultLabel(row) }}
+                  </span>
+                </td>
+                <td class="px-2 py-1.5">
+                  @if (row.error; as err) {
+                    <span
+                      class="block truncate"
+                      [title]="err.message ?? err.kind">
+                      {{ err.message ?? err.kind }}
+                    </span>
+                  } @else {
+                    <span class="text-muted-foreground">—</span>
+                  }
+                </td>
+                <td class="px-2 py-1.5">
+                  @if (row.detail; as detail) {
+                    <span class="block truncate" [title]="detail">
+                      {{ detail }}
+                    </span>
+                  } @else {
+                    <span class="text-muted-foreground">—</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+
+  <hlm-dialog-footer>
+    <span class="text-sm text-muted-foreground">{{ rangeLabel() }}</span>
+    <div class="flex-1"></div>
+    <div class="flex items-center gap-2">
+      <button
+        hlmBtn
+        variant="ghost"
+        size="sm"
+        [disabled]="!hasPrev()"
+        (click)="prevPage()">
+        <ng-icon name="lucideChevronLeft" /> Zurück
+      </button>
+      <button
+        hlmBtn
+        variant="ghost"
+        size="sm"
+        [disabled]="!hasNext()"
+        (click)="nextPage()">
+        Vor <ng-icon name="lucideChevronRight" />
+      </button>
+      <select
+        class="h-8 rounded-md border bg-background px-2 text-sm"
+        aria-label="Seitengröße"
+        [value]="pageSizeValue()"
+        (change)="onPageSizeChange($any($event.target).value)">
+        @for (size of pageSizes; track size) {
+          <option [value]="size">{{ size }}</option>
+        }
+        <option value="all">Alle</option>
+      </select>
+      <button hlmBtn variant="ghost" size="sm" (click)="onClose()">
+        Schließen
+      </button>
+    </div>
+  </hlm-dialog-footer>
+</div>

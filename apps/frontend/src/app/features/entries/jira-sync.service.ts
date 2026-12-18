@@ -18,6 +18,7 @@ import {
   type JiraErrorKind,
 } from "../../../data/jira.service";
 import { billedSecondsForJira, rateFromSettings } from "../../../data/rounding";
+import { emitLocalProtocolEvent } from "../../../data/protocol-log.service";
 import { TimeStore } from "../../../data/time-store";
 import { durationHms } from "../../core/time";
 import { reportFailure } from "../../shared/errors";
@@ -269,6 +270,17 @@ export class JiraSyncService {
     // The DB is updated but the in-memory store still holds the old sync
     // state: refresh so the entry list reflects the sync.
     await this.store.refresh();
+    // Protocol log (ticket 08): one sync.run per day round, counters in the
+    // detail (the UI language is English). No entryId — a round covers
+    // several groups.
+    if (results.length > 0) {
+      const ok = results.filter((r) => r.ok).length;
+      const failed = results.length - ok;
+      const parts: string[] = [];
+      if (ok > 0) parts.push(`${ok} logged`);
+      if (failed > 0) parts.push(`${failed} failed`);
+      emitLocalProtocolEvent("sync.run", { detail: parts.join(", ") });
+    }
     return results;
   }
 
@@ -348,7 +360,15 @@ export class JiraSyncService {
     if (!result) return;
     try {
       await this.sendGroup(subject, result);
+      emitLocalProtocolEvent("sync.run", {
+        key: normalizeJiraKey(result.issueKey),
+        detail: "1 logged",
+      });
     } catch (err) {
+      emitLocalProtocolEvent("sync.run", {
+        key: normalizeJiraKey(result.issueKey),
+        detail: "1 failed",
+      });
       this.mapFailure(err);
     }
   }
@@ -469,7 +489,17 @@ export class JiraSyncService {
     if (!result) return; // cancelled
     try {
       await this.send(entry, result);
+      emitLocalProtocolEvent("sync.run", {
+        key: normalizeJiraKey(result.issueKey),
+        entryId: entry.id,
+        detail: "1 logged",
+      });
     } catch (err) {
+      emitLocalProtocolEvent("sync.run", {
+        key: normalizeJiraKey(result.issueKey),
+        entryId: entry.id,
+        detail: "1 failed",
+      });
       this.mapFailure(err);
     }
   }
